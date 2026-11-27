@@ -11,19 +11,31 @@ import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { ScrollArea } from "../ui/scroll-area";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { reportMarkdownActionFailure } from "./markdownActionFailure";
+import { reportMarkdownActionFailure, type TableCopyFormat } from "./markdownActionFailure";
+
+// Loaded on first use; the clipboard write still starts inside the click.
+const renderTablePng = (table: HTMLTableElement) =>
+  import("./tablePng").then((module) => module.renderTablePng(table));
 
 export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
   const gt = useGT();
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const { copyToClipboard, isCopied: copied } = useCopyToClipboard<"markdown" | "csv">({
+  const {
+    copyToClipboard,
+    copyPngToClipboard,
+    isCopied: copied,
+  } = useCopyToClipboard<TableCopyFormat>({
     timeout: 1200,
     onError: (cause, format) =>
       reportMarkdownActionFailure({ operation: "copy-table", format }, cause),
   });
   const copyLabel = copied ? gt("Copied") : gt("Copy table");
+  // Insecure origins (plain http over a LAN or tailnet) have no async clipboard for images.
+  const canCopyPng =
+    typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function";
 
-  const handleCopy = (format: "markdown" | "csv") => {
+  const handleCopy = (format: TableCopyFormat) => {
+    if (format === "png") return;
     const table = containerRef.current?.querySelector("table");
     if (!table) return;
     copyToClipboard(
@@ -32,6 +44,12 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
         : serializeTableElementToCsv(table),
       format,
     );
+  };
+
+  const handleCopyPng = () => {
+    const table = containerRef.current?.querySelector("table");
+    if (!table) return;
+    copyPngToClipboard(() => renderTablePng(table), "png");
   };
 
   return (
@@ -68,6 +86,11 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
             <MenuItem onClick={() => handleCopy("csv")}>
               <T>Copy as CSV</T>
             </MenuItem>
+            {canCopyPng ? (
+              <MenuItem onClick={handleCopyPng}>
+                <T>Copy as PNG</T>
+              </MenuItem>
+            ) : null}
           </MenuPopup>
         </Menu>
       </div>
