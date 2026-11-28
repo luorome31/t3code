@@ -12389,5 +12389,16 @@
   "19d84d988d27ebce": "Visa alla navigeringsposter",
   "c3da3749dc441102": "Visa {entry} i navigeringen",
   "e164e8883d084536": "Välj länkarna i sidofältet. Inställningar visas alltid. Sparas på den här enheten.",
-  "d2d5845a736f6a85": "dölj visa sidofält flikar pull requests ärenden användning"
+  "d2d5845a736f6a85": "dölj visa sidofält flikar pull requests ärenden användning",
+  "393308c663f983cb": "Datorns belastning",
+  "9429f8ff8866edac": "Processor",
+  "09d64bd5fdc06a60": "{count, plural, one {{count} processor} other {{count} processorer}}",
+  "79a21371b8db96da": "Arbetet väntar på en ledig processor eller på disken, så agenterna går långsamt.",
+  "c51c980459a069c6": "Minne",
+  "f2794ede6bf61adb": "{available} tillgängligt",
+  "236911500e5aff7c": "Agenterna väntar hela tiden medan systemet frigör minne.",
+  "4c5abe08ddf306a2": "Disk",
+  "aa178bd3094f0e60": "{free} ledigt",
+  "81aafe06d7fede9a": "Där T3 Code sparar sina data och worktrees",
+  "7bf57d0b2a7d6fa1": "Datorns belastning"
 }

@@ -12377,5 +12377,16 @@
   "19d84d988d27ebce": "Mostrar todos los elementos de navegación",
   "c3da3749dc441102": "Mostrar {entry} en la navegación",
   "e164e8883d084536": "Elige qué enlaces aparecen en la barra lateral. Ajustes siempre permanece visible. Se guarda en este dispositivo.",
-  "d2d5845a736f6a85": "ocultar mostrar barra lateral pestañas solicitudes de incorporación incidencias uso"
+  "d2d5845a736f6a85": "ocultar mostrar barra lateral pestañas solicitudes de incorporación incidencias uso",
+  "393308c663f983cb": "Carga del equipo",
+  "9429f8ff8866edac": "CPU",
+  "09d64bd5fdc06a60": "{count, plural, one {{count} CPU} other {{count} CPU}}",
+  "79a21371b8db96da": "El trabajo espera una CPU libre o el disco, así que los agentes van lentos.",
+  "c51c980459a069c6": "Memoria",
+  "f2794ede6bf61adb": "{available} disponibles",
+  "236911500e5aff7c": "Los agentes esperan una y otra vez mientras el sistema libera memoria.",
+  "4c5abe08ddf306a2": "Disco",
+  "aa178bd3094f0e60": "{free} libres",
+  "81aafe06d7fede9a": "Donde T3 Code guarda sus datos y worktrees",
+  "7bf57d0b2a7d6fa1": "Carga del equipo"
 }

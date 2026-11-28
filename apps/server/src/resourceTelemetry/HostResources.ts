@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect has no free-space query.
+import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import type { HostResourcesSnapshot } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -8,7 +10,10 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
+import * as ServerConfig from "../config.ts";
 
 export class HostResources extends Context.Service<
   HostResources,
@@ -74,8 +79,22 @@ const make = Effect.fn("makeHostResources")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const platform = yield* HostProcess.Platform;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
 
   const readFile = (path: string) => fs.readFileString(path).pipe(Effect.orElseSucceed(() => ""));
+  const pendingStatfs = new Set<string>();
+  const readDiskSpace = (directory: string) =>
+    Effect.promise(() => {
+      if (pendingStatfs.has(directory)) return Promise.resolve(null);
+      pendingStatfs.add(directory);
+      return NodeFSP.statfs(directory)
+        .then((stats) => ({ free: stats.bavail * stats.bsize, total: stats.blocks * stats.bsize }))
+        .catch(() => null)
+        .finally(() => pendingStatfs.delete(directory));
+    }).pipe(Effect.timeoutOption("1 second"), Effect.map(Option.getOrNull));
+  const diskDirs = Option.isSome(config)
+    ? [...new Set([config.value.baseDir, config.value.worktreesDir])]
+    : [];
 
   const sample = Effect.fn("HostResources.sample")(function* () {
     // cgroup v2 only; limits of the server's own cgroup, which is `/` inside a container.
@@ -172,12 +191,21 @@ const make = Effect.fn("makeHostResources")(function* () {
         memoryMax - (memoryCurrent - reclaimable),
       );
     }
+    const volumes = yield* Effect.forEach(diskDirs, readDiskSpace, { concurrency: "unbounded" });
+    const disk = volumes.reduce<{ free: number; total: number } | null>((chosen, volume) => {
+      if (volume === null || volume.total <= 0) return chosen;
+      if (chosen === null) return volume;
+      const ratio = (v: { free: number; total: number }) => v.free / v.total;
+      return ratio(volume) < ratio(chosen) ? volume : chosen;
+    }, null);
     return {
       sampledAt: DateTime.toEpochMillis(yield* DateTime.now),
       cpuUtilization,
       cpuCount,
       availableMemoryBytes: Math.min(totalMemoryBytes, Math.max(0, availableMemoryBytes)),
       totalMemoryBytes,
+      diskFreeBytes: disk?.free ?? null,
+      diskTotalBytes: disk?.total ?? null,
     };
   });
 
