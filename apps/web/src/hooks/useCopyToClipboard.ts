@@ -262,7 +262,11 @@ export function useCopyToClipboard<TContext = void>({
   onError?: (error: Error, ctx: TContext) => void;
   extraFlavors?: Readonly<Record<string, string>>;
 } = {}): {
-  copyToClipboard: (value: string, ctx: TContext) => void;
+  copyToClipboard: (
+    value: string,
+    ctx: TContext,
+    extraFlavors?: Readonly<Record<string, string>>,
+  ) => void;
   copyPngToClipboard: (png: () => Promise<Blob>, ctx: TContext) => void;
   isCopied: boolean;
 } {
@@ -292,9 +296,18 @@ export function useCopyToClipboard<TContext = void>({
       },
     );
   };
-  const copyToClipboard = useStableCallback((value: string, ctx: TContext): void => {
-    settleCopy(writeTextToClipboard(value, target, extraFlavors), ctx);
-  });
+  const copyToClipboard = useStableCallback(
+    (value: string, ctx: TContext, callExtraFlavors?: Readonly<Record<string, string>>): void => {
+      settleCopy(
+        writeTextToClipboard(
+          value,
+          target,
+          callExtraFlavors ? { ...extraFlavors, ...callExtraFlavors } : extraFlavors,
+        ),
+        ctx,
+      );
+    },
+  );
   const copyPngToClipboard = useStableCallback((png: () => Promise<Blob>, ctx: TContext): void => {
     settleCopy(writePngToClipboard(png, target), ctx);
   });

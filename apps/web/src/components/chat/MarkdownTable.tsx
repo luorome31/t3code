@@ -4,6 +4,7 @@ import { useRef, type ComponentProps } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import {
+  serializeTableElementForChat,
   serializeTableElementToCsv,
   serializeTableElementToMarkdown,
 } from "../../markdown-clipboard";
@@ -34,8 +35,7 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
   const canCopyPng =
     typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function";
 
-  const handleCopy = (format: TableCopyFormat) => {
-    if (format === "png") return;
+  const handleCopy = (format: Exclude<TableCopyFormat, "png" | "chat">) => {
     const table = containerRef.current?.querySelector("table");
     if (!table) return;
     copyToClipboard(
@@ -44,6 +44,13 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
         : serializeTableElementToCsv(table),
       format,
     );
+  };
+
+  const handleCopyForChat = () => {
+    const table = containerRef.current?.querySelector("table");
+    if (!table) return;
+    const { text, html } = serializeTableElementForChat(table);
+    copyToClipboard(text, "chat", { "text/html": html });
   };
 
   const handleCopyPng = () => {
@@ -85,6 +92,9 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
             </MenuItem>
             <MenuItem onClick={() => handleCopy("csv")}>
               <T>Copy as CSV</T>
+            </MenuItem>
+            <MenuItem onClick={handleCopyForChat}>
+              <T>Copy for chat apps</T>
             </MenuItem>
             {canCopyPng ? (
               <MenuItem onClick={handleCopyPng}>

@@ -1,4 +1,4 @@
-export type TableCopyFormat = "markdown" | "csv" | "png";
+export type TableCopyFormat = "markdown" | "csv" | "chat" | "png";
 
 interface MarkdownActionFailureContext {
   readonly operation: string;
