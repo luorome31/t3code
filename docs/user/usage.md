@@ -204,6 +204,10 @@ server. The account shows the exact balance, such as `1,208 / 3,000 credits`. Qo
 credits, so its spend does not appear in the token or cost charts. Qoder CN CLI 1.1.73 or newer is
 required.
 
+Antigravity Google sign-ins report the Gemini and Claude/GPT 5-hour and weekly limits through
+`agy usage`, which needs Antigravity 1.5.22 or newer. The same Google account is not matched
+across environments, so it can appear once per environment.
+
 Muse Code reports its session and weekly windows and its tier once the Muse CLI has run in a thread.
 Until then it shows no limits. Readings are not kept across a server restart.
 
