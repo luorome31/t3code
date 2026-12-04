@@ -49,10 +49,12 @@ import { fetchEnvironmentThreadHistoryPage } from "./threadHistoryHttp.ts";
 import {
   applyHistoryPageMeta,
   clearActiveHistoryLoading,
+  EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET,
   EMPTY_THREAD_HISTORY_META,
   isActiveHistoryRequestCursor,
   mergeOlderHistoryIntoProjection,
   mergeOlderSubagentsIntoProjection,
+  nextEarlierHistoryContinuationBudget,
   type ThreadHistoryMeta,
 } from "./threadHistoryMerge.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
@@ -101,17 +103,6 @@ function formatHistoryError(error: unknown): string {
     return error.message;
   }
   return HISTORY_LOAD_ERROR;
-}
-
-// Steers join a running turn; every other user message opens one. The timeline shows every
-// notification as a response boundary, whether it opened its run or arrived mid-run.
-function startsTurn(item: OrchestrationV2TurnItem): boolean {
-  return (
-    item.type === "notification" ||
-    (item.type === "user_message" &&
-      item.inputIntent !== "steer" &&
-      item.inputIntent !== "promoted_queued_to_steer")
-  );
 }
 
 function historyMetaFromCachedSnapshot(
@@ -785,6 +776,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       );
 
     const runLoad = Effect.gen(function* () {
+      let continuationBudget = EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET;
       while (true) {
         const preparedOption = yield* SubscriptionRef.get(supervisor.prepared);
         if (Option.isNone(preparedOption) || Option.isNone(httpClient))
@@ -810,13 +802,15 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             return yield* failLoad(formatHistoryError(pageResult.failure));
           const page = pageResult.success;
           const complete = view !== "conversation";
+          const nextBudget =
+            workAnchorId === undefined && throughEntryId === undefined
+              ? nextEarlierHistoryContinuationBudget(page, continuationBudget)
+              : null;
           const keepPaging =
             complete &&
             (workAnchorId !== undefined
               ? page.nextCursor !== null
-              : throughEntryId === undefined &&
-                page.hasMoreHistory &&
-                !page.items.some(({ item }) => startsTurn(item)));
+              : throughEntryId === undefined && page.hasMoreHistory && nextBudget !== null);
           if (keepPaging && (page.nextCursor === null || page.nextCursor === requestCursor))
             return yield* failLoad(
               workAnchorId === undefined
@@ -867,6 +861,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           );
           if (result._tag !== "loaded") return result;
           if (complete) yield* applyLock.withPermits(1)(remember);
+          if (complete && nextBudget !== null) continuationBudget = nextBudget;
           nextCursor = keepPaging ? page.nextCursor : null;
         }
         if (nextCursor === null) return { _tag: "loaded" } as const;
