@@ -267,10 +267,23 @@ export function useTerminalDrawerSessions(environmentId: EnvironmentId, threadId
   );
 }
 
+const EMPTY_RUNNING_TERMINAL_IDS: ReadonlyArray<string> = [];
+
 export function useThreadRunningTerminalIds(input: {
   readonly environmentId: EnvironmentId | null;
   readonly threadId: ThreadId | null;
 }): ReadonlyArray<string> {
-  const sessions = useKnownTerminalSessions(input);
-  return selectRunningSubprocessTerminalIds(sessions ?? []);
+  const canRead = useEnvironmentScope(input.environmentId, AuthTerminalReadScope);
+  const encoded = useAtomValue(
+    input.environmentId === null || !canRead
+      ? NO_KNOWN_TERMINAL_SESSIONS_ATOM
+      : knownTerminalSessionsAtom(input.environmentId, input.threadId),
+    (sessions) => {
+      const ids = selectRunningSubprocessTerminalIds(sessions ?? []);
+      return ids.length === 0 ? "" : JSON.stringify(ids);
+    },
+  );
+  return encoded === ""
+    ? EMPTY_RUNNING_TERMINAL_IDS
+    : (JSON.parse(encoded) as ReadonlyArray<string>);
 }
