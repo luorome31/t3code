@@ -3336,7 +3336,6 @@
   "7eed14b9c7fd7661": "Par défaut du système",
   "55a38a5aa88cfa1e": "Mentions légales",
   "b2c0d69e1aba23e5": "Les téléphones affichent les quatre premières sections activées ; les barres latérales des tablettes Android affichent toutes les sections activées. Les sections restantes apparaissent en haut des Paramètres. Les sections masquées n’apparaissent qu’ici. Paramètres reste toujours en dernier. Enregistré sur cet appareil.",
-  "158e33cd4694c0af": "La personnalisation des onglets devient disponible à partir de six sections, Paramètres compris.",
   "eb3b9dc8bc17f339": "Ordre des onglets",
   "4c99aa5e3ab08a3c": "Masqué",
   "a92553632359ce7a": "Onglet {position}",
@@ -5344,5 +5343,9 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Appels d’outils dans la discussion",
   "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
-  "1a1beecff68a6e61": "Vérifier le compte Google"
+  "1a1beecff68a6e61": "Vérifier le compte Google",
+  "8e9626aa27cb188a": "Tickets",
+  "047701aa37ac949b": "Choisissez les liens de navigation. Les paramètres restent toujours visibles. Enregistré sur cet appareil.",
+  "54249ccba9ceef5f": "Éléments de navigation",
+  "f62db7ca5ce71d28": "Activée"
 }

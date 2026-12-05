@@ -3342,7 +3342,6 @@
   "7eed14b9c7fd7661": "System default",
   "55a38a5aa88cfa1e": "Legal",
   "b2c0d69e1aba23e5": "Phones show the first four enabled sections; Android tablet rails show all enabled sections. Remaining sections appear at the top of Settings. Hidden sections appear only here. Settings always stays last. Saved on this device.",
-  "158e33cd4694c0af": "Tab customization becomes available when there are six sections, including Settings.",
   "eb3b9dc8bc17f339": "Tab order",
   "4c99aa5e3ab08a3c": "Hidden",
   "a92553632359ce7a": "Tab {position}",
@@ -5351,5 +5350,9 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Tool calls in chat",
   "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
-  "1a1beecff68a6e61": "Verify Google account"
+  "1a1beecff68a6e61": "Verify Google account",
+  "8e9626aa27cb188a": "Issues",
+  "047701aa37ac949b": "Choose which links appear in navigation. Settings always stays visible. Saved on this device.",
+  "54249ccba9ceef5f": "Navigation entries",
+  "f62db7ca5ce71d28": "Enabled"
 }

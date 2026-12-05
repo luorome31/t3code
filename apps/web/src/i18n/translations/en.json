@@ -12386,5 +12386,10 @@
   "91aadfc843c600de": "Verify Google account",
   "71b6d9fd9066eb6d": "Always jump",
   "631befd49d0a4c80": "Only at the end",
-  "c05fdbacf38a5f11": "Never jump"
+  "c05fdbacf38a5f11": "Never jump",
+  "54249ccba9ceef5f": "Navigation entries",
+  "19d84d988d27ebce": "Show all navigation entries",
+  "c3da3749dc441102": "Show {entry} in navigation",
+  "e164e8883d084536": "Choose which links appear in the sidebar. Settings always stays visible. Saved on this device.",
+  "d2d5845a736f6a85": "hide show sidebar tabs pull requests issues usage"
 }
