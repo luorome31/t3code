@@ -1113,15 +1113,31 @@ export function searchSidebarThreads<
   query: string,
   contentMatchKeys: ReadonlySet<string> = EMPTY_CONTENT_MATCH_KEYS,
   now = Date.now(),
+  searchOptions: {
+    readonly projectTitleOf?: (thread: T) => string | null | undefined;
+    readonly environmentLabelOf?: (thread: T) => string | null | undefined;
+    readonly titleLimit?: number;
+  } = {},
 ): { readonly titleMatches: T[]; readonly contentMatches: T[] } {
   const normalizedQuery = foldSearchQuery(query);
   if (normalizedQuery.length === 0) return { titleMatches: [], contentMatches: [] };
   const titleMatches = rankSearchItems(threads, (thread, options) =>
-    scoreThreadSearch(normalizedQuery, threadSearchSubject(thread, null), now, {
-      ...options,
-      picks: false,
-    }),
-  ).map(({ item }) => item);
+    scoreThreadSearch(
+      normalizedQuery,
+      threadSearchSubject(
+        thread,
+        searchOptions.projectTitleOf?.(thread) ?? null,
+        searchOptions.environmentLabelOf?.(thread),
+      ),
+      now,
+      {
+        ...options,
+        picks: false,
+      },
+    ),
+  )
+    .map(({ item }) => item)
+    .slice(0, searchOptions.titleLimit ?? Number.POSITIVE_INFINITY);
   const listed = new Set(titleMatches);
   // In the order the server ranked their messages, as the palette lists them.
   const threadByKey = new Map(

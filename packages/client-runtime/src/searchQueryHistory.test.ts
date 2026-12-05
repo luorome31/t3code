@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { readSearchQueryHistory, rememberSearchQuery } from "./searchQueryHistory";
+import { readSearchQueryHistory, rememberSearchQuery } from "./searchQueryHistory.ts";
 
 describe("rememberSearchQuery", () => {
   it("trims, deduplicates and keeps the newest ten queries", () => {
