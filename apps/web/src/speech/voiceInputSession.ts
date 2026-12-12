@@ -425,3 +425,17 @@ export function useVoiceOwnerPresented(ownerKey: string | null): boolean {
     () => ownerKey !== null && presentedOwners.has(ownerKey),
   );
 }
+
+/** A recording or transcription shown in the global indicator, not in its own editor. */
+export function hasPresentedActiveVoiceInput(): boolean {
+  for (const session of sessions.keys()) {
+    if (
+      session.ownerKey !== null &&
+      presentedOwners.has(session.ownerKey) &&
+      voiceInputBlocksSubmission(session.state)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}

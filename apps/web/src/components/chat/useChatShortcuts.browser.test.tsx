@@ -1,11 +1,19 @@
-import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  ThreadId,
+  type KeybindingCommand,
+  type ResolvedKeybindingsConfig,
+} from "@t3tools/contracts";
 import { useEffect, useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { render } from "../../../test/render";
 import type { ChatComposerHandle } from "./ChatComposer";
+import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
 import { useChatShortcuts } from "./useChatShortcuts";
 
 const shortcutContext = {
@@ -45,15 +53,32 @@ function Launcher(props: { keys: string; received: string[] }) {
   );
 }
 
+const stopBindings = DEFAULT_RESOLVED_KEYBINDINGS.filter(
+  (binding) => binding.command === "thread.stop",
+);
+
 // The chat's shortcut listener registers when the chat mounts, so a launcher that opens
 // later registers after it. Tests mount the chat first and add the launcher by rerendering.
-function Chat(props: { composerKeys: string[]; launcher?: { keys: string; received: string[] } }) {
+function Chat(props: {
+  disabled?: boolean;
+  composerKeys: string[];
+  launcher?: { keys: string; received: string[] };
+  stops?: string[];
+  findCloses?: string[];
+}) {
   useChatShortcuts({
-    enabled: true,
-    keybindings: [],
+    enabled: !props.disabled,
+    keybindings: stopBindings,
     scriptKeybindings: [],
-    getShortcutContext: () => shortcutContext,
-    threadFindActive: false,
+    getShortcutContext: (target) => {
+      const composer = target instanceof HTMLTextAreaElement;
+      return {
+        ...shortcutContext,
+        composerFocus: composer,
+        composerEmpty: composer && !target.value,
+      };
+    },
+    threadFindActive: props.findCloses !== undefined,
     // Type-to-focus only calls insertTextAtEnd, so the stand-in composer implements just that.
     composerRef: {
       current: {
@@ -64,8 +89,10 @@ function Chat(props: { composerKeys: string[]; launcher?: { keys: string; receiv
       } as Partial<ChatComposerHandle> as ChatComposerHandle,
     },
     branchToolbarRef: { current: null },
-    closeThreadFind: () => {},
-    commands: {},
+    closeThreadFind: () => {
+      props.findCloses?.push("main");
+    },
+    commands: props.stops ? { "thread.stop": () => void props.stops?.push("main") } : {},
     fallback: () => undefined,
   });
   return props.launcher ? <Launcher {...props.launcher} /> : null;
@@ -244,4 +271,167 @@ it("runs right panel commands from inside a side chat pane, but not thread comma
   await userEvent.keyboard("q");
 
   expect(ran).toEqual(["toggle", "close", "toggle"]);
+});
+
+it("runs bare Escape stop only after inner Escape dismissals decline it", async () => {
+  const stops: string[] = [];
+  const findCloses: string[] = [];
+  const props = { composerKeys: [], stops };
+  await using screen = await render(
+    <>
+      <Chat {...props} />
+      <button type="button" onKeyDown={(event) => event.preventDefault()}>
+        Action
+      </button>
+    </>,
+    options,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Action" }));
+  await userEvent.keyboard("{Escape}");
+  expect(stops).toEqual([]);
+
+  await screen.rerender(<Chat {...props} />);
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    { capture: true, once: true },
+  );
+  await userEvent.keyboard("{Escape}");
+  expect(stops).toEqual([]);
+
+  await screen.rerender(
+    <>
+      <Chat {...props} />
+      <div data-composer-stash-drawer="true" />
+    </>,
+  );
+  await userEvent.keyboard("{Escape}");
+  expect(stops).toEqual([]);
+
+  await screen.rerender(<Chat {...props} findCloses={findCloses} />);
+  await userEvent.keyboard("{Escape}");
+  expect(findCloses).toEqual(["main"]);
+  expect(stops).toEqual([]);
+
+  await screen.rerender(
+    <>
+      <Chat {...props} />
+      <textarea aria-label="Composer" />
+    </>,
+  );
+  await userEvent.keyboard("{Escape}");
+  expect(stops).toEqual(["main"]);
+  const composer = screen.getByLabelText("Composer");
+  await userEvent.click(composer);
+  await userEvent.keyboard("{Escape}");
+  expect(stops).toEqual(["main", "main"]);
+  await composer.fill("draft");
+  await userEvent.keyboard("{Escape}");
+  expect(stops).toEqual(["main", "main"]);
+});
+
+it("ignores threadFindActive on a disabled shortcut host when checking bare Escape stop", async () => {
+  const stops: string[] = [];
+  await using _screen = await render(
+    <>
+      <Chat composerKeys={[]} disabled findCloses={[]} />
+      <Chat composerKeys={[]} stops={stops} />
+    </>,
+    options,
+  );
+  await userEvent.keyboard("{Escape}");
+  expect(stops).toEqual(["main"]);
+});
+
+const citationRequest = {
+  key: "k1",
+  citation: {
+    version: 1,
+    environmentId: EnvironmentId.make("env-1"),
+    threadId: ThreadId.make("thread-1"),
+    messageId: MessageId.make("msg-1"),
+    text: "quoted answer",
+    start: 0,
+    end: 13,
+    prefix: "",
+    suffix: "",
+  },
+} as const;
+
+function Citation(props: { active: boolean; stops: string[]; findCloses?: string[] }) {
+  const { target, positioning, onListLoad } = useAssistantCitationTarget({
+    request: props.active ? citationRequest : null,
+    phase: props.active ? { _tag: "ready", rowId: "row-1" } : null,
+    viewport: null,
+    onManualNavigation: () => {},
+  });
+  return (
+    <>
+      <Chat
+        composerKeys={[]}
+        stops={props.stops}
+        {...(props.findCloses !== undefined ? { findCloses: props.findCloses } : {})}
+      />
+      <button type="button" onClick={onListLoad}>
+        Load list
+      </button>
+      <button type="button" onClick={target?.onComplete}>
+        {target && !positioning ? "Highlighted" : "Complete citation"}
+      </button>
+    </>
+  );
+}
+
+it("consumes bare Escape when dismissing a live citation before stopping the run", async () => {
+  const stops: string[] = [];
+  await using screen = await render(<Citation active={false} stops={stops} />, options);
+  await userEvent.click(screen.getByRole("button", { name: "Load list" }));
+  await userEvent.click(screen.getByRole("button", { name: "Complete citation" }));
+  await screen.rerender(<Citation active stops={stops} />);
+  await userEvent.keyboard("{Enter}");
+  const highlight = screen.getByRole("button", { name: "Highlighted" });
+  await expect.element(highlight).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(highlight).not.toBeInTheDocument();
+  expect(stops).toEqual([]);
+  await userEvent.keyboard("{Escape}");
+  expect(stops).toEqual(["main"]);
+});
+
+it("closes thread find before dismissing a citation or stopping the run", async () => {
+  const stops: string[] = [];
+  const findCloses: string[] = [];
+  await using screen = await render(
+    <>
+      <Citation active={false} stops={stops} findCloses={findCloses} />
+      <div data-thread-find-bar="true" />
+    </>,
+    options,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Load list" }));
+  await userEvent.click(screen.getByRole("button", { name: "Complete citation" }));
+  await screen.rerender(
+    <>
+      <Citation active stops={stops} findCloses={findCloses} />
+      <div data-thread-find-bar="true" />
+    </>,
+  );
+  await userEvent.keyboard("{Enter}");
+  const highlight = screen.getByRole("button", { name: "Highlighted" });
+  await expect.element(highlight).toBeVisible();
+
+  await userEvent.keyboard("{Escape}");
+  expect(findCloses).toEqual(["main"]);
+  await expect.element(highlight).toBeVisible();
+  expect(stops).toEqual([]);
+
+  await screen.rerender(<Citation active stops={stops} />);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(highlight).not.toBeInTheDocument();
+  expect(stops).toEqual([]);
+  await userEvent.keyboard("{Escape}");
+  expect(stops).toEqual(["main"]);
 });

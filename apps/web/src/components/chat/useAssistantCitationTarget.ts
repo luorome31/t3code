@@ -81,16 +81,23 @@ export function useAssistantCitationTarget({
       // User navigation stops a pending citation scroll; Escape dismisses it outright.
       const dismiss = (onlyPending: boolean) => {
         const activation = activationRef.current;
-        if (activation.dismissed || (onlyPending && (activation.scrolled || done))) return;
+        if (activation.dismissed || (onlyPending && (activation.scrolled || done))) return false;
         activation.dismissed = true;
         activation.cancelScroll?.();
         if (!activation.scrolled && !done) onManualNavigation();
         done = true;
         setSettlement({ target, dismissed: true });
+        return true;
       };
       const onKeyDown = (event: KeyboardEvent) => {
+        if (event.isComposing || event.keyCode === 229) return;
         if (event.key === "Escape") {
-          dismiss(false);
+          // Thread find closes on window bubble after this document listener.
+          if (!event.defaultPrevented && document.querySelector("[data-thread-find-bar]")) return;
+          const bareEscape = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+          if (dismiss(false) && bareEscape) {
+            event.preventDefault();
+          }
         } else if (
           CITATION_SCROLL_KEYS.has(event.key) &&
           event.target instanceof Node &&

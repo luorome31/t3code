@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   threadState: null as unknown as Atom.Writable<AsyncResult.AsyncResult<EnvironmentThreadState>>,
   workflow: null as unknown,
   commandResult: undefined as unknown,
+  commandCalls: [] as Array<{ readonly label: string | undefined; readonly value: unknown }>,
 }));
 
 vi.mock(import("@t3tools/client-runtime/state/thread-workflows"), async (importOriginal) => ({
@@ -74,7 +75,10 @@ vi.mock(import("../../state/threads"), async (importOriginal) => {
 
 vi.mock(import("../../state/use-atom-command"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useAtomCommand: (() => async () => state.commandResult) as never,
+  useAtomCommand: ((command: { readonly label?: string }) => async (value: unknown) => {
+    state.commandCalls.push({ label: command.label, value });
+    return state.commandResult;
+  }) as never,
 }));
 
 vi.mock(import("../../assets/assetUrls"), async (importOriginal) => ({
@@ -96,9 +100,11 @@ import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 function setup() {
   state.workflow = null;
   state.commandResult = undefined;
+  state.commandCalls = [];
 }
 
 const baseProps = {
+  canOperateThread: true,
   environmentId: "environment:test" as never,
   optimisticMessages: [],
   threadId: "thread:test" as never,
@@ -442,4 +448,61 @@ it("tells the user why Send now was rejected", async () => {
 
   await page.getByRole("button", { name: "Send now" }).click();
   await vi.waitFor(() => expect(page.getByText(reason).element()).toBeVisible());
+});
+
+it("moves a queued message with the reorder controls", async () => {
+  setup();
+  state.commandResult = AsyncResult.success(undefined);
+  state.workflow = {
+    activeRun: null,
+    queuedRuns: [
+      {
+        run: { id: "run:first", userMessageId: "message:first" },
+        text: "First",
+        attachments: [],
+      },
+      {
+        run: { id: "run:second", userMessageId: "message:second" },
+        text: "Second",
+        attachments: [],
+      },
+    ],
+  };
+  await using _screen = await renderUi(<QueuedRunsControl {...baseProps} />);
+
+  await page.getByRole("button", { name: "Move down" }).nth(0).click();
+  await vi.waitFor(() =>
+    expect(state.commandCalls).toContainEqual({
+      label: "environment-data:commands:thread:reorder-queued-run",
+      value: {
+        environmentId: baseProps.environmentId,
+        input: { threadId: baseProps.threadId, runId: "run:first", beforeRunId: null },
+      },
+    }),
+  );
+});
+
+it("hides the reorder controls when the thread cannot be operated", async () => {
+  setup();
+  state.workflow = {
+    activeRun: null,
+    queuedRuns: [
+      {
+        run: { id: "run:first", userMessageId: "message:first" },
+        text: "First",
+        attachments: [],
+      },
+      {
+        run: { id: "run:second", userMessageId: "message:second" },
+        text: "Second",
+        attachments: [],
+      },
+    ],
+  };
+  await using _screen = await renderUi(
+    <QueuedRunsControl {...baseProps} canOperateThread={false} />,
+  );
+
+  await expect.element(page.getByText("First", { exact: true })).toBeVisible();
+  expect(page.getByRole("button", { name: "Move down" }).elements()).toHaveLength(0);
 });
