@@ -31,6 +31,7 @@ import { createQuestionHistoryProjector } from "@t3tools/client-runtime/state/th
 import { ArrowUpIcon, PaperclipIcon, XIcon } from "lucide-react";
 import {
   useEffect,
+  useLayoutEffect,
   useReducer,
   useRef,
   useState,
@@ -523,6 +524,19 @@ function GuestThread({
     ),
   );
   const unplaced = unplacedGuestMessages(messages, items, awaitingRowIds);
+  // The guest's waiting messages sit in the list footer, which the list does not follow on its
+  // own. A new one is the guest's own send, so it follows the After sending preference.
+  const unplacedKey = unplaced.map((message) => message.id).join(",");
+  const previousUnplacedKey = useRef(unplacedKey);
+  const prepareSend = useStableCallback(follow.prepareSend);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- decides the send before the list reports footer growth for the new guest message
+  useLayoutEffect(() => {
+    const previous = new Set(previousUnplacedKey.current.split(","));
+    previousUnplacedKey.current = unplacedKey;
+    if (unplacedKey.split(",").some((id) => id !== "" && !previous.has(id))) {
+      prepareSend({ threadKey, messageId: null, jump: "end", animated: true });
+    }
+  }, [prepareSend, previousUnplacedKey, threadKey, unplacedKey]);
   return (
     <>
       <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2.5">

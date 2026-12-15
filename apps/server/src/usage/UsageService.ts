@@ -2200,8 +2200,10 @@ export const make = Effect.gen(function* () {
     provisional: boolean,
   ) {
     const { summary, fromMemory } = yield* scanSummary(input, settings, provisional);
-    // With nothing marked refreshing the client would keep a saved answer as final.
-    return fromMemory && !summary.sources.some((source) => source.refreshing === true)
+    // With nothing marked refreshing or nothing to show the client would keep a saved answer as final.
+    return fromMemory &&
+      (summary.buckets.length === 0 ||
+        !summary.sources.some((source) => source.refreshing === true))
       ? (yield* scanSummary(input, settings, false)).summary
       : summary;
   });

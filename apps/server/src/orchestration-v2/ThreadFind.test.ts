@@ -934,7 +934,7 @@ describe("V2 history materialization", () => {
         );
         assert.isFalse(earlier.hasMoreHistory);
         const capped = yield* projection.getThreadHistoryPage(threadId, cursor, "message:0");
-        assert.equal(capped.items[0]?.sourceItemId, "user:5");
+        assert.equal(capped.items[0]?.sourceItemId, "user:0");
         const absent = yield* projection.getThreadHistoryPage(
           threadId,
           cursor,

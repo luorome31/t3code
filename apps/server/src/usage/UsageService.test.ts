@@ -196,8 +196,13 @@ const layerService = (input: {
   readonly platform?: NodeJS.Platform;
   readonly hostname?: string;
   readonly secretStore?: Partial<ServerSecretStore.ServerSecretStore["Service"]>;
+  readonly cursorRead?: CursorAccountReader.CursorAccountReader["Service"]["read"];
 }) =>
-  layerCursorUsageAccounts(CursorAccountReader.layer).pipe(
+  layerCursorUsageAccounts(
+    input.cursorRead === undefined
+      ? CursorAccountReader.layer
+      : Layer.succeed(CursorAccountReader.CursorAccountReader, { read: input.cursorRead }),
+  ).pipe(
     Layer.provideMerge(AntigravityUsage.layer),
     Layer.provideMerge(MuseUsageHome.layer),
     Layer.provideMerge(ProviderHostLive.layer),
@@ -4475,6 +4480,7 @@ describe("UsageService", () => {
     "answers cold provisional reads from the persisted summary snapshot, omits secrets from its cache key, and invalidates it when rates change",
     () =>
       Effect.gen(function* () {
+        yield* TestClock.setTime(CURSOR_NOW);
         const { transcript, settings, home } = yield* setup;
         yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 5)));
         const secretToken = "sk-ant-super-secret-usage-test-token";
@@ -4520,6 +4526,7 @@ describe("UsageService", () => {
             },
           },
         };
+        const cursor = makeFakeCursor();
         const serviceLayer = layerService({
           prefix: "usage-service-persisted-summary",
           home,
@@ -4527,12 +4534,14 @@ describe("UsageService", () => {
           ratesDocument: {
             "claude-fable-5": { input_cost_per_token: 1e-5, output_cost_per_token: 5e-5 },
           },
+          cursorRead: cursor.read,
         });
 
         yield* Effect.gen(function* () {
           const service = yield* UsageService.make;
-          const initial = yield* service.readSummary(WINDOW);
+          const initial = yield* service.readSummary({ ...WINDOW, awaitRefresh: true });
           assert.strictEqual(totalOutputTokens(initial), 5);
+          assert.strictEqual(cursorSource(initial)?.status, "ok");
           yield* service.awaitPersisted;
 
           const { stateDir } = yield* ServerConfig.ServerConfig;

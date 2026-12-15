@@ -81,7 +81,6 @@ const thread = (
       readonly threadId: ThreadId;
       readonly title: string;
     };
-    readonly departed?: boolean;
     readonly createdBy?: "user" | "agent" | "system";
     readonly title?: string;
     readonly settledAt?: DateTime.Utc;
@@ -110,17 +109,6 @@ const thread = (
     branchPullRequest: overrides.branchPullRequest ?? null,
     activeProviderThreadId: null,
     ...(overrides.delegatedFrom === undefined ? {} : { delegatedFrom: overrides.delegatedFrom }),
-    ...(overrides.departed === true
-      ? {
-          handoff: {
-            handoffId: "handoff-1",
-            state: "departed" as const,
-            environmentId: EnvironmentId.make("env-target"),
-            label: "Target",
-            threadId: ThreadId.make(`moved:${threadId}`),
-          },
-        }
-      : {}),
     lineage: overrides.subagentOf
       ? {
           parentThreadId: overrides.subagentOf,
@@ -559,7 +547,6 @@ it.layer(layerTest)("ThreadSearch", (it) => {
       const subagent = ThreadId.make("thread:index-subagent");
       const remoteDelegate = ThreadId.make("thread:index-remote-delegate");
       const workflowStep = ThreadId.make("thread:index-workflow-step");
-      const departed = ThreadId.make("thread:index-departed");
       yield* createProject(project);
       yield* Effect.forEach(
         [
@@ -577,8 +564,6 @@ it.layer(layerTest)("ThreadSearch", (it) => {
           message(remoteDelegate, "index-remote-delegate", "assistant", "remote delegate answer"),
           thread(workflowStep, project, { workflowStep: true }),
           message(workflowStep, "index-workflow-step", "assistant", "workflow step answer"),
-          thread(departed, project, { departed: true }),
-          message(departed, "index-departed", "assistant", "departed answer"),
         ],
         projections.apply,
         { discard: true },
@@ -588,7 +573,7 @@ it.layer(layerTest)("ThreadSearch", (it) => {
         FROM orchestration_v2_message_search AS search
         INNER JOIN orchestration_v2_projection_messages AS messages
           ON messages.rowid = search.rowid
-        WHERE messages.thread_id IN (${parent}, ${subagent}, ${remoteDelegate}, ${workflowStep}, ${departed})
+        WHERE messages.thread_id IN (${parent}, ${subagent}, ${remoteDelegate}, ${workflowStep})
       `.pipe(Effect.map((rows) => rows.map((row) => row.threadId)));
       assert.deepEqual(yield* indexedThreads, [parent]);
 
@@ -621,48 +606,43 @@ it.layer(layerTest)("ThreadSearch", (it) => {
     }),
   );
 
-  it.effect(
-    "excludes remote delegates, workflow steps, and departed moves from message and title search",
-    () =>
-      Effect.gen(function* () {
-        const projections = yield* ProjectionStore.ProjectionStoreV2;
-        const search = yield* ThreadSearch.ThreadSearch;
-        const project = ProjectId.make("project:search-excluded-kinds");
-        const listed = ThreadId.make("thread:listed-pelican");
-        const delegate = ThreadId.make("thread:delegate-pelican");
-        const workflow = ThreadId.make("thread:workflow-pelican");
-        const departed = ThreadId.make("thread:departed-pelican");
-        yield* createProject(project);
-        yield* Effect.forEach(
-          [
-            thread(listed, project, { title: "Pelican rollout" }),
-            message(listed, "listed-pelican", "assistant", "pelican payload ready"),
-            thread(delegate, project, {
+  it.effect("excludes remote delegates and workflow steps from message and title search", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const project = ProjectId.make("project:search-excluded-kinds");
+      const listed = ThreadId.make("thread:listed-pelican");
+      const delegate = ThreadId.make("thread:delegate-pelican");
+      const workflow = ThreadId.make("thread:workflow-pelican");
+      yield* createProject(project);
+      yield* Effect.forEach(
+        [
+          thread(listed, project, { title: "Pelican rollout" }),
+          message(listed, "listed-pelican", "assistant", "pelican payload ready"),
+          thread(delegate, project, {
+            title: "Pelican rollout",
+            delegatedFrom: {
+              environmentId: EnvironmentId.make("env-origin"),
+              threadId: listed,
               title: "Pelican rollout",
-              delegatedFrom: {
-                environmentId: EnvironmentId.make("env-origin"),
-                threadId: listed,
-                title: "Pelican rollout",
-              },
-            }),
-            message(delegate, "delegate-pelican", "assistant", "pelican payload ready"),
-            thread(workflow, project, { title: "Pelican step", workflowStep: true }),
-            message(workflow, "workflow-pelican", "assistant", "pelican payload ready"),
-            thread(departed, project, { title: "Pelican rollout", departed: true }),
-            message(departed, "departed-pelican", "assistant", "pelican payload ready"),
-          ],
-          projections.apply,
-          { discard: true },
-        );
-        assert.deepEqual(
-          (yield* search.search({ query: "pelican" })).matches.map((m) => m.threadId),
-          [listed],
-        );
-        assert.deepEqual(
-          (yield* search.searchThreads({ query: "pelican" })).matches.map((m) => m.threadId),
-          [listed],
-        );
-      }),
+            },
+          }),
+          message(delegate, "delegate-pelican", "assistant", "pelican payload ready"),
+          thread(workflow, project, { title: "Pelican step", workflowStep: true }),
+          message(workflow, "workflow-pelican", "assistant", "pelican payload ready"),
+        ],
+        projections.apply,
+        { discard: true },
+      );
+      assert.deepEqual(
+        (yield* search.search({ query: "pelican" })).matches.map((m) => m.threadId),
+        [listed],
+      );
+      assert.deepEqual(
+        (yield* search.searchThreads({ query: "pelican" })).matches.map((m) => m.threadId),
+        [listed],
+      );
+    }),
   );
 
   it.effect("demotes untouched user-created scheduled threads below normal threads", () =>

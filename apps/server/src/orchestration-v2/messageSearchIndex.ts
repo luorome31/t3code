@@ -26,18 +26,17 @@ const excludedThreadSql = (alias: string) => `
       OR json_extract(${alias}.payload_json, '$.lineage.sideChat') IS 1
       OR json_extract(${alias}.payload_json, '$.lineage.workflowStep') IS 1
       OR json_type(${alias}.payload_json, '$.delegatedFrom') IS 'object'
-      OR json_extract(${alias}.payload_json, '$.handoff.state') IS 'departed'
     )
   )
 `;
 
-/** Threads eligible for thread search (not archived, deleted, delegated, subagent, side chat, workflow step, or departed). */
+/** Threads eligible for thread search (not archived, deleted, delegated, subagent, side chat, or workflow step). */
 export const searchableThreadCondition = (sql: SqlClient.SqlClient, alias = "threads") =>
   sql.literal(`NOT (${excludedThreadSql(alias)})`);
 
 /**
  * Exclude attachment placeholders, generated notices, and non-searchable threads
- * (subagents, remote delegates, side chats, workflow steps, departed moves, archived, deleted).
+ * (subagents, remote delegates, side chats, workflow steps, archived, deleted).
  * Migration triggers, backfill, rebuild and scans share this predicate; `row` may be `new`.
  */
 export const indexedMessageCondition = (sql: SqlClient.SqlClient, row = "messages") =>
@@ -172,7 +171,7 @@ export const createMessageSearchTriggers = Effect.fn("MessageSearchIndex.createT
         DELETE FROM orchestration_v2_message_search WHERE rowid = old.rowid;
       END
     `;
-    // Keep archived, deleted, and departed threads out of FTS5 so they never eat the candidate cap.
+    // Keep archived, deleted, and otherwise excluded threads out of FTS5 so they never eat the candidate cap.
     yield* sql`
       CREATE TRIGGER orchestration_v2_message_search_thread_exclude
       AFTER UPDATE ON orchestration_v2_projection_threads
