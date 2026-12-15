@@ -505,6 +505,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.responseMetricsEnabled !== DEFAULT_UNIFIED_SETTINGS.responseMetricsEnabled
       ? [gt("Response performance statistics")]
       : []),
+    ...(settings.htmlPreviewWidth !== DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth
+      ? [gt("HTML preview width")]
+      : []),
     ...(settings.effortDisplay !== DEFAULT_UNIFIED_SETTINGS.effortDisplay
       ? [gt("Effort display")]
       : []),
@@ -703,6 +706,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       diffColorScheme: DEFAULT_UNIFIED_SETTINGS.diffColorScheme,
       chatWidth: DEFAULT_UNIFIED_SETTINGS.chatWidth,
       responseMetricsEnabled: DEFAULT_UNIFIED_SETTINGS.responseMetricsEnabled,
+      htmlPreviewWidth: DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth,
       effortDisplay: DEFAULT_UNIFIED_SETTINGS.effortDisplay,
       mathRenderingEnabled: DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled,
       language: DEFAULT_UNIFIED_SETTINGS.language,
@@ -1233,9 +1237,9 @@ export function ChatSettingsPanel() {
     { value: "mod-enter", label: gt("{modifierLabel} + Enter always", { modifierLabel }) },
   ] as const;
   const sendScrollBehaviorOptions = [
-    { value: "always", label: "Always jump" },
-    { value: "at-end", label: "Only at the end" },
-    { value: "never", label: "Never jump" },
+    { value: "always", label: gt("Always jump") },
+    { value: "at-end", label: gt("Only at the end") },
+    { value: "never", label: gt("Never jump") },
   ] as const;
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();

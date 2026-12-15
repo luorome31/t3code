@@ -7514,6 +7514,11 @@
   "03338c6aec8edacd": "Définissez la largeur maximale des messages et de la zone de saisie sur les grands écrans.",
   "92785adb251da88c": "Réinitialiser la largeur de la discussion à la valeur par défaut",
   "4d457bcce0c0e272": "Largeur de la discussion",
+  "7d7f65967cc821e3": "Largeur des aperçus HTML",
+  "70ce0af7f78d5957": "Permet aux aperçus HTML d’une discussion d’être plus larges que ses messages, qui restent centrés.",
+  "f2b119bf02ae2558": "Réinitialiser la largeur des aperçus HTML à la valeur par défaut",
+  "6287212fed0deec6": "Comme la discussion",
+  "dc8e85ea0364649c": "Comme la discussion (par défaut)",
   "81f3a196537bbee0": "Confortable (par défaut)",
   "6b6bdd5bd6b4ca4e": "Affiche sous chaque réponse terminée le délai de la première sortie, le débit estimé en jetons par seconde et le nombre de jetons de sortie indiqué par le fournisseur.",
   "8f73d74c056cd3b2": "Statistiques de performance des réponses",
@@ -11644,6 +11649,7 @@
   "9cf8308531b4ff31": "transparent transparence opaque menus boîtes de dialogue zone de saisie",
   "d8d6cfd630cff22d": "rouge vert bleu orange ajouts suppressions modifications compteurs palette daltonien",
   "717e49895cfee1c7": "large pleine largeur colonne mise en page messages zone de saisie écran",
+  "9d5c7430a7ff76cf": "large pleine largeur intégré page rendu graphique tableau de bord artefact centré",
   "88365077fd80787b": "personnaliser afficher masquer panneau carte environnement éditeur scripts branche pull request modifications git serveurs automatisations lignée utilisation limites 5 heures hebdomadaire quota jetons fenêtre de contexte",
   "0f9e4d5a4645fe60": "Couleurs de surbrillance",
   "b99b89766fb3e6ea": "Palette des surlignages existants",
@@ -12368,5 +12374,8 @@
   "d80f81a744fade06": "Épingler le plan",
   "a48ea461a34dbf35": "Détacher le plan",
   "482080c294f2759a": "Redimensionner le plan",
-  "91aadfc843c600de": "Vérifier le compte Google"
+  "91aadfc843c600de": "Vérifier le compte Google",
+  "71b6d9fd9066eb6d": "Toujours défiler",
+  "631befd49d0a4c80": "Uniquement à la fin",
+  "c05fdbacf38a5f11": "Ne jamais défiler"
 }

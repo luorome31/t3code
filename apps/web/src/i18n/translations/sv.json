@@ -7519,6 +7519,11 @@
   "03338c6aec8edacd": "Ange hur breda meddelanden och inmatningsfältet kan bli på stora skärmar.",
   "92785adb251da88c": "Återställ chattbredd till standard",
   "4d457bcce0c0e272": "Chattbredd",
+  "7d7f65967cc821e3": "Bredd för HTML-förhandsvisning",
+  "70ce0af7f78d5957": "Låter HTML-förhandsvisningar i en chatt bli bredare än meddelandena, som förblir centrerade.",
+  "f2b119bf02ae2558": "Återställ bredd för HTML-förhandsvisning till standard",
+  "6287212fed0deec6": "Samma som chatten",
+  "dc8e85ea0364649c": "Samma som chatten (standard)",
   "81f3a196537bbee0": "Bekväm (standard)",
   "6b6bdd5bd6b4ca4e": "Visar tiden till första utdata, uppskattade token per sekund och antal utdatatoken enligt leverantören under varje slutfört svar.",
   "8f73d74c056cd3b2": "Prestandastatistik för svar",
@@ -11652,6 +11657,7 @@
   "9cf8308531b4ff31": "transparent genomskinlighet solid menyer dialoger inmatningsfält",
   "d8d6cfd630cff22d": "röd grön blå orange tillägg borttagningar ändringar antal palett färgblind",
   "717e49895cfee1c7": "bred full bredd kolumn layout meddelanden inmatningsfält skärm",
+  "9d5c7430a7ff76cf": "bred full bredd inbäddad sida rendera diagram instrumentpanel artefakt centrerad",
   "88365077fd80787b": "anpassa visa dölj panel kort miljö redigerare skript gren pull request git ändringar servrar automatiseringar härkomst användning gränser 5 timmar vecka kvot token kontextfönster",
   "0f9e4d5a4645fe60": "Markeringsfärger",
   "b99b89766fb3e6ea": "Palett för befintliga markeringar",
@@ -12375,5 +12381,8 @@
   "d80f81a744fade06": "Fäst disposition",
   "a48ea461a34dbf35": "Lossa disposition",
   "482080c294f2759a": "Ändra storlek på disposition",
-  "91aadfc843c600de": "Verifiera Google-konto"
+  "91aadfc843c600de": "Verifiera Google-konto",
+  "71b6d9fd9066eb6d": "Hoppa alltid",
+  "631befd49d0a4c80": "Endast vid slutet",
+  "c05fdbacf38a5f11": "Hoppa aldrig"
 }

@@ -7512,6 +7512,11 @@
   "03338c6aec8edacd": "Lege fest, wie breit Nachrichten und das Eingabefeld auf großen Bildschirmen werden können.",
   "92785adb251da88c": "Chatbreite auf Standard zurücksetzen",
   "4d457bcce0c0e272": "Chatbreite",
+  "7d7f65967cc821e3": "Breite der HTML-Vorschau",
+  "70ce0af7f78d5957": "Lässt HTML-Vorschauen in einem Chat breiter werden als die Nachrichten, die zentriert bleiben.",
+  "f2b119bf02ae2558": "Breite der HTML-Vorschau auf Standard zurücksetzen",
+  "6287212fed0deec6": "Wie Chat",
+  "dc8e85ea0364649c": "Wie Chat (Standard)",
   "81f3a196537bbee0": "Komfortabel (Standard)",
   "6b6bdd5bd6b4ca4e": "Zeigt nach jeder abgeschlossenen Antwort die Zeit bis zur ersten Ausgabe, die geschätzten Tokens pro Sekunde und die vom Anbieter gemeldeten Ausgabetokens an.",
   "8f73d74c056cd3b2": "Leistungsstatistik für Antworten",
@@ -11646,6 +11651,7 @@
   "9cf8308531b4ff31": "transparent transparenz deckend menüs dialoge eingabefeld",
   "d8d6cfd630cff22d": "rot grün blau orange hinzufügungen löschungen änderungen anzahl palette farbenblind",
   "717e49895cfee1c7": "breit volle breite spalte layout nachrichten eingabefeld monitor",
+  "9d5c7430a7ff76cf": "breit volle breite inline seite rendern diagramm dashboard artefakt zentriert",
   "88365077fd80787b": "anpassen anzeigen ausblenden panel karte umgebung editor skripte branch pull request git änderungen server automatisierungen herkunft nutzung limits 5 stunden wöchentlich kontingent tokens kontextfenster",
   "0f9e4d5a4645fe60": "Hervorhebungsfarben",
   "b99b89766fb3e6ea": "Palette für vorhandene Markierungen",
@@ -12368,5 +12374,8 @@
   "d80f81a744fade06": "Gliederung anheften",
   "a48ea461a34dbf35": "Gliederung lösen",
   "482080c294f2759a": "Gliederungsbreite anpassen",
-  "91aadfc843c600de": "Google-Konto bestätigen"
+  "91aadfc843c600de": "Google-Konto bestätigen",
+  "71b6d9fd9066eb6d": "Immer springen",
+  "631befd49d0a4c80": "Nur am Ende",
+  "c05fdbacf38a5f11": "Nie springen"
 }

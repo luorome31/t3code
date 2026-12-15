@@ -7520,6 +7520,11 @@
   "03338c6aec8edacd": "Set how wide messages and the composer can grow on large screens.",
   "92785adb251da88c": "Reset chat width to default",
   "4d457bcce0c0e272": "Chat width",
+  "7d7f65967cc821e3": "HTML preview width",
+  "70ce0af7f78d5957": "Let HTML previews in a chat grow wider than its messages, which stay centered.",
+  "f2b119bf02ae2558": "Reset HTML preview width to default",
+  "6287212fed0deec6": "Match chat",
+  "dc8e85ea0364649c": "Match chat (default)",
   "81f3a196537bbee0": "Comfortable (default)",
   "6b6bdd5bd6b4ca4e": "Show first-output latency, estimated TPS and provider-reported output tokens below each completed response.",
   "8f73d74c056cd3b2": "Response performance statistics",
@@ -11654,6 +11659,7 @@
   "9cf8308531b4ff31": "transparent transparency solid menus dialogs composer",
   "d8d6cfd630cff22d": "red green blue orange additions deletions changes counts palette colorblind",
   "717e49895cfee1c7": "wide full width column layout messages composer monitor",
+  "9d5c7430a7ff76cf": "wide full width inline page render chart dashboard artifact centered",
   "88365077fd80787b": "customize show hide panel card environment editor scripts branch pull request git changes servers automations lineage usage limits 5 hour weekly quota tokens context window",
   "0f9e4d5a4645fe60": "Highlight colors",
   "b99b89766fb3e6ea": "Palette for existing highlights",
@@ -12377,5 +12383,8 @@
   "d80f81a744fade06": "Pin outline",
   "a48ea461a34dbf35": "Unpin outline",
   "482080c294f2759a": "Resize outline",
-  "91aadfc843c600de": "Verify Google account"
+  "91aadfc843c600de": "Verify Google account",
+  "71b6d9fd9066eb6d": "Always jump",
+  "631befd49d0a4c80": "Only at the end",
+  "c05fdbacf38a5f11": "Never jump"
 }
