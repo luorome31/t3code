@@ -9,6 +9,7 @@ import {
   type BotGetResult,
   type BotHomeFile,
   type BotHomeFileRevision,
+  type BotItem,
   type BotSendResult,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
@@ -29,6 +30,12 @@ const { Children, inputs, mocks } = vi.hoisted(() => ({
   mocks: {
     send: vi.fn(),
     write: vi.fn(),
+    itemUpsert: vi.fn(),
+    handoff: vi.fn(),
+    switchAgent: vi.fn(),
+    upsertBot: vi.fn(),
+    setTaskEnabled: vi.fn(),
+    runTaskNow: vi.fn(),
     refresh: vi.fn(),
     selectDetail: vi.fn(),
     bot: null as unknown,
@@ -36,6 +43,9 @@ const { Children, inputs, mocks } = vi.hoisted(() => ({
     files: {} as Record<string, unknown>,
     revisions: {} as Record<string, unknown[]>,
     threads: [] as unknown[],
+    items: [] as unknown[],
+    runs: [] as unknown[],
+    tasks: [] as unknown[],
     requestCounter: 0,
   },
 }));
@@ -150,6 +160,15 @@ vi.mock("../../state/query", () => ({
         refresh: mocks.refresh,
       };
     }
+    if (atom?.type === "items") {
+      return { data: { items: mocks.items, handoffs: [] }, error: null, refresh: mocks.refresh };
+    }
+    if (atom?.type === "runs") {
+      return { data: { runs: mocks.runs }, error: null, refresh: mocks.refresh };
+    }
+    if (atom?.type === "tasks") {
+      return { data: { tasks: mocks.tasks }, error: null, refresh: mocks.refresh };
+    }
     return { data: null, error: null, refresh: mocks.refresh };
   },
 }));
@@ -166,12 +185,53 @@ vi.mock("../../state/server", () => ({
     }),
     sendBotMessage: { kind: "send", permissionAtom: () => Atom.make(true) },
     writeBotHomeFile: { kind: "write", permissionAtom: () => Atom.make(true) },
+    botItemsLive: () => ({ type: "items" }),
+    botRunsLive: () => ({ type: "runs" }),
+    scheduledTasksLive: () => ({ type: "tasks" }),
+    providersValueAtom: () =>
+      Atom.make([
+        {
+          instanceId: ProviderInstanceId.make("codex"),
+          enabled: true,
+          installed: true,
+          displayName: "Codex",
+          auth: { status: "authenticated" },
+          models: [
+            { slug: "gpt-5.4", name: "GPT-5.4", isLegacy: false },
+            { slug: "gpt-5.6", name: "GPT-5.6", isLegacy: false },
+          ],
+        },
+      ]),
+    upsertBotItem: { kind: "itemUpsert", permissionAtom: () => Atom.make(true) },
+    handoffBotItem: { kind: "handoff", permissionAtom: () => Atom.make(true) },
+    switchBotAgent: { kind: "switchAgent", permissionAtom: () => Atom.make(true) },
+    upsertBot: { kind: "upsertBot", permissionAtom: () => Atom.make(true) },
+    setScheduledTaskEnabled: { kind: "setTaskEnabled", permissionAtom: () => Atom.make(true) },
+    runScheduledTaskNow: { kind: "runTaskNow", permissionAtom: () => Atom.make(true) },
   },
 }));
 vi.mock("../../state/session", () => ({ readEnvironmentScope: () => true }));
 vi.mock("../../state/use-atom-command", () => ({
-  useAtomCommand: (command: { readonly kind?: string }) =>
-    command.kind === "write" ? mocks.write : mocks.send,
+  useAtomCommand: (command: { readonly kind?: string }) => {
+    switch (command.kind) {
+      case "write":
+        return mocks.write;
+      case "itemUpsert":
+        return mocks.itemUpsert;
+      case "handoff":
+        return mocks.handoff;
+      case "switchAgent":
+        return mocks.switchAgent;
+      case "upsertBot":
+        return mocks.upsertBot;
+      case "setTaskEnabled":
+        return mocks.setTaskEnabled;
+      case "runTaskNow":
+        return mocks.runTaskNow;
+      default:
+        return mocks.send;
+    }
+  },
 }));
 vi.mock("../../lib/uuid", () => ({
   uuidv4: () => {
@@ -308,8 +368,17 @@ beforeEach(() => {
   inputs.clear();
   mocks.send.mockReset();
   mocks.write.mockReset();
+  mocks.itemUpsert.mockReset();
+  mocks.handoff.mockReset();
+  mocks.switchAgent.mockReset();
+  mocks.upsertBot.mockReset();
+  mocks.setTaskEnabled.mockReset();
+  mocks.runTaskNow.mockReset();
   mocks.refresh.mockReset();
   mocks.selectDetail.mockReset();
+  mocks.items = [];
+  mocks.runs = [];
+  mocks.tasks = [];
   mocks.bot = botGet;
   mocks.botError = null;
   mocks.files = {
@@ -418,5 +487,168 @@ describe("bot home", () => {
 
     act(() => button("Reload latest version").click());
     expect(mocks.refresh).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("bot home phase 2 sections", () => {
+  const item = (overrides: Partial<BotItem>): BotItem => ({
+    id: "item-1" as BotItem["id"],
+    botId,
+    title: "Approve deploy",
+    body: "Deploy notes",
+    status: "needs_you",
+    waitingReason: "Which environment?",
+    suggestedReplies: ["staging"],
+    assignee: "bot",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-02T00:00:00.000Z",
+    ...overrides,
+  });
+
+  it("sends a suggested reply and resumes the item before messaging the bot", async () => {
+    const needsYou = item({});
+    mocks.items = [needsYou];
+    mocks.itemUpsert.mockResolvedValue(
+      success({ item: { ...needsYou, status: "in_progress", waitingReason: undefined } }),
+    );
+    mocks.send.mockResolvedValue(success(sendResult));
+    render();
+
+    await act(async () => button("staging").click());
+    expect(mocks.itemUpsert).toHaveBeenCalledWith({
+      environmentId,
+      input: expect.objectContaining({
+        botId,
+        id: needsYou.id,
+        title: "Approve deploy",
+        status: "in_progress",
+        clientRequestId: expect.any(String),
+      }),
+    });
+    expect(mocks.send).toHaveBeenCalledWith({
+      environmentId,
+      input: expect.objectContaining({ botId, text: "staging" }),
+    });
+    expect(mocks.send.mock.invocationCallOrder[0]!).toBeLessThan(
+      mocks.itemUpsert.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("hands off an item to the user and creates a new item from the inline form", async () => {
+    const open = item({
+      status: "open",
+      waitingReason: undefined,
+      suggestedReplies: [],
+    });
+    mocks.items = [open];
+    mocks.handoff.mockResolvedValue(
+      success({
+        item: { ...open, assignee: "user", status: "needs_you", waitingReason: "Waiting." },
+        handoff: {
+          id: "handoff-1" as never,
+          itemId: open.id,
+          botId,
+          from: "bot",
+          to: "user",
+          createdAt: "2026-01-03T00:00:00.000Z",
+        },
+      }),
+    );
+    mocks.itemUpsert.mockResolvedValue(success({ item: open }));
+    render();
+
+    await act(async () => button("Hand off to user").click());
+    expect(mocks.handoff).toHaveBeenCalledWith({
+      environmentId,
+      input: { itemId: open.id, to: "user", clientRequestId: expect.any(String) },
+    });
+
+    act(() => input("Item title").onChangeText("Check logs"));
+    act(() => input("Item notes").onChangeText("Look at CI"));
+    await act(async () => button("Add item").click());
+    expect(mocks.itemUpsert).toHaveBeenCalledWith({
+      environmentId,
+      input: expect.objectContaining({
+        botId,
+        title: "Check logs",
+        body: "Look at CI",
+        status: "open",
+        clientRequestId: expect.any(String),
+      }),
+    });
+  });
+
+  it("switches the bot agent from the model list", async () => {
+    mocks.switchAgent.mockResolvedValue(
+      success({ bot: botGet.bot, threadId: null, appliedToThread: false }),
+    );
+    render();
+
+    act(() => button("Change agent").click());
+    await act(async () => button("Codex · GPT-5.6").click());
+    expect(mocks.switchAgent).toHaveBeenCalledWith({
+      environmentId,
+      input: {
+        botId,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6" },
+        clientRequestId: expect.any(String),
+      },
+    });
+  });
+
+  it("pauses and runs bot automations and lists run history", async () => {
+    mocks.tasks = [
+      {
+        id: "task-1",
+        title: "Morning triage",
+        prompt: "Check issues",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 3_600_000 },
+        projectId,
+        botId,
+        threadId: null,
+        workspaceStrategy: { type: "root" },
+        modelSelection: botGet.bot.modelSelection,
+        runtimeMode: "auto",
+        interactionMode: "default",
+        createdBy: "user",
+        creationSource: "web",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        nextRunAt: null,
+        lastRunAt: null,
+        lastRunStatus: "never",
+        lastRunError: null,
+        runCount: 0,
+      },
+    ];
+    mocks.runs = [
+      {
+        id: "run-1",
+        botId,
+        sourceKind: "automation",
+        commandId: "command-1",
+        modelSelection: botGet.bot.modelSelection,
+        status: "failed",
+        startedAt: "2026-01-02T00:00:00.000Z",
+        error: "Provider timed out",
+      },
+    ];
+    mocks.setTaskEnabled.mockResolvedValue(success({ task: mocks.tasks[0] }));
+    mocks.runTaskNow.mockResolvedValue(success({}));
+    render();
+
+    expect(container.textContent).toContain("Morning triage");
+    expect(container.textContent).toContain("Provider timed out");
+    await act(async () => button("Pause").click());
+    expect(mocks.setTaskEnabled).toHaveBeenCalledWith({
+      environmentId,
+      input: { id: "task-1", enabled: false },
+    });
+    await act(async () => button("Run now").click());
+    expect(mocks.runTaskNow).toHaveBeenCalledWith({
+      environmentId,
+      input: { id: "task-1" },
+    });
   });
 });

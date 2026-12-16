@@ -29,6 +29,7 @@ import { useProjects } from "../../state/entities";
 import { steadyNavigationThreadShellsAtom } from "../../state/threads";
 import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
 import { useThreadListNow } from "./use-thread-list-now";
+import { useQuietBotThreadKeys } from "../../state/bot-thread-quiet";
 import { usePendingThreadOrder } from "../../state/thread-order";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import {
@@ -276,6 +277,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     titleRegenerationEnvironmentIds,
   } = listEnvironments;
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
+  const quietBotThreadKeys = useQuietBotThreadKeys(threads.map((thread) => thread.environmentId));
   const pendingOrder = usePendingThreadOrder();
   const {
     layout: threadListV2Layout,
@@ -435,6 +437,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             hasQueuedMessages={item.hasQueuedMessages}
             snoozed={item.item.snoozed}
             pinned={item.item.pinned}
+            quiet={quietBotThreadKeys.has(scopedThreadKey(thread.environmentId, thread.id))}
             wokeAt={item.item.wokeAt}
             snoozePresetMinute={item.snoozePresetMinute ?? ""}
             snoozeWakeLabelText={item.snoozeWakeLabelText}

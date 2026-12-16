@@ -36,6 +36,13 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
+import {
+  BotAgentSection,
+  BotAutomationsSection,
+  BotFollowUpSection,
+  BotItemsSection,
+  BotRunHistorySection,
+} from "./BotHomeSections";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import {
   INITIAL_BOT_SEND_ATTEMPT,
@@ -135,7 +142,20 @@ function BotHome({
             {data.bot.purpose.trim().length > 0 ? (
               <Text className="px-1 text-base text-foreground-muted">{data.bot.purpose}</Text>
             ) : null}
+            <BotItemsSection environmentId={environmentId} botId={botId} />
             <BotSendForm environmentId={environmentId} botId={botId} onSent={botQuery.refresh} />
+            <BotAgentSection
+              environmentId={environmentId}
+              bot={data.bot}
+              onChanged={botQuery.refresh}
+            />
+            <BotFollowUpSection
+              environmentId={environmentId}
+              bot={data.bot}
+              onChanged={botQuery.refresh}
+            />
+            <BotAutomationsSection environmentId={environmentId} botId={botId} />
+            <BotRunHistorySection environmentId={environmentId} botId={botId} />
             <BotThreads environmentId={environmentId} botId={botId} associations={data.threads} />
             <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="soul" />
             <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="memory" />

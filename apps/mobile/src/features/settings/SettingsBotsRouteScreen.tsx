@@ -1,10 +1,12 @@
 import { T, useGT } from "gt-react-native";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { useProjects } from "../../state/entities";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import {
+  AuthSettingsWriteScope,
   resolveEnvironmentMachineKind,
   type BotId,
   type EnvironmentId,
@@ -20,7 +22,9 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
+import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { botProjectIdsForGroup, filterBotsByProject } from "./botsSettings.logic";
+import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 import { settingsTargetsForProject } from "./settings-environment-filter.logic";
 
@@ -92,7 +96,14 @@ function EnvironmentBots({
 }) {
   const gt = useGT();
   const environmentId = environment.environmentId;
-  const botsQuery = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
+  const botsEnabled = environment.serverConfig.settings.botsEnabled;
+  const canUpdateSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "bot settings update",
+  });
+  const botsQuery = useEnvironmentQuery(
+    botsEnabled ? serverEnvironment.botsLive({ environmentId, input: {} }) : null,
+  );
   const projects = useProjects();
   const visibleBots = botsQuery.data ? filterBotsByProject(botsQuery.data.bots, projectIds) : null;
 
@@ -109,7 +120,28 @@ function EnvironmentBots({
         />
       }
     >
-      {botsQuery.error ? (
+      <SettingsSwitchRow
+        label={gt("Enable bots")}
+        subtitle={gt("Let bots in this environment receive messages and run automations.")}
+        value={botsEnabled}
+        disabled={!canUpdateSettings}
+        onValueChange={(value) => {
+          if (!canUpdateSettings || !readEnvironmentScope(environmentId, AuthSettingsWriteScope)) {
+            return;
+          }
+          void updateSettings({
+            environmentId,
+            input: { patch: { botsEnabled: value } },
+          });
+        }}
+      />
+      {!botsEnabled ? (
+        <Text className="p-4 text-base text-foreground-muted">
+          {gt(
+            "Turn on Enable bots to show and run them. Existing files, memory, chats, and items are kept.",
+          )}
+        </Text>
+      ) : botsQuery.error ? (
         <Text className="p-4 text-base text-danger-foreground">{botsQuery.error}</Text>
       ) : visibleBots === null ? (
         <Text className="p-4 text-base text-foreground-muted">

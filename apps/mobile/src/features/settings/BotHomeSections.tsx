@@ -1,0 +1,804 @@
+import {
+  botItemHandoffInput,
+  botItemHandoffTargets,
+  botItemReplyPlan,
+  botItemStatusChangeInput,
+  botItemSuggestedReplies,
+  botUpdateInput,
+  groupBotItems,
+  isTerminalBotRunStatus,
+  orderBotRuns,
+  resolveBotFollowUpPolicy,
+} from "@t3tools/client-runtime/bots";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  AuthOrchestrationOperateScope,
+  type Bot,
+  type BotFollowUpPolicy,
+  type BotItem,
+  type BotItemStatus,
+  type BotItemUpsertInput,
+  type BotRun,
+  type BotRunSourceKind,
+  type BotRunStatus,
+  type EnvironmentId,
+  type ScheduledTask,
+} from "@t3tools/contracts";
+import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
+import { useRef, useState } from "react";
+import { View } from "react-native";
+
+import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { ListRow } from "../../components/ui/ListRow";
+import { Notice } from "../../components/ui/Notice";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { uuidv4 } from "../../lib/uuid";
+import { useEnvironmentQuery } from "../../state/query";
+import { readEnvironmentScope } from "../../state/session";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { SettingsSection } from "./components/SettingsSection";
+
+const ITEM_STATUS_LABELS: Record<BotItemStatus, string> = {
+  open: msg("Planned", { $context: "bot item status" }),
+  in_progress: msg("In progress", { $context: "bot item status" }),
+  waiting: msg("Waiting", { $context: "bot item status" }),
+  needs_you: msg("Needs you", { $context: "bot item status" }),
+  done: msg("Done", { $context: "bot item status" }),
+  closed: msg("Closed", { $context: "bot item status" }),
+};
+
+const ITEM_ASSIGNEE_LABELS: Record<BotItem["assignee"], string> = {
+  bot: msg("Bot", { $context: "bot item assignee" }),
+  user: msg("You", { $context: "bot item assignee" }),
+};
+
+const RUN_SOURCE_LABELS: Record<BotRunSourceKind, string> = {
+  manual: msg("Manual", { $context: "bot run source" }),
+  automation: msg("Automation", { $context: "bot run source" }),
+  mention: msg("Mention", { $context: "bot run source" }),
+  handoff: msg("Handoff", { $context: "bot run source" }),
+};
+
+const RUN_STATUS_LABELS: Record<BotRunStatus, string> = {
+  queued: msg("Queued", { $context: "bot run status" }),
+  running: msg("Running", { $context: "bot run status" }),
+  needs_you: msg("Needs you", { $context: "bot run status" }),
+  waiting: msg("Waiting", { $context: "bot run status" }),
+  succeeded: msg("Succeeded", { $context: "bot run status" }),
+  failed: msg("Failed", { $context: "bot run status" }),
+  skipped: msg("Skipped", { $context: "bot run status" }),
+  cancelled: msg("Cancelled", { $context: "bot run status" }),
+};
+
+const TASK_STATUS_LABELS: Record<ScheduledTask["lastRunStatus"], string> = {
+  never: msg("Never run", { $context: "bot automation status" }),
+  running: msg("Running", { $context: "bot automation status" }),
+  succeeded: msg("Succeeded", { $context: "bot automation status" }),
+  failed: msg("Failed", { $context: "bot automation status" }),
+};
+
+const ACTIVE_LABEL = msg("Active", { $context: "bot run state" });
+
+const FOLLOW_UP_LABELS: Record<BotFollowUpPolicy, string> = {
+  queue: msg("Queue", { $context: "bot busy follow-up policy" }),
+  steer: msg("Steer", { $context: "bot busy follow-up policy" }),
+};
+
+const CREATE_STATUS_OPTIONS: ReadonlyArray<BotItemStatus> = [
+  "open",
+  "in_progress",
+  "waiting",
+  "needs_you",
+];
+
+function isWaitingStatus(status: BotItemStatus) {
+  return status === "waiting" || status === "needs_you";
+}
+
+export function BotItemsSection({
+  environmentId,
+  botId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly botId: Bot["id"];
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const canOperate = useAtomValue(serverEnvironment.upsertBotItem.permissionAtom(environmentId));
+  const itemsQuery = useEnvironmentQuery(
+    serverEnvironment.botItemsLive({ environmentId, input: { botId } }),
+  );
+  const upsertItem = useAtomCommand(serverEnvironment.upsertBotItem, {
+    reportFailure: false,
+  });
+  const handoffItem = useAtomCommand(serverEnvironment.handoffBotItem, {
+    reportFailure: false,
+  });
+  const sendMessage = useAtomCommand(serverEnvironment.sendBotMessage, {
+    reportFailure: false,
+  });
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [waitingReason, setWaitingReason] = useState("");
+  const [createStatus, setCreateStatus] = useState<BotItemStatus>("open");
+  const requestRef = useRef<string | null>(null);
+  const replyRequestRef = useRef(new Map<string, string>());
+  const handoffRequestRef = useRef(new Map<string, string>());
+
+  const items = itemsQuery.data?.items ?? [];
+  const sections = groupBotItems(items);
+  const guard = () =>
+    busyKey === null &&
+    canOperate &&
+    readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const describe = (cause: unknown) =>
+    cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : String(cause);
+
+  const upsert = async (input: BotItemUpsertInput, busy: string, onDone?: () => void) => {
+    if (!guard()) return false;
+    setBusyKey(busy);
+    setError(null);
+    const result = await upsertItem({ environmentId, input });
+    setBusyKey(null);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        setError(describe(squashAtomCommandFailure(result)));
+      }
+      return false;
+    }
+    onDone?.();
+    return true;
+  };
+
+  const changeStatus = (item: BotItem, status: BotItemStatus) => {
+    const input = botItemStatusChangeInput(item, status);
+    if (input === null) {
+      setError(gt("Explain what this item is waiting for."));
+      return;
+    }
+    void upsert({ ...input, clientRequestId: uuidv4() }, `item:${item.id}`);
+  };
+
+  const createItem = async () => {
+    const trimmedTitle = title.trim();
+    const reason = waitingReason.trim();
+    if (trimmedTitle.length === 0) {
+      setError(gt("Add a title."));
+      return;
+    }
+    if (isWaitingStatus(createStatus) && reason.length === 0) {
+      setError(gt("Explain what this item is waiting for."));
+      return;
+    }
+    requestRef.current ??= uuidv4();
+    await upsert(
+      {
+        botId,
+        title: trimmedTitle,
+        body,
+        status: createStatus,
+        ...(isWaitingStatus(createStatus) ? { waitingReason: reason } : {}),
+        clientRequestId: requestRef.current,
+      },
+      "new-item",
+      () => {
+        requestRef.current = null;
+        setTitle("");
+        setBody("");
+        setWaitingReason("");
+        setCreateStatus("open");
+      },
+    );
+  };
+
+  const reply = async (item: BotItem, text: string) => {
+    if (!guard()) return;
+    const plan = botItemReplyPlan(item, text);
+    if (plan === null) return;
+    setBusyKey(`item:${item.id}`);
+    setError(null);
+    const replyKey = `${item.id}:${text}`;
+    const requestId = replyRequestRef.current.get(replyKey) ?? uuidv4();
+    replyRequestRef.current.set(replyKey, requestId);
+    const sent = await sendMessage({
+      environmentId,
+      input: { botId: plan.send.botId, text: plan.send.text, clientRequestId: requestId },
+    });
+    if (sent._tag === "Failure") {
+      setBusyKey(null);
+      if (!isAtomCommandInterrupted(sent)) {
+        setError(describe(squashAtomCommandFailure(sent)));
+      }
+      return;
+    }
+    const transition = plan.handoff
+      ? await handoffItem({
+          environmentId,
+          input: botItemHandoffInput(
+            plan.handoff.itemId,
+            plan.handoff.to,
+            plan.handoff.note,
+            requestId,
+          ),
+        })
+      : plan.upsert
+        ? await upsertItem({
+            environmentId,
+            input: { ...plan.upsert, clientRequestId: requestId },
+          })
+        : null;
+    setBusyKey(null);
+    if (transition?._tag === "Failure") {
+      if (!isAtomCommandInterrupted(transition)) {
+        setError(describe(squashAtomCommandFailure(transition)));
+      }
+      return;
+    }
+    replyRequestRef.current.delete(replyKey);
+  };
+
+  const handoff = async (item: BotItem, to: BotItem["assignee"]) => {
+    if (!guard()) return;
+    setBusyKey(`item:${item.id}`);
+    setError(null);
+    const key = `${item.id}:${to}`;
+    const requestId = handoffRequestRef.current.get(key) ?? uuidv4();
+    handoffRequestRef.current.set(key, requestId);
+    const result = await handoffItem({
+      environmentId,
+      input: botItemHandoffInput(item.id, to, undefined, requestId),
+    });
+    setBusyKey(null);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        setError(describe(squashAtomCommandFailure(result)));
+      }
+      return;
+    }
+    handoffRequestRef.current.delete(key);
+  };
+
+  const renderItem = (item: BotItem) => {
+    const busy = busyKey === `item:${item.id}` || busyKey === "new-item";
+    const terminal = item.status === "done" || item.status === "closed";
+    const suggestedReplies = botItemSuggestedReplies(item);
+    const handoffTargets = botItemHandoffTargets(item);
+    return (
+      <View key={item.id} className="gap-2 border-t border-border-subtle px-4 py-3">
+        <Text className="text-base font-t3-medium text-foreground">{item.title}</Text>
+        <Text className="text-sm text-foreground-muted">
+          {`${m(ITEM_STATUS_LABELS[item.status])} · ${m(ITEM_ASSIGNEE_LABELS[item.assignee])}`}
+        </Text>
+        {item.body.trim().length > 0 ? (
+          <Text numberOfLines={3} className="text-sm text-foreground-muted">
+            {item.body}
+          </Text>
+        ) : null}
+        {item.waitingReason ? (
+          <Text className="text-sm text-foreground">{item.waitingReason}</Text>
+        ) : null}
+        {suggestedReplies.length > 0 ? (
+          <View className="flex-row flex-wrap gap-2">
+            {suggestedReplies.map((replyText) => (
+              <Button
+                key={replyText}
+                size="compact"
+                label={replyText}
+                disabled={!canOperate || busy || busyKey !== null}
+                onPress={() => void reply(item, replyText)}
+              />
+            ))}
+          </View>
+        ) : null}
+        <View className="flex-row flex-wrap gap-2">
+          {terminal ? (
+            <Button
+              size="compact"
+              label={gt("Reopen")}
+              disabled={!canOperate || busy || busyKey !== null}
+              onPress={() => changeStatus(item, "open")}
+            />
+          ) : (
+            <>
+              {item.status === "open" ? (
+                <Button
+                  size="compact"
+                  label={gt("Start")}
+                  disabled={!canOperate || busy || busyKey !== null}
+                  onPress={() => changeStatus(item, "in_progress")}
+                />
+              ) : null}
+              {item.status === "waiting" || item.status === "needs_you" ? (
+                <Button
+                  size="compact"
+                  label={gt("Resume")}
+                  disabled={!canOperate || busy || busyKey !== null}
+                  onPress={() => changeStatus(item, "in_progress")}
+                />
+              ) : null}
+              <Button
+                size="compact"
+                label={gt("Close item")}
+                disabled={!canOperate || busy || busyKey !== null}
+                onPress={() => changeStatus(item, "closed")}
+              />
+              {handoffTargets.map((to) => (
+                <Button
+                  key={to}
+                  size="compact"
+                  label={to === "user" ? gt("Hand off to user") : gt("Hand off to bot")}
+                  disabled={!canOperate || busy || busyKey !== null}
+                  onPress={() => void handoff(item, to)}
+                />
+              ))}
+            </>
+          )}
+        </View>
+      </View>
+    );
+  };
+
+  const sectionsToShow: ReadonlyArray<{
+    readonly title: string;
+    readonly items: ReadonlyArray<BotItem>;
+    readonly empty: string;
+  }> = [
+    { title: gt("Needs you"), items: sections.needsYou, empty: gt("Nothing needs your reply.") },
+    { title: gt("In progress"), items: sections.inProgress, empty: gt("No items in progress.") },
+    { title: gt("Waiting"), items: sections.waiting, empty: gt("No items are waiting.") },
+    { title: gt("Planned"), items: sections.planned, empty: gt("No planned items.") },
+    { title: gt("Closed"), items: sections.closed, empty: gt("No closed items.") },
+  ];
+
+  return (
+    <>
+      {itemsQuery.error ? (
+        <Notice tone="danger" message={itemsQuery.error} />
+      ) : itemsQuery.data === null ? (
+        <Text className="px-2 text-base text-foreground-muted">
+          <T>Loading items…</T>
+        </Text>
+      ) : (
+        sectionsToShow.map((section) => (
+          <SettingsSection
+            key={section.title}
+            title={`${section.title} · ${section.items.length}`}
+            footer={section.items.length === 0 ? section.empty : undefined}
+          >
+            {section.items.map(renderItem)}
+          </SettingsSection>
+        ))
+      )}
+      <SettingsSection title={gt("New item")}>
+        <View className="gap-2 px-4 py-3">
+          <Text className="text-sm text-foreground-muted">
+            <T>Title</T>
+          </Text>
+          <AppTextInput
+            accessibilityLabel={gt("Item title")}
+            value={title}
+            editable={canOperate && busyKey === null}
+            onChangeText={(value) => {
+              requestRef.current = null;
+              setTitle(value);
+            }}
+            placeholder={gt("e.g. Review failing CI")}
+          />
+          <Text className="text-sm text-foreground-muted">
+            <T>Notes</T>
+          </Text>
+          <AppTextInput
+            accessibilityLabel={gt("Item notes")}
+            value={body}
+            editable={canOperate && busyKey === null}
+            onChangeText={(value) => {
+              requestRef.current = null;
+              setBody(value);
+            }}
+            multiline
+            textAlignVertical="top"
+            className="min-h-20"
+          />
+          <Text className="text-sm text-foreground-muted">
+            <T>Status</T>
+          </Text>
+          <SegmentedControl
+            variant="card"
+            options={CREATE_STATUS_OPTIONS.map((option) => ({
+              value: option,
+              label: m(ITEM_STATUS_LABELS[option]),
+            }))}
+            selected={createStatus}
+            onSelect={(value) => {
+              requestRef.current = null;
+              setCreateStatus(value as BotItemStatus);
+            }}
+          />
+          {isWaitingStatus(createStatus) ? (
+            <>
+              <Text className="text-sm text-foreground-muted">
+                <T>Waiting reason</T>
+              </Text>
+              <AppTextInput
+                accessibilityLabel={gt("Waiting reason")}
+                value={waitingReason}
+                editable={canOperate && busyKey === null}
+                onChangeText={(value) => {
+                  requestRef.current = null;
+                  setWaitingReason(value);
+                }}
+                placeholder={gt("What is blocking this item?")}
+              />
+            </>
+          ) : null}
+        </View>
+        <View className="border-t border-border-subtle px-4 py-3">
+          <Button
+            tone="primary"
+            fullWidth
+            label={busyKey === "new-item" ? gt("Adding…") : gt("Add item")}
+            loading={busyKey === "new-item"}
+            disabled={!canOperate || busyKey !== null || title.trim().length === 0}
+            onPress={() => void createItem()}
+          />
+        </View>
+      </SettingsSection>
+      {error ? <Notice tone="danger" message={error} /> : null}
+    </>
+  );
+}
+
+export function BotAgentSection({
+  environmentId,
+  bot,
+  onChanged,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly bot: Bot;
+  readonly onChanged: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const canSwitch = useAtomValue(serverEnvironment.switchBotAgent.permissionAtom(environmentId));
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? [];
+  const switchAgent = useAtomCommand(serverEnvironment.switchBotAgent, { reportFailure: false });
+  const [expanded, setExpanded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const choices = providers.flatMap((provider) =>
+    provider.enabled && provider.installed && provider.auth?.status !== "unauthenticated"
+      ? provider.models
+          .filter((model) => model.isLegacy !== true)
+          .map((model) => ({
+            key: `${provider.instanceId}:${model.slug}`,
+            providerName: provider.displayName ?? provider.instanceId,
+            instanceId: provider.instanceId,
+            model: model.slug,
+            label: model.name,
+            current:
+              provider.instanceId === bot.modelSelection.instanceId &&
+              model.slug === bot.modelSelection.model,
+          }))
+      : [],
+  );
+  const current = choices.find((choice) => choice.current);
+  const describe = (cause: unknown) =>
+    cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : String(cause);
+
+  const switchTo = async (instanceId: typeof bot.modelSelection.instanceId, model: string) => {
+    if (busy || !canSwitch || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+      return;
+    }
+    if (instanceId === bot.modelSelection.instanceId && model === bot.modelSelection.model) {
+      setExpanded(false);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const result = await switchAgent({
+      environmentId,
+      input: {
+        botId: bot.id,
+        modelSelection: { instanceId, model },
+        clientRequestId: uuidv4(),
+      },
+    });
+    setBusy(false);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        const cause = squashAtomCommandFailure(result);
+        setError(describe(cause));
+      }
+      return;
+    }
+    setExpanded(false);
+    onChanged();
+  };
+
+  return (
+    <>
+      <SettingsSection title={gt("Agent")}>
+        <View className="gap-2 px-4 py-3">
+          <Text className="text-base text-foreground">{bot.name}</Text>
+          <Text className="text-sm text-foreground-muted">
+            {current
+              ? `${current.providerName} · ${current.label}`
+              : `${bot.modelSelection.instanceId} / ${bot.modelSelection.model}`}
+          </Text>
+          <Button
+            size="compact"
+            label={expanded ? gt("Hide agents") : gt("Change agent")}
+            disabled={!canSwitch || busy}
+            onPress={() => setExpanded((value) => !value)}
+          />
+        </View>
+        {expanded
+          ? choices.map((choice) => (
+              <View key={choice.key} className="border-t border-border-subtle">
+                <ListRow
+                  label={`${choice.providerName} · ${choice.label}`}
+                  description={choice.model}
+                  selected={choice.current}
+                  disabled={busy}
+                  onPress={() => void switchTo(choice.instanceId, choice.model)}
+                />
+              </View>
+            ))
+          : null}
+        {expanded && choices.length === 0 ? (
+          <Text className="border-t border-border-subtle px-4 py-3 text-sm text-foreground-muted">
+            <T>No available models.</T>
+          </Text>
+        ) : null}
+      </SettingsSection>
+      {error ? <Notice tone="danger" message={error} /> : null}
+    </>
+  );
+}
+
+export function BotFollowUpSection({
+  environmentId,
+  bot,
+  onChanged,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly bot: Bot;
+  readonly onChanged: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const canUpdate = useAtomValue(serverEnvironment.upsertBot.permissionAtom(environmentId));
+  const updateBot = useAtomCommand(serverEnvironment.upsertBot, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const selected = resolveBotFollowUpPolicy(bot);
+  const describe = (cause: unknown) =>
+    cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : String(cause);
+  const save = async (policy: BotFollowUpPolicy) => {
+    if (
+      busy ||
+      policy === selected ||
+      !canUpdate ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const result = await updateBot({
+      environmentId,
+      input: botUpdateInput(bot, { followUpPolicy: policy }, { clientRequestId: uuidv4() }),
+    });
+    setBusy(false);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        setError(describe(squashAtomCommandFailure(result)));
+      }
+      return;
+    }
+    onChanged();
+  };
+  return (
+    <>
+      <SettingsSection
+        title={gt("While busy")}
+        footer={gt(
+          "New messages wait for the current turn to finish, or steer into the running turn.",
+        )}
+      >
+        <View className="px-4 py-3">
+          <SegmentedControl
+            variant="card"
+            options={(["queue", "steer"] as const).map((policy) => ({
+              value: policy,
+              label: m(FOLLOW_UP_LABELS[policy]),
+            }))}
+            selected={selected}
+            onSelect={(value) => void save(value as BotFollowUpPolicy)}
+          />
+        </View>
+      </SettingsSection>
+      {error ? <Notice tone="danger" message={error} /> : null}
+    </>
+  );
+}
+
+export function BotAutomationsSection({
+  environmentId,
+  botId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly botId: Bot["id"];
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const canOperate = useAtomValue(
+    serverEnvironment.setScheduledTaskEnabled.permissionAtom(environmentId),
+  );
+  const tasksQuery = useEnvironmentQuery(
+    serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
+  );
+  const setTaskEnabled = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
+    reportFailure: false,
+  });
+  const runTaskNow = useAtomCommand(serverEnvironment.runScheduledTaskNow, {
+    reportFailure: false,
+  });
+  const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const tasks = (tasksQuery.data?.tasks ?? []).filter((task) => task.botId === botId);
+  const describe = (cause: unknown) =>
+    cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : String(cause);
+  const guard = () =>
+    busyTaskId === null &&
+    canOperate &&
+    readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+
+  const toggle = async (task: ScheduledTask, enabled: boolean) => {
+    if (!guard()) return;
+    setBusyTaskId(task.id);
+    setError(null);
+    const result = await setTaskEnabled({ environmentId, input: { id: task.id, enabled } });
+    setBusyTaskId(null);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      setError(describe(squashAtomCommandFailure(result)));
+    }
+  };
+
+  const runNow = async (task: ScheduledTask) => {
+    if (!guard()) return;
+    setBusyTaskId(task.id);
+    setError(null);
+    const result = await runTaskNow({ environmentId, input: { id: task.id } });
+    setBusyTaskId(null);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      setError(describe(squashAtomCommandFailure(result)));
+    }
+  };
+
+  return (
+    <>
+      <SettingsSection
+        title={gt("Automations")}
+        footer={
+          tasksQuery.data !== null && tasks.length === 0
+            ? gt("No scheduled tasks belong to this bot yet.")
+            : undefined
+        }
+      >
+        {tasksQuery.error ? (
+          <Text className="p-4 text-base text-danger-foreground">{tasksQuery.error}</Text>
+        ) : tasksQuery.data === null ? (
+          <Text className="p-4 text-base text-foreground-muted">
+            <T>Loading automations…</T>
+          </Text>
+        ) : (
+          tasks.map((task) => (
+            <View key={task.id} className="gap-2 border-t border-border-subtle px-4 py-3">
+              <Text className="text-base text-foreground">{task.title}</Text>
+              <Text className="text-sm text-foreground-muted">
+                {`${task.enabled ? gt("Active") : gt("Paused")} · ${m(TASK_STATUS_LABELS[task.lastRunStatus])}`}
+                {task.lastRunError ? ` · ${task.lastRunError}` : ""}
+              </Text>
+              <View className="flex-row flex-wrap gap-2">
+                <Button
+                  size="compact"
+                  label={task.enabled ? gt("Pause") : gt("Resume")}
+                  disabled={!canOperate || busyTaskId !== null}
+                  onPress={() => void toggle(task, !task.enabled)}
+                />
+                {task.schedule.type !== "webhook" ? (
+                  <Button
+                    size="compact"
+                    label={gt("Run now")}
+                    disabled={!canOperate || busyTaskId !== null}
+                    onPress={() => void runNow(task)}
+                  />
+                ) : null}
+              </View>
+            </View>
+          ))
+        )}
+      </SettingsSection>
+      {error ? <Notice tone="danger" message={error} /> : null}
+    </>
+  );
+}
+
+export function BotRunHistorySection({
+  environmentId,
+  botId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly botId: Bot["id"];
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useLocale();
+  const selectDetail = useSelectWorkspaceDetail();
+  const runsQuery = useEnvironmentQuery(
+    serverEnvironment.botRunsLive({ environmentId, input: { botId, limit: 20 } }),
+  );
+  const dateFormat = new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  const runs = orderBotRuns(runsQuery.data?.runs ?? []).slice(0, 10);
+  return (
+    <SettingsSection title={gt("Run history")}>
+      {runsQuery.error ? (
+        <Text className="p-4 text-base text-danger-foreground">{runsQuery.error}</Text>
+      ) : runsQuery.data === null ? (
+        <Text className="p-4 text-base text-foreground-muted">
+          <T>Loading runs…</T>
+        </Text>
+      ) : runs.length === 0 ? (
+        <Text className="p-4 text-base text-foreground-muted">
+          <T>No runs recorded yet.</T>
+        </Text>
+      ) : (
+        runs.map((run: BotRun, index) => (
+          <View
+            key={run.id}
+            className={
+              index === 0 ? "gap-2 px-4 py-3" : "gap-2 border-t border-border-subtle px-4 py-3"
+            }
+          >
+            <Text className="text-base text-foreground">
+              {`${m(RUN_SOURCE_LABELS[run.sourceKind])} · ${m(RUN_STATUS_LABELS[run.status])}`}
+            </Text>
+            <Text className="text-sm text-foreground-muted">
+              {`${dateFormat.format(new Date(run.startedAt))} · ${run.modelSelection.instanceId} / ${run.modelSelection.model}${isTerminalBotRunStatus(run.status) ? "" : ` · ${m(ACTIVE_LABEL)}`}`}
+            </Text>
+            {run.error ? <Text className="text-sm text-danger-foreground">{run.error}</Text> : null}
+            {run.threadId ? (
+              <Button
+                size="compact"
+                label={gt("Open thread")}
+                onPress={() =>
+                  selectDetail({
+                    name: "Thread",
+                    params: {
+                      environmentId: String(environmentId),
+                      threadId: String(run.threadId),
+                    },
+                  })
+                }
+              />
+            ) : null}
+          </View>
+        ))
+      )}
+    </SettingsSection>
+  );
+}
