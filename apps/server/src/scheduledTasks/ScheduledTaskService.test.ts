@@ -5,6 +5,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it, vi } from "@effect/vitest";
 import {
   type Bot,
+  BotGroupId,
+  BotGroupRoomId,
   BotId,
   type BotContextSnapshot,
   CommandId,
@@ -33,6 +35,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as BotStore from "../bots/BotStore.ts";
+import * as BotGroupStore from "../bots/BotGroupStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { OrchestratorDispatchError } from "../orchestration-v2/Orchestrator.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -1298,6 +1301,55 @@ const testSnapshot = (
   ...overrides,
 });
 
+const insertBotRow = (sql: SqlClient.SqlClient, bot: Bot) =>
+  sql`
+    INSERT INTO bots (
+      bot_id, name, purpose, home_project_id, model_selection_json,
+      runtime_mode, interaction_mode, workspace_strategy_json, settings_json,
+      created_at, updated_at
+    ) VALUES (
+      ${bot.id}, ${bot.name}, ${bot.purpose}, ${bot.homeProjectId},
+      ${JSON.stringify(bot.modelSelection)}, ${bot.runtimeMode}, ${bot.interactionMode},
+      ${JSON.stringify(bot.workspaceStrategy)}, '{}', ${bot.createdAt}, ${bot.updatedAt}
+    )
+  `;
+
+const insertGroupFixture = (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly groupId: BotGroupId;
+    readonly rooms: ReadonlyArray<{ readonly id: BotGroupRoomId; readonly name: string }>;
+    readonly members: ReadonlyArray<Bot>;
+  },
+) =>
+  Effect.gen(function* () {
+    const now = "2026-11-01T00:00:00.000Z";
+    for (const bot of input.members) {
+      yield* insertBotRow(sql, bot);
+    }
+    yield* sql`
+      INSERT INTO bot_groups (group_id, name, home_project_id, settings_json, created_at, updated_at)
+      VALUES (
+        ${input.groupId}, 'Test group', ${input.members[0]?.homeProjectId ?? "project:bot-home"},
+        '{}', ${now}, ${now}
+      )
+    `;
+    for (const room of input.rooms) {
+      yield* sql`
+        INSERT INTO bot_group_rooms (
+          room_id, group_id, name, settings_json, created_at, updated_at
+        ) VALUES (${room.id}, ${input.groupId}, ${room.name}, '{}', ${now}, ${now})
+      `;
+    }
+    for (const [index, bot] of input.members.entries()) {
+      yield* sql`
+        INSERT INTO bot_group_members (
+          group_id, bot_id, member_name, sort_order, created_at
+        ) VALUES (${input.groupId}, ${bot.id}, ${bot.name}, ${index}, ${now})
+      `;
+    }
+  });
+
 it.effect(
   "bot tasks default to the bot's home project and settings and fail closed on non-Git worktrees",
   () =>
@@ -2085,6 +2137,489 @@ it.effect.each([
       assert.equal(recordedRuns[0]?.status, "running");
       assert.equal(outcome.status, "failed");
       assert.equal(outcome.error, scenario.expectedError);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect(
+  "group automations validate membership, seed linked room messages, and honor pause and resume",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const alpha = testBot({ id: BotId.make("bot-alpha"), name: "Alpha" });
+      const beta = testBot({ id: BotId.make("bot-beta"), name: "Beta" });
+      const gamma = testBot({ id: BotId.make("bot-gamma"), name: "Gamma" });
+      const groupId = BotGroupId.make("group-auto");
+      const roomId = BotGroupRoomId.make("room-auto");
+      const otherGroupId = BotGroupId.make("group-other");
+      const otherRoomId = BotGroupRoomId.make("room-other");
+      yield* insertGroupFixture(sql, {
+        groupId,
+        rooms: [{ id: roomId, name: "Ops" }],
+        members: [alpha, beta],
+      });
+      yield* insertBotRow(sql, gamma);
+      yield* sql`
+        INSERT INTO bot_groups (group_id, name, home_project_id, settings_json, created_at, updated_at)
+        VALUES (${otherGroupId}, 'Other', ${alpha.homeProjectId}, '{}', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')
+      `;
+      yield* sql`
+        INSERT INTO bot_group_rooms (room_id, group_id, name, settings_json, created_at, updated_at)
+        VALUES (${otherRoomId}, ${otherGroupId}, 'Elsewhere', '{}', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')
+      `;
+      const launched: Array<{ readonly threadId: ThreadId; readonly input: unknown }> = [];
+      const recordAssociations: Array<Record<string, unknown>> = [];
+      const recordedRuns: Array<BotStore.BotRunRecordInput> = [];
+      let launchCount = 0;
+      const botsById = new Map<BotId, Bot>([
+        [alpha.id, alpha],
+        [beta.id, beta],
+        [gamma.id, gamma],
+      ]);
+      const layer = ScheduledTaskService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            ManagedPolicy.layerTest(),
+            Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+              launch: (input) =>
+                Effect.sync(() => {
+                  launchCount += 1;
+                  const threadId = ThreadId.make(`thread:group-${launchCount}`);
+                  launched.push({ threadId, input });
+                  return { threadId, resumed: false } as never;
+                }),
+              isNonGitProject: () => Effect.succeed(false),
+            }),
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              getThreadShell: () => Effect.succeed(null),
+            }),
+            Layer.mock(BotStore.BotStore)({
+              find: (botId) => Effect.succeed(botsById.get(botId) ?? null),
+              contextSnapshot: (botId) =>
+                Effect.succeed(testSnapshot(botsById.get(botId) ?? alpha)),
+              findThreadAssociation: () => Effect.succeed(null),
+              recordThreadAssociation: (input) =>
+                Effect.sync(() => {
+                  recordAssociations.push(input as unknown as Record<string, unknown>);
+                }).pipe(Effect.asVoid),
+              recordRun: (input) =>
+                Effect.sync(() => {
+                  recordedRuns.push(input);
+                  return { id: "run:group-auto" } as never;
+                }),
+              finishRun: () => Effect.void,
+              subscribe: () => Stream.empty,
+            }),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+              namedProjectsRoot: "/projects",
+              isScratchProject: () => Effect.succeed(false),
+            }),
+            NodeCrypto.layer,
+            Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
+            BotGroupStore.layer.pipe(Layer.provide(NodeCrypto.layer)),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        yield* TestClock.setTime(Date.parse("2026-11-01T07:00:00.000Z"));
+        const base = {
+          title: "Nightly check",
+          prompt: "Check status",
+          enabled: true,
+          schedule: { type: "interval" as const, everyMs: 60_000 },
+        };
+
+        const missingBot = yield* service
+          .upsert({
+            ...base,
+            id: ScheduledTaskId.make("task:group-missing-bot"),
+            botId: null,
+            projectId: alpha.homeProjectId,
+            groupId,
+            roomId,
+          })
+          .pipe(Effect.flip);
+        assert.equal(missingBot.message, "A group automation needs a member bot.");
+        const missingGroup = yield* service
+          .upsert({
+            ...base,
+            id: ScheduledTaskId.make("task:group-missing"),
+            botId: alpha.id,
+            groupId: BotGroupId.make("group-missing"),
+          })
+          .pipe(Effect.flip);
+        assert.equal(missingGroup.message, "The bot group was not found.");
+        const nonMember = yield* service
+          .upsert({
+            ...base,
+            id: ScheduledTaskId.make("task:group-nonmember"),
+            botId: gamma.id,
+            groupId,
+          })
+          .pipe(Effect.flip);
+        assert.equal(nonMember.message, "The bot is not a member of this group.");
+        const missingRoom = yield* service
+          .upsert({
+            ...base,
+            id: ScheduledTaskId.make("task:group-missing-room"),
+            botId: alpha.id,
+            groupId,
+            roomId: BotGroupRoomId.make("room-missing"),
+          })
+          .pipe(Effect.flip);
+        assert.equal(missingRoom.message, "The bot group room was not found.");
+        const foreignRoom = yield* service
+          .upsert({
+            ...base,
+            id: ScheduledTaskId.make("task:group-foreign-room"),
+            botId: alpha.id,
+            groupId,
+            roomId: otherRoomId,
+          })
+          .pipe(Effect.flip);
+        assert.equal(foreignRoom.message, "The room does not belong to this group.");
+        const roomWithoutGroup = yield* service
+          .upsert({
+            ...base,
+            id: ScheduledTaskId.make("task:group-room-only"),
+            botId: alpha.id,
+            groupId: null,
+            roomId,
+          })
+          .pipe(Effect.flip);
+        assert.equal(roomWithoutGroup.message, "A group room needs a bot group.");
+
+        const taskId = ScheduledTaskId.make("task:group-auto");
+        const saved = yield* service.upsert({
+          ...base,
+          id: taskId,
+          botId: alpha.id,
+          groupId,
+          roomId,
+        });
+        assert.equal(saved.task.groupId, groupId);
+        assert.equal(saved.task.roomId, roomId);
+        assert.equal(saved.task.botId, alpha.id);
+
+        yield* service.runNow({ id: taskId });
+        const messageRows = yield* sql<{
+          readonly message_id: string;
+          readonly sender_kind: string;
+          readonly sender_bot_id: string | null;
+          readonly text: string;
+          readonly mention_bot_ids_json: string;
+          readonly target_bot_ids_json: string;
+          readonly root_message_id: string | null;
+          readonly reply_to_message_id: string | null;
+          readonly chain_depth: number;
+        }>`
+          SELECT message_id, sender_kind, sender_bot_id, text, mention_bot_ids_json,
+            target_bot_ids_json, root_message_id, reply_to_message_id, chain_depth
+          FROM bot_group_messages WHERE room_id = ${roomId}
+          ORDER BY created_at ASC, message_id ASC
+        `;
+        assert.lengthOf(messageRows, 1);
+        const automationMessage = messageRows[0]!;
+        assert.equal(automationMessage.sender_kind, "bot");
+        assert.equal(automationMessage.sender_bot_id, alpha.id);
+        assert.equal(automationMessage.text, "Nightly check");
+        assert.equal(automationMessage.mention_bot_ids_json, "[]");
+        assert.equal(automationMessage.target_bot_ids_json, "[]");
+        assert.equal(automationMessage.root_message_id, automationMessage.message_id);
+        assert.isNull(automationMessage.reply_to_message_id);
+        assert.equal(automationMessage.chain_depth, 0);
+        assert.lengthOf(launched, 1);
+        assert.lengthOf(recordedRuns, 1);
+        assert.equal(recordedRuns[0]?.groupMessageId, automationMessage.message_id);
+        assert.equal(recordedRuns[0]?.groupId, groupId);
+        assert.equal(recordedRuns[0]?.roomId, roomId);
+        assert.equal(recordedRuns[0]?.sourceKind, "automation");
+        assert.equal(recordedRuns[0]?.sourceTaskId, taskId);
+        assert.equal(recordedRuns[0]?.threadId, launched[0]?.threadId);
+        assert.equal(recordedRuns[0]?.status, "running");
+        assert.deepEqual(recordAssociations[0], {
+          threadId: launched[0]?.threadId,
+          botId: alpha.id,
+          kind: "scheduled",
+          contextHash: "hash:1",
+          groupId,
+          roomId,
+        });
+        const listed = yield* service.list({
+          capabilities: ["cron", "rrule", "precheck"],
+          groupId,
+        });
+        const listedTask = listed.tasks.find((task) => task.id === taskId);
+        assert.equal(listedTask?.lastRunStatus, "succeeded");
+        assert.equal(listedTask?.runCount, 1);
+        assert.isNotNull(listedTask?.lastRunAt);
+
+        yield* TestClock.adjust("60 seconds");
+        yield* service.runNow({ id: taskId });
+        const secondMessages = yield* sql<{ readonly message_id: string }>`
+          SELECT message_id FROM bot_group_messages WHERE room_id = ${roomId}
+          ORDER BY created_at ASC, message_id ASC
+        `;
+        assert.lengthOf(secondMessages, 2);
+        assert.lengthOf(recordedRuns, 2);
+        assert.notEqual(recordedRuns[0]?.groupMessageId, recordedRuns[1]?.groupMessageId);
+        for (const row of secondMessages) {
+          assert.isTrue(recordedRuns.some((run) => run.groupMessageId === row.message_id));
+        }
+        const afterSecondRun = yield* service.list({
+          capabilities: ["cron", "rrule", "precheck"],
+          groupId,
+        });
+        const updatedTask = afterSecondRun.tasks.find((task) => task.id === taskId);
+        assert.equal(updatedTask?.runCount, 2);
+        assert.equal(updatedTask?.lastRunStatus, "succeeded");
+
+        const paused = yield* service.setEnabled({ id: taskId, enabled: false });
+        assert.isFalse(paused.task.enabled);
+        assert.isNull(paused.task.nextRunAt);
+        const resumed = yield* service.setEnabled({ id: taskId, enabled: true });
+        assert.isTrue(resumed.task.enabled);
+        assert.isNotNull(resumed.task.nextRunAt);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect(
+  "cancels a group automation run and disables its task when the member leaves after dispatch",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const alpha = testBot({ id: BotId.make("bot-alpha"), name: "Alpha" });
+      const groupId = BotGroupId.make("group-race");
+      const roomId = BotGroupRoomId.make("room-race");
+      yield* insertGroupFixture(sql, {
+        groupId,
+        rooms: [{ id: roomId, name: "Race" }],
+        members: [alpha],
+      });
+      const recordedRuns: Array<BotStore.BotRunRecordInput> = [];
+      const finishedRuns: Array<BotStore.BotRunFinishInput> = [];
+      const interrupts: Array<{ readonly threadId: string; readonly reason: string | undefined }> =
+        [];
+      const state = { removeOnRecord: false };
+      const layer = ScheduledTaskService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            ManagedPolicy.layerTest(),
+            Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+              launch: () =>
+                Effect.succeed({ threadId: ThreadId.make("thread:race"), resumed: false } as never),
+              isNonGitProject: () => Effect.succeed(false),
+            }),
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              getThreadShell: () => Effect.succeed(null),
+              interruptThread: (input) =>
+                Effect.sync(() => {
+                  interrupts.push({ threadId: input.threadId, reason: input.reason });
+                  return {} as never;
+                }),
+            }),
+            Layer.mock(BotStore.BotStore)({
+              find: (botId) => Effect.succeed(botId === alpha.id ? alpha : null),
+              contextSnapshot: () => Effect.succeed(testSnapshot(alpha)),
+              findThreadAssociation: () => Effect.succeed(null),
+              recordThreadAssociation: () => Effect.void,
+              recordRun: (input) =>
+                Effect.gen(function* () {
+                  recordedRuns.push(input);
+                  if (state.removeOnRecord) {
+                    yield* sql`
+                    DELETE FROM bot_group_members
+                    WHERE group_id = ${groupId} AND bot_id = ${input.botId}
+                  `.pipe(Effect.orDie);
+                  }
+                  return { id: "run:race" } as never;
+                }),
+              finishRun: (input) =>
+                Effect.sync(() => {
+                  finishedRuns.push(input);
+                }).pipe(Effect.asVoid),
+              subscribe: () => Stream.empty,
+            }),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+              namedProjectsRoot: "/projects",
+              isScratchProject: () => Effect.succeed(false),
+            }),
+            NodeCrypto.layer,
+            Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
+            BotGroupStore.layer.pipe(Layer.provide(NodeCrypto.layer)),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        yield* TestClock.setTime(Date.parse("2026-11-01T07:00:00.000Z"));
+        const taskId = ScheduledTaskId.make("task:group-race");
+        yield* service.upsert({
+          id: taskId,
+          title: "Race check",
+          prompt: "Check status",
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          botId: alpha.id,
+          groupId,
+          roomId,
+        });
+        const ready = yield* Deferred.make<void>();
+        const disabled = yield* Deferred.make<void>();
+        yield* service.subscribeList({ capabilities: ["cron", "rrule", "precheck"] }).pipe(
+          Stream.runForEach(({ tasks }) => {
+            const current = tasks.find((task) => task.id === taskId);
+            if (current === undefined) return Effect.void;
+            if (current.enabled) return Deferred.succeed(ready, undefined).pipe(Effect.asVoid);
+            return Deferred.succeed(disabled, undefined).pipe(Effect.asVoid);
+          }),
+          Effect.forkChild,
+        );
+        yield* Deferred.await(ready);
+        state.removeOnRecord = true;
+        yield* service.runNow({ id: taskId });
+        yield* Deferred.await(disabled);
+        assert.lengthOf(recordedRuns, 1);
+        assert.isTrue(
+          finishedRuns.some(
+            (run) =>
+              run.status === "cancelled" &&
+              run.commandId === recordedRuns[0]?.commandId &&
+              run.error === "Bot was removed from the group.",
+          ),
+        );
+        assert.isTrue(
+          interrupts.some(
+            (entry) =>
+              entry.threadId === "thread:race" &&
+              entry.reason === "Bot was removed from the group.",
+          ),
+        );
+        const tasks = yield* service.list({ capabilities: ["cron", "rrule", "precheck"] });
+        const task = tasks.tasks.find((candidate) => candidate.id === taskId);
+        assert.isFalse(task?.enabled);
+        assert.isNull(task?.nextRunAt);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("room, group, and bot cleanup remove or unlink tasks and notify subscribers", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const alpha = testBot({ id: BotId.make("bot-alpha"), name: "Alpha" });
+    const beta = testBot({ id: BotId.make("bot-beta"), name: "Beta" });
+    const groupId = BotGroupId.make("group-cleanup");
+    const roomOne = BotGroupRoomId.make("room-cleanup-one");
+    const roomTwo = BotGroupRoomId.make("room-cleanup-two");
+    yield* insertGroupFixture(sql, {
+      groupId,
+      rooms: [
+        { id: roomOne, name: "One" },
+        { id: roomTwo, name: "Two" },
+      ],
+      members: [alpha, beta],
+    });
+    const layer = ScheduledTaskService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ManagedPolicy.layerTest(),
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+          Layer.mock(BotStore.BotStore)({
+            find: (botId) =>
+              Effect.succeed(botId === alpha.id ? alpha : botId === beta.id ? beta : null),
+            subscribe: () => Stream.empty,
+          }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: () => Effect.succeed(false),
+          }),
+          NodeCrypto.layer,
+          Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const base = {
+        prompt: "Check status",
+        enabled: true,
+        schedule: { type: "interval" as const, everyMs: 60_000 },
+      };
+      const t1 = ScheduledTaskId.make("task:cleanup-room-one");
+      const t2 = ScheduledTaskId.make("task:cleanup-room-two");
+      const t3 = ScheduledTaskId.make("task:cleanup-group");
+      const t4 = ScheduledTaskId.make("task:cleanup-bot");
+      const t5 = ScheduledTaskId.make("task:cleanup-plain");
+      yield* service.upsert({
+        ...base,
+        id: t1,
+        title: "Room one",
+        botId: alpha.id,
+        groupId,
+        roomId: roomOne,
+      });
+      yield* service.upsert({
+        ...base,
+        id: t2,
+        title: "Room two",
+        botId: beta.id,
+        groupId,
+        roomId: roomTwo,
+      });
+      yield* service.upsert({ ...base, id: t3, title: "Group", botId: alpha.id, groupId });
+      yield* service.upsert({ ...base, id: t4, title: "Bot", botId: beta.id });
+      yield* service.upsert({
+        ...base,
+        id: t5,
+        title: "Plain",
+        projectId: ProjectId.make("project:test"),
+        workspaceStrategy: { type: "root" },
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      });
+
+      const ready = yield* Deferred.make<void>();
+      const roomDeleted = yield* Deferred.make<void>();
+      const botCleared = yield* Deferred.make<void>();
+      const groupDeleted = yield* Deferred.make<void>();
+      yield* service.subscribeList({ capabilities: ["cron", "rrule", "precheck"] }).pipe(
+        Stream.runForEach(({ tasks }) =>
+          Effect.gen(function* () {
+            const ids = new Set(tasks.map((task) => task.id));
+            const botTask = tasks.find((task) => task.id === t4);
+            if (tasks.length === 5) yield* Deferred.succeed(ready, undefined);
+            if (!ids.has(t1) && ids.has(t2) && ids.has(t3)) {
+              yield* Deferred.succeed(roomDeleted, undefined);
+            }
+            if (!ids.has(t2) && ids.has(t3) && botTask?.botId === null) {
+              yield* Deferred.succeed(botCleared, undefined);
+            }
+            if (!ids.has(t3) && ids.has(t4) && ids.has(t5)) {
+              yield* Deferred.succeed(groupDeleted, undefined);
+            }
+          }),
+        ),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(ready);
+      yield* service.deleteRoomTasks({ roomId: roomOne });
+      yield* Deferred.await(roomDeleted);
+      yield* service.clearBotTasks({ botId: beta.id });
+      yield* Deferred.await(botCleared);
+      yield* service.deleteGroupTasks({ groupId });
+      yield* Deferred.await(groupDeleted);
+
+      const remaining = yield* service.list({ capabilities: ["cron", "rrule", "precheck"] });
+      assert.deepEqual(remaining.tasks.map((task) => task.id).sort(), [t4, t5].sort());
+      assert.isNull(remaining.tasks.find((task) => task.id === t4)?.botId);
+      assert.equal(remaining.tasks.find((task) => task.id === t5)?.botId, null);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

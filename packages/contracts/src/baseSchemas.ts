@@ -330,6 +330,16 @@ export const BotHandoffId = makeEntityId("BotHandoffId");
 export type BotHandoffId = typeof BotHandoffId.Type;
 export const BotRunId = makeEntityId("BotRunId");
 export type BotRunId = typeof BotRunId.Type;
+export const BotGroupId = makeEntityId("BotGroupId");
+export type BotGroupId = typeof BotGroupId.Type;
+export const BotGroupRoomId = makeEntityId("BotGroupRoomId");
+export type BotGroupRoomId = typeof BotGroupRoomId.Type;
+export const BotGroupMessageId = makeEntityId("BotGroupMessageId");
+export type BotGroupMessageId = typeof BotGroupMessageId.Type;
+export const BotGroupItemId = makeEntityId("BotGroupItemId");
+export type BotGroupItemId = typeof BotGroupItemId.Type;
+export const BotGroupItemHandoffId = makeEntityId("BotGroupItemHandoffId");
+export type BotGroupItemHandoffId = typeof BotGroupItemHandoffId.Type;
 /** A one-use handle to a secret the user entered for an agent; the agent never sees the value. */
 export const SecretRef = makeEntityId("SecretRef");
 export type SecretRef = typeof SecretRef.Type;

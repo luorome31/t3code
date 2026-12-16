@@ -407,6 +407,35 @@ import {
   BotDeleteResult,
   BotError,
   BotGetInput,
+  BotGroupDeleteInput,
+  BotGroupDeleteResult,
+  BotGroupGetInput,
+  BotGroupGetResult,
+  BotGroupItemDeleteInput,
+  BotGroupItemDeleteResult,
+  BotGroupItemHandoffInput,
+  BotGroupItemHandoffResult,
+  BotGroupItemListInput,
+  BotGroupItemListResult,
+  BotGroupItemUpsertInput,
+  BotGroupItemUpsertResult,
+  BotGroupListInput,
+  BotGroupListResult,
+  BotGroupMemberAddInput,
+  BotGroupMemberMutationResult,
+  BotGroupMemberRemoveInput,
+  BotGroupMessageListInput,
+  BotGroupMessageListResult,
+  BotGroupMessageSendInput,
+  BotGroupMessageSendResult,
+  BotGroupMutationResult,
+  BotGroupRoomDeleteInput,
+  BotGroupRoomDeleteResult,
+  BotGroupRoomListInput,
+  BotGroupRoomListResult,
+  BotGroupRoomMutationResult,
+  BotGroupRoomUpsertInput,
+  BotGroupUpsertInput,
   BotAgentSwitchInput,
   BotAgentSwitchResult,
   BotGetResult,
@@ -701,6 +730,21 @@ export const WS_METHODS = {
   botsSkillDelete: "bots.skill.delete",
   botsToolPolicyGet: "bots.toolPolicy.get",
   botsToolPolicySet: "bots.toolPolicy.set",
+  botsGroupsSubscribe: "bots.groups.subscribe",
+  botsGroupGet: "bots.group.get",
+  botsGroupUpsert: "bots.group.upsert",
+  botsGroupDelete: "bots.group.delete",
+  botsGroupMemberAdd: "bots.group.member.add",
+  botsGroupMemberRemove: "bots.group.member.remove",
+  botsGroupRoomsSubscribe: "bots.group.rooms.subscribe",
+  botsGroupRoomUpsert: "bots.group.room.upsert",
+  botsGroupRoomDelete: "bots.group.room.delete",
+  botsGroupMessagesSubscribe: "bots.group.messages.subscribe",
+  botsGroupMessageSend: "bots.group.message.send",
+  botsGroupItemsSubscribe: "bots.group.items.subscribe",
+  botsGroupItemUpsert: "bots.group.item.upsert",
+  botsGroupItemDelete: "bots.group.item.delete",
+  botsGroupItemHandoff: "bots.group.item.handoff",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
@@ -2537,6 +2581,100 @@ const WsBotsToolPolicySetRpc = Rpc.make(WS_METHODS.botsToolPolicySet, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsGroupsSubscribeRpc = Rpc.make(WS_METHODS.botsGroupsSubscribe, {
+  payload: BotGroupListInput,
+  success: BotGroupListResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBotsGroupGetRpc = Rpc.make(WS_METHODS.botsGroupGet, {
+  payload: BotGroupGetInput,
+  success: BotGroupGetResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsGroupUpsertRpc = Rpc.make(WS_METHODS.botsGroupUpsert, {
+  payload: BotGroupUpsertInput,
+  success: BotGroupMutationResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsGroupDeleteRpc = Rpc.make(WS_METHODS.botsGroupDelete, {
+  payload: BotGroupDeleteInput,
+  success: BotGroupDeleteResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsGroupMemberAddRpc = Rpc.make(WS_METHODS.botsGroupMemberAdd, {
+  payload: BotGroupMemberAddInput,
+  success: BotGroupMemberMutationResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsGroupMemberRemoveRpc = Rpc.make(WS_METHODS.botsGroupMemberRemove, {
+  payload: BotGroupMemberRemoveInput,
+  success: BotGroupMemberMutationResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsGroupRoomsSubscribeRpc = Rpc.make(WS_METHODS.botsGroupRoomsSubscribe, {
+  payload: BotGroupRoomListInput,
+  success: BotGroupRoomListResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBotsGroupRoomUpsertRpc = Rpc.make(WS_METHODS.botsGroupRoomUpsert, {
+  payload: BotGroupRoomUpsertInput,
+  success: BotGroupRoomMutationResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsGroupRoomDeleteRpc = Rpc.make(WS_METHODS.botsGroupRoomDelete, {
+  payload: BotGroupRoomDeleteInput,
+  success: BotGroupRoomDeleteResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsGroupMessagesSubscribeRpc = Rpc.make(WS_METHODS.botsGroupMessagesSubscribe, {
+  payload: BotGroupMessageListInput,
+  success: BotGroupMessageListResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBotsGroupMessageSendRpc = Rpc.make(WS_METHODS.botsGroupMessageSend, {
+  payload: BotGroupMessageSendInput,
+  success: BotGroupMessageSendResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsGroupItemsSubscribeRpc = Rpc.make(WS_METHODS.botsGroupItemsSubscribe, {
+  payload: BotGroupItemListInput,
+  success: BotGroupItemListResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBotsGroupItemUpsertRpc = Rpc.make(WS_METHODS.botsGroupItemUpsert, {
+  payload: BotGroupItemUpsertInput,
+  success: BotGroupItemUpsertResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsGroupItemDeleteRpc = Rpc.make(WS_METHODS.botsGroupItemDelete, {
+  payload: BotGroupItemDeleteInput,
+  success: BotGroupItemDeleteResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsGroupItemHandoffRpc = Rpc.make(WS_METHODS.botsGroupItemHandoff, {
+  payload: BotGroupItemHandoffInput,
+  success: BotGroupItemHandoffResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2682,6 +2820,21 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsSkillDeleteRpc,
   WsBotsToolPolicyGetRpc,
   WsBotsToolPolicySetRpc,
+  WsBotsGroupsSubscribeRpc,
+  WsBotsGroupGetRpc,
+  WsBotsGroupUpsertRpc,
+  WsBotsGroupDeleteRpc,
+  WsBotsGroupMemberAddRpc,
+  WsBotsGroupMemberRemoveRpc,
+  WsBotsGroupRoomsSubscribeRpc,
+  WsBotsGroupRoomUpsertRpc,
+  WsBotsGroupRoomDeleteRpc,
+  WsBotsGroupMessagesSubscribeRpc,
+  WsBotsGroupMessageSendRpc,
+  WsBotsGroupItemsSubscribeRpc,
+  WsBotsGroupItemUpsertRpc,
+  WsBotsGroupItemDeleteRpc,
+  WsBotsGroupItemHandoffRpc,
   WsSmalltalkSubscribeRpc,
   WsSmalltalkGetRpc,
   WsSmalltalkMutateRpc,

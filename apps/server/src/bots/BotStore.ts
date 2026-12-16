@@ -8,6 +8,9 @@ import {
   BOT_SOUL_MAX_CHARS,
   BotError,
   BotHandoffId,
+  BotGroupId,
+  BotGroupMessageId,
+  BotGroupRoomId,
   BotItemId,
   BotRunId,
   BotSettings,
@@ -126,6 +129,8 @@ interface BotThreadRow {
   readonly kind: string;
   readonly context_hash: string | null;
   readonly source_thread_id: string | null;
+  readonly group_id: string | null;
+  readonly room_id: string | null;
   readonly updated_at: string;
 }
 
@@ -162,6 +167,9 @@ interface BotRunRow {
   readonly source_task_id: string | null;
   readonly source_message_id: string | null;
   readonly source_thread_id: string | null;
+  readonly group_id: string | null;
+  readonly room_id: string | null;
+  readonly group_message_id: string | null;
   readonly command_id: string;
   readonly thread_id: string | null;
   readonly model_selection_json: string;
@@ -245,6 +253,9 @@ export interface BotRunRecordInput {
   readonly sourceTaskId?: ScheduledTaskId;
   readonly sourceMessageId?: MessageId;
   readonly sourceThreadId?: ThreadId;
+  readonly groupId?: BotGroupId;
+  readonly roomId?: BotGroupRoomId;
+  readonly groupMessageId?: BotGroupMessageId;
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
   readonly modelSelection: ModelSelection;
@@ -327,6 +338,8 @@ const toAssociation = (row: BotThreadRow): BotThreadAssociation => ({
   kind: row.kind as BotThreadKind,
   contextHash: row.context_hash,
   sourceThreadId: row.source_thread_id as ThreadId | null,
+  ...(row.group_id === null ? {} : { groupId: row.group_id as BotGroupId }),
+  ...(row.room_id === null ? {} : { roomId: row.room_id as BotGroupRoomId }),
   updatedAt: row.updated_at,
 });
 
@@ -357,6 +370,11 @@ const decodeRunRow = Effect.fnUntraced(
       ...(row.source_thread_id === null
         ? {}
         : { sourceThreadId: row.source_thread_id as ThreadId }),
+      ...(row.group_id === null ? {} : { groupId: row.group_id as BotGroupId }),
+      ...(row.room_id === null ? {} : { roomId: row.room_id as BotGroupRoomId }),
+      ...(row.group_message_id === null
+        ? {}
+        : { groupMessageId: row.group_message_id as BotGroupMessageId }),
       commandId: row.command_id as CommandId,
       ...(row.thread_id === null ? {} : { threadId: row.thread_id as ThreadId }),
       modelSelection,
@@ -465,12 +483,15 @@ export class BotStore extends Context.Service<
     readonly findThreadAssociation: (
       threadId: ThreadId,
     ) => Effect.Effect<BotThreadAssociation | null, BotError>;
+    readonly findDeletedThreadBotId: (threadId: ThreadId) => Effect.Effect<BotId | null, BotError>;
     readonly recordThreadAssociation: (input: {
       readonly threadId: ThreadId;
       readonly botId: BotId;
       readonly kind: BotThreadKind;
       readonly contextHash?: string | null;
       readonly sourceThreadId?: ThreadId | null;
+      readonly groupId?: BotGroupId | null;
+      readonly roomId?: BotGroupRoomId | null;
     }) => Effect.Effect<void, BotError>;
     readonly removeThreadAssociation: (threadId: ThreadId) => Effect.Effect<void, BotError>;
     readonly setHomeThread: (input: {
@@ -789,7 +810,8 @@ const make = Effect.gen(function* () {
 
   const listThreads = (botId?: BotId) =>
     sql<BotThreadRow>`
-      SELECT thread_id, bot_id, kind, context_hash, source_thread_id, updated_at
+      SELECT thread_id, bot_id, kind, context_hash, source_thread_id, group_id, room_id,
+        updated_at
       FROM bot_threads
       ${botId === undefined ? sql`` : sql`WHERE bot_id = ${botId}`}
       ORDER BY bot_id ASC, updated_at DESC, thread_id ASC
@@ -939,10 +961,32 @@ const make = Effect.gen(function* () {
                   home_thread_id = excluded.home_thread_id,
                   updated_at = excluded.updated_at
               `;
+              if (existing !== null && existing.name !== bot.name) {
+                const nameCollision = yield* sql<{ readonly group_id: string }>`
+                  SELECT m.group_id FROM bot_group_members m
+                  JOIN bot_group_members other
+                    ON other.group_id = m.group_id AND other.bot_id != m.bot_id
+                  WHERE m.bot_id = ${botId}
+                    AND lower(trim(other.member_name)) = lower(trim(${bot.name}))
+                  LIMIT 1
+                `.pipe(NodeSqliteClient.readOnly);
+                if (nameCollision.length > 0) {
+                  return yield* new BotError({ reason: "invalid_member", botId });
+                }
+                yield* sql`
+                  UPDATE bot_group_members SET member_name = ${bot.name}
+                  WHERE bot_id = ${botId}
+                `;
+              }
               if (existing !== null && existing.homeProjectId !== input.homeProjectId) {
                 yield* sql`
                   DELETE FROM bot_threads
                   WHERE bot_id = ${botId} AND kind = 'home'
+                `;
+                yield* sql`
+                  UPDATE scheduled_tasks
+                  SET enabled = 0, next_run_at = NULL
+                  WHERE bot_id = ${botId} AND group_id IS NOT NULL
                 `;
                 yield* sql`
                   UPDATE scheduled_tasks
@@ -1029,13 +1073,48 @@ const make = Effect.gen(function* () {
           const rows = yield* findRow(botId);
           if (rows[0] === undefined) return yield* botNotFound(botId);
           const dir = yield* checkBotDir(botId);
+          const now = iso(yield* DateTime.now);
           yield* sql.withTransaction(
             Effect.gen(function* () {
+              yield* sql`
+                INSERT INTO bot_deleted_threads (thread_id, bot_id, deleted_at)
+                SELECT thread_id, bot_id, ${now} FROM bot_threads WHERE bot_id = ${botId}
+                ON CONFLICT (thread_id) DO UPDATE SET
+                  bot_id = excluded.bot_id,
+                  deleted_at = excluded.deleted_at
+              `;
+              yield* sql`
+                DELETE FROM scheduled_task_webhook_deliveries
+                WHERE task_id IN (
+                  SELECT task_id FROM scheduled_tasks
+                  WHERE bot_id = ${botId} AND group_id IS NOT NULL
+                )
+              `;
+              yield* sql`
+                DELETE FROM scheduled_tasks
+                WHERE bot_id = ${botId} AND group_id IS NOT NULL
+              `;
               yield* sql`
                 UPDATE scheduled_tasks
                 SET bot_id = NULL, inherits_bot_defaults = 0
                 WHERE bot_id = ${botId}
               `;
+              yield* sql`
+                UPDATE bot_group_items SET
+                  assignee_kind = 'user',
+                  assignee_bot_id = NULL,
+                  status = CASE
+                    WHEN status IN ('done', 'closed') THEN status
+                    ELSE 'needs_you'
+                  END,
+                  waiting_reason = CASE
+                    WHEN status IN ('done', 'closed') THEN NULL
+                    ELSE COALESCE(waiting_reason, 'Assigned bot was deleted.')
+                  END,
+                  updated_at = ${now}
+                WHERE assignee_bot_id = ${botId}
+              `;
+              yield* sql`DELETE FROM bot_group_members WHERE bot_id = ${botId}`;
               yield* sql`DELETE FROM bot_handoffs WHERE bot_id = ${botId}`;
               yield* sql`DELETE FROM bot_items WHERE bot_id = ${botId}`;
               yield* sql`DELETE FROM bot_suggestions WHERE bot_id = ${botId}`;
@@ -1281,11 +1360,22 @@ const make = Effect.gen(function* () {
   const findThreadAssociation = Effect.fn("BotStore.findThreadAssociation")(
     function* (threadId: ThreadId) {
       const rows = yield* sql<BotThreadRow>`
-        SELECT thread_id, bot_id, kind, context_hash, source_thread_id, updated_at
+        SELECT thread_id, bot_id, kind, context_hash, source_thread_id, group_id, room_id,
+          updated_at
         FROM bot_threads WHERE thread_id = ${threadId}
       `.pipe(NodeSqliteClient.readOnly);
       const row = rows[0];
       return row === undefined ? null : toAssociation(row);
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
+  const findDeletedThreadBotId = Effect.fn("BotStore.findDeletedThreadBotId")(
+    function* (threadId: ThreadId) {
+      const rows = yield* sql<{ readonly bot_id: string }>`
+        SELECT bot_id FROM bot_deleted_threads WHERE thread_id = ${threadId}
+      `.pipe(NodeSqliteClient.readOnly);
+      return rows[0] === undefined ? null : (rows[0].bot_id as BotId);
     },
     (effect) => effect.pipe(Effect.mapError(mapBotError())),
   );
@@ -1297,15 +1387,19 @@ const make = Effect.gen(function* () {
       readonly kind: BotThreadKind;
       readonly contextHash?: string | null;
       readonly sourceThreadId?: ThreadId | null;
+      readonly groupId?: BotGroupId | null;
+      readonly roomId?: BotGroupRoomId | null;
     }) {
       const now = iso(yield* DateTime.now);
       yield* sql`
         INSERT INTO bot_threads (
-          thread_id, bot_id, kind, context_hash, source_thread_id, updated_at
+          thread_id, bot_id, kind, context_hash, source_thread_id, group_id, room_id,
+          updated_at
         )
         VALUES (
           ${input.threadId}, ${input.botId}, ${input.kind}, ${input.contextHash ?? null},
-          ${input.sourceThreadId ?? null}, ${now}
+          ${input.sourceThreadId ?? null}, ${input.groupId ?? null}, ${input.roomId ?? null},
+          ${now}
         )
         ON CONFLICT (thread_id) DO UPDATE SET
           bot_id = excluded.bot_id,
@@ -1315,6 +1409,14 @@ const make = Effect.gen(function* () {
           END,
           context_hash = COALESCE(excluded.context_hash, bot_threads.context_hash),
           source_thread_id = COALESCE(excluded.source_thread_id, bot_threads.source_thread_id),
+          group_id = CASE
+            WHEN excluded.group_id IS NOT NULL THEN excluded.group_id
+            ELSE bot_threads.group_id
+          END,
+          room_id = CASE
+            WHEN excluded.group_id IS NOT NULL THEN excluded.room_id
+            ELSE bot_threads.room_id
+          END,
           updated_at = excluded.updated_at
         WHERE bot_threads.bot_id = excluded.bot_id
       `;
@@ -1327,6 +1429,7 @@ const make = Effect.gen(function* () {
       if (rows[0]?.bot_id !== input.botId) {
         return yield* new BotError({ reason: "bot_thread_conflict", botId: input.botId });
       }
+      yield* sql`DELETE FROM bot_deleted_threads WHERE thread_id = ${input.threadId}`;
       yield* notifyChanged;
     },
     (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
@@ -1717,8 +1820,9 @@ const make = Effect.gen(function* () {
   const selectRunRow = (runId: BotRunId) =>
     sql<BotRunRow>`
       SELECT run_id, bot_id, item_id, source_kind, source_task_id, source_message_id,
-        source_thread_id, command_id, thread_id, model_selection_json, context_hash,
-        automation_kind, status, started_at, finished_at, error
+        source_thread_id, group_id, room_id, group_message_id, command_id, thread_id,
+        model_selection_json, context_hash, automation_kind, status, started_at, finished_at,
+        error
       FROM bot_runs WHERE run_id = ${runId}
     `.pipe(
       NodeSqliteClient.readOnly,
@@ -1737,14 +1841,16 @@ const make = Effect.gen(function* () {
             yield* sql`
               INSERT INTO bot_runs (
                 run_id, bot_id, item_id, source_kind, source_task_id, source_message_id,
-                source_thread_id, command_id, thread_id, model_selection_json, context_hash,
-                automation_kind, status, started_at, finished_at, error, updated_at
+                source_thread_id, group_id, room_id, group_message_id, command_id, thread_id,
+                model_selection_json, context_hash, automation_kind, status, started_at,
+                finished_at, error, updated_at
               )
               VALUES (
                 ${runId}, ${input.botId}, ${input.itemId ?? null}, ${input.sourceKind},
                 ${input.sourceTaskId ?? null}, ${input.sourceMessageId ?? null},
-                ${input.sourceThreadId ?? null}, ${input.commandId}, ${input.threadId ?? null},
-                ${modelSelectionJson}, ${input.contextHash ?? null},
+                ${input.sourceThreadId ?? null}, ${input.groupId ?? null},
+                ${input.roomId ?? null}, ${input.groupMessageId ?? null}, ${input.commandId},
+                ${input.threadId ?? null}, ${modelSelectionJson}, ${input.contextHash ?? null},
                 ${input.automationKind ?? null}, ${input.status},
                 ${input.startedAt}, ${input.finishedAt ?? null}, ${input.error ?? null}, ${now}
               )
@@ -1753,6 +1859,12 @@ const make = Effect.gen(function* () {
                 thread_id = COALESCE(excluded.thread_id, bot_runs.thread_id),
                 context_hash = COALESCE(excluded.context_hash, bot_runs.context_hash),
                 automation_kind = COALESCE(excluded.automation_kind, bot_runs.automation_kind),
+                group_id = COALESCE(excluded.group_id, bot_runs.group_id),
+                room_id = COALESCE(excluded.room_id, bot_runs.room_id),
+                group_message_id = COALESCE(
+                  excluded.group_message_id,
+                  bot_runs.group_message_id
+                ),
                 finished_at = COALESCE(excluded.finished_at, bot_runs.finished_at),
                 error = excluded.error,
                 updated_at = excluded.updated_at
@@ -1806,10 +1918,19 @@ const make = Effect.gen(function* () {
       if (input.botId !== undefined) yield* readBot(input.botId);
       const rows = yield* sql<BotRunRow>`
         SELECT run_id, bot_id, item_id, source_kind, source_task_id, source_message_id,
-          source_thread_id, command_id, thread_id, model_selection_json, context_hash,
-          automation_kind, status, started_at, finished_at, error
+          source_thread_id, group_id, room_id, group_message_id, command_id, thread_id,
+          model_selection_json, context_hash, automation_kind, status, started_at, finished_at,
+          error
         FROM bot_runs
-        ${input.botId === undefined ? sql`` : sql`WHERE bot_id = ${input.botId}`}
+        WHERE 1 = 1
+        ${input.botId === undefined ? sql`` : sql`AND bot_id = ${input.botId}`}
+        ${input.groupId === undefined ? sql`` : sql`AND group_id = ${input.groupId}`}
+        ${input.roomId === undefined ? sql`` : sql`AND room_id = ${input.roomId}`}
+        ${
+          input.groupMessageId === undefined
+            ? sql``
+            : sql`AND group_message_id = ${input.groupMessageId}`
+        }
         ORDER BY started_at DESC, run_id ASC
         LIMIT ${input.limit ?? BOT_RUN_LIST_DEFAULT_LIMIT}
       `.pipe(
@@ -2690,6 +2811,7 @@ const make = Effect.gen(function* () {
     listRevisions,
     contextSnapshot,
     findThreadAssociation,
+    findDeletedThreadBotId,
     recordThreadAssociation,
     removeThreadAssociation,
     setHomeThread,

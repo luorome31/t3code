@@ -63,6 +63,8 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as BotStore from "../bots/BotStore.ts";
 import * as BotService from "../bots/BotService.ts";
+import * as BotGroupStore from "../bots/BotGroupStore.ts";
+import * as BotGroupService from "../bots/BotGroupService.ts";
 
 export const layerEventInfrastructure = Layer.mergeAll(
   OrchestrationEventStore.layer,
@@ -308,6 +310,7 @@ const layerSecretRequestsProvided = SecretRequests.layer.pipe(
   Layer.provide(layerThreadManagementProvided),
 );
 const layerBotStoreProvided = BotStore.layer;
+const layerBotGroupStoreProvided = BotGroupStore.layer;
 const layerBotServiceProvided = BotService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -326,8 +329,20 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
       layerManagedProjectFoldersProvided,
       layerSecretRequestsProvided,
       layerBotStoreProvided,
+      layerBotGroupStoreProvided,
       ProcessRunner.layer,
     ),
+  ),
+);
+const layerBotGroupServiceProvided = BotGroupService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerBotGroupStoreProvided,
+      layerBotStoreProvided,
+      layerBotServiceProvided,
+      layerThreadManagementProvided,
+      layerScheduledTaskProvided,
+    ).pipe(Layer.provideMerge(layerProjectService)),
   ),
 );
 const layerScratchThreadPromotionProvided = ScratchThreadPromotion.layer.pipe(
@@ -419,8 +434,10 @@ export const layerProduction = Layer.mergeAll(
   layerManagedProjectFoldersProvided,
   layerThreadLaunchProvided,
   layerBotStoreProvided,
+  layerBotGroupStoreProvided,
   layerBotServiceProvided,
   layerScheduledTaskProvided,
+  layerBotGroupServiceProvided,
   layerScratchThreadPromotionProvided,
   layerSecretRequestsProvided,
   GuestShareService.layer.pipe(

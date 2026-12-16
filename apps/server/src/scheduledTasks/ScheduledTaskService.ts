@@ -2,6 +2,9 @@ import {
   CommandId,
   MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  BotGroupMessageId,
+  type BotGroupId,
+  type BotGroupRoomId,
   type ProjectId,
   type BotId,
   BotContextSnapshot,
@@ -64,7 +67,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BotStore from "../bots/BotStore.ts";
+import * as BotGroupStore from "../bots/BotGroupStore.ts";
 import { formatBotContextWithinLimit } from "../bots/context.ts";
+import { formatBotGroupTaskPrompt } from "../bots/groupContext.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -252,6 +257,8 @@ interface ScheduledTaskRow {
   readonly schedule_json: string;
   readonly project_id: string;
   readonly bot_id: string | null;
+  readonly group_id: string | null;
+  readonly room_id: string | null;
   readonly inherits_bot_defaults: number;
   readonly thread_id: string | null;
   readonly thread_mode: string;
@@ -337,6 +344,23 @@ export class ScheduledTaskService extends Context.Service<
     readonly triggerWebhook: (
       request: WebhookTriggerRequest,
     ) => Effect.Effect<WebhookTriggerResult, ScheduledTaskError>;
+    /** Disables group automations that run as this bot after it leaves the group. */
+    readonly disableGroupMemberTasks: (input: {
+      readonly groupId: BotGroupId;
+      readonly botId: BotId;
+    }) => Effect.Effect<void, ScheduledTaskError>;
+    /** Deletes automations scoped to a deleted group, notifying subscribers. */
+    readonly deleteGroupTasks: (input: {
+      readonly groupId: BotGroupId;
+    }) => Effect.Effect<void, ScheduledTaskError>;
+    /** Deletes automations scoped to a deleted room, notifying subscribers. */
+    readonly deleteRoomTasks: (input: {
+      readonly roomId: BotGroupRoomId;
+    }) => Effect.Effect<void, ScheduledTaskError>;
+    /** Deletes a deleted bot's group automations and unlinks its normal tasks, notifying subscribers. */
+    readonly clearBotTasks: (input: {
+      readonly botId: BotId;
+    }) => Effect.Effect<void, ScheduledTaskError>;
   }
 >()("t3/scheduledTasks/ScheduledTaskService") {}
 
@@ -457,6 +481,8 @@ const decodeRow = Effect.fnUntraced(
       schedule,
       projectId: row.project_id,
       botId: row.bot_id ?? null,
+      ...(row.group_id === null ? {} : { groupId: row.group_id as BotGroupId }),
+      ...(row.room_id === null ? {} : { roomId: row.room_id as BotGroupRoomId }),
       inheritsBotDefaults: row.inherits_bot_defaults === 1,
       threadId: row.thread_id,
       threadMode: row.thread_mode,
@@ -533,6 +559,7 @@ export const layer = Layer.effect(
     const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const botStore = yield* BotStore.BotStore;
+    const botGroupStore = yield* Effect.serviceOption(BotGroupStore.BotGroupStore);
     const serviceScope = yield* Effect.scope;
     const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
     const secretRequests = yield* SecretRequests.SecretRequests;
@@ -588,6 +615,8 @@ export const layer = Layer.effect(
         schedule_json,
         project_id,
         bot_id,
+        group_id,
+        room_id,
         inherits_bot_defaults,
         thread_id,
         thread_mode,
@@ -634,6 +663,8 @@ export const layer = Layer.effect(
         schedule_json,
         project_id,
         bot_id,
+        group_id,
+        room_id,
         inherits_bot_defaults,
         thread_id,
         thread_mode,
@@ -716,6 +747,8 @@ export const layer = Layer.effect(
           schedule_json,
           project_id,
           bot_id,
+          group_id,
+          room_id,
           inherits_bot_defaults,
           thread_id,
           thread_mode,
@@ -745,6 +778,8 @@ export const layer = Layer.effect(
           ${JSON.stringify(task.schedule)},
           ${task.projectId},
           ${task.botId ?? null},
+          ${task.groupId ?? null},
+          ${task.roomId ?? null},
           ${task.inheritsBotDefaults === true ? 1 : 0},
           ${task.threadId},
           ${scheduledTaskThreadMode(task)},
@@ -775,6 +810,8 @@ export const layer = Layer.effect(
           schedule_json = excluded.schedule_json,
           project_id = excluded.project_id,
           bot_id = excluded.bot_id,
+          group_id = excluded.group_id,
+          room_id = excluded.room_id,
           inherits_bot_defaults = excluded.inherits_bot_defaults,
           -- A first run may bind the thread while this save is in flight; only a
           -- switch to new threads unbinds.
@@ -996,10 +1033,105 @@ export const layer = Layer.effect(
       return formatted.text;
     });
 
+    const groupMembershipFailure = Effect.fn("ScheduledTaskService.groupMembershipFailure")(
+      function* (input: {
+        readonly taskId: ScheduledTaskId;
+        readonly groupId: BotGroupId;
+        readonly roomId: BotGroupRoomId | null | undefined;
+        readonly botId: BotId | null;
+      }) {
+        const fail = (cause: unknown) =>
+          taskError("Could not validate the bot group.", { taskId: input.taskId, cause });
+        const groupRows = yield* sql<{ readonly group_id: string }>`
+          SELECT group_id FROM bot_groups WHERE group_id = ${input.groupId}
+        `.pipe(NodeSqliteClient.readOnly, Effect.mapError(fail));
+        if (groupRows.length === 0) return "The bot group was not found.";
+        if (input.botId === null) return "A group automation needs a member bot.";
+        const memberRows = yield* sql<{ readonly bot_id: string }>`
+          SELECT bot_id FROM bot_group_members
+          WHERE group_id = ${input.groupId} AND bot_id = ${input.botId}
+        `.pipe(NodeSqliteClient.readOnly, Effect.mapError(fail));
+        if (memberRows.length === 0) return "The bot is not a member of this group.";
+        if (input.roomId !== null && input.roomId !== undefined) {
+          const roomRows = yield* sql<{ readonly group_id: string }>`
+            SELECT group_id FROM bot_group_rooms WHERE room_id = ${input.roomId}
+          `.pipe(NodeSqliteClient.readOnly, Effect.mapError(fail));
+          if (roomRows.length === 0) return "The bot group room was not found.";
+          if (roomRows[0]?.group_id !== input.groupId) {
+            return "The room does not belong to this group.";
+          }
+        }
+        return null;
+      },
+    );
+
+    const applyGroupPromptContext = Effect.fn("ScheduledTaskService.applyGroupPromptContext")(
+      function* (task: ScheduledTask, text: string) {
+        if (task.groupId === undefined) return text;
+        const groupRows = yield* sql<{ readonly name: string }>`
+          SELECT name FROM bot_groups WHERE group_id = ${task.groupId}
+        `.pipe(NodeSqliteClient.readOnly);
+        const groupName = groupRows[0]?.name ?? task.groupId;
+        let roomName: string | undefined;
+        if (task.roomId !== undefined) {
+          const roomRows = yield* sql<{ readonly name: string }>`
+            SELECT name FROM bot_group_rooms WHERE room_id = ${task.roomId}
+          `.pipe(NodeSqliteClient.readOnly);
+          roomName = roomRows[0]?.name;
+        }
+        return formatBotGroupTaskPrompt({
+          groupId: task.groupId,
+          groupName,
+          ...(task.roomId === undefined ? {} : { roomId: task.roomId }),
+          ...(roomName === undefined ? {} : { roomName }),
+          text,
+        });
+      },
+    );
+
+    const recordGroupAutomationMessage = Effect.fn(
+      "ScheduledTaskService.recordGroupAutomationMessage",
+    )(function* (input: { readonly task: ScheduledTask; readonly fireKey: string }) {
+      const store = Option.getOrUndefined(botGroupStore);
+      const { task } = input;
+      if (
+        store === undefined ||
+        task.groupId === undefined ||
+        task.roomId === undefined ||
+        task.botId == null
+      ) {
+        return undefined;
+      }
+      const hash = yield* digest.digestHex(
+        Digest.sha256,
+        new TextEncoder().encode(`bot-group-automation:${input.fireKey}`),
+      );
+      const messageId = BotGroupMessageId.make(`bot-group-message-${hash.slice(0, 32)}`);
+      const recorded = yield* store
+        .ensureAutomationMessage({
+          id: messageId,
+          groupId: task.groupId,
+          roomId: task.roomId,
+          botId: task.botId,
+          text: task.title,
+        })
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not record a group automation room message.", {
+              taskId: task.id,
+              cause,
+            }).pipe(Effect.as(null)),
+          ),
+        );
+      return recorded?.id;
+    });
+
     const recordBotThread = Effect.fn("ScheduledTaskService.recordBotThread")(function* (input: {
       readonly threadId: ThreadId;
       readonly botId: NonNullable<ScheduledTask["botId"]>;
       readonly contextHash: string;
+      readonly groupId?: BotGroupId;
+      readonly roomId?: BotGroupRoomId;
     }) {
       yield* botStore
         .recordThreadAssociation({
@@ -1007,6 +1139,8 @@ export const layer = Layer.effect(
           botId: input.botId,
           kind: "scheduled",
           contextHash: input.contextHash,
+          ...(input.groupId === undefined ? {} : { groupId: input.groupId }),
+          ...(input.roomId === undefined ? {} : { roomId: input.roomId }),
         })
         .pipe(
           Effect.catchCause((cause) =>
@@ -1276,6 +1410,46 @@ export const layer = Layer.effect(
         if (!botsEnabled && trigger === "manual") {
           return yield* taskError("Bots are disabled in Settings.", { taskId: active.id });
         }
+        if (active.groupId !== undefined) {
+          const groupFailure = yield* groupMembershipFailure({
+            taskId: active.id,
+            groupId: active.groupId,
+            roomId: active.roomId ?? null,
+            botId: active.botId ?? null,
+          });
+          if (groupFailure !== null) {
+            if (webhook !== undefined) {
+              return yield* new WebhookDeliverySkipped({ reason: groupFailure });
+            }
+            if (trigger === "manual") {
+              return yield* taskError(groupFailure, { taskId: active.id });
+            }
+            const nowIso = iso(yield* localNow);
+            yield* sql`
+              UPDATE scheduled_tasks
+              SET enabled = 0,
+                  next_run_at = NULL,
+                  last_run_status = 'failed',
+                  last_run_error = ${groupFailure},
+                  updated_at = ${nowIso}
+              WHERE task_id = ${active.id} AND created_at = ${active.createdAt}
+            `;
+            yield* notifyChanged;
+            return {
+              task: {
+                ...active,
+                enabled: false,
+                nextRunAt: null,
+                lastRunStatus: "failed" as const,
+                lastRunError: groupFailure,
+                updatedAt: nowIso,
+              },
+              threadId: null,
+              dispatchFailed: false,
+              skippedReason: groupFailure,
+            };
+          }
+        }
 
         if (webhook === undefined) yield* markRunning(active.id, startedAtIso);
         else
@@ -1304,6 +1478,13 @@ export const layer = Layer.effect(
         const basePrompt = webhook?.prompt ?? active.prompt;
         const threadMode = scheduledTaskThreadMode(active);
         const botId = active.botId ?? null;
+        const groupLink =
+          active.groupId === undefined
+            ? {}
+            : {
+                groupId: active.groupId,
+                ...(active.roomId === undefined ? {} : { roomId: active.roomId }),
+              };
 
         const recordRunState = Effect.fn("ScheduledTaskService.recordRunState")(function* (input: {
           readonly status: "succeeded" | "failed" | "skipped";
@@ -1441,6 +1622,7 @@ export const layer = Layer.effect(
                   sourceTaskId: active.id,
                   sourceMessageId: messageId,
                   commandId,
+                  ...groupLink,
                   modelSelection: active.modelSelection,
                   status: skipped ? "skipped" : "failed",
                   startedAt: startedAtIso,
@@ -1465,6 +1647,15 @@ export const layer = Layer.effect(
           }
           promptBase = formatPrecheckPrompt(basePrompt, precheckResult.output);
         }
+
+        if (active.groupId !== undefined) {
+          promptBase = yield* applyGroupPromptContext(active, promptBase);
+        }
+
+        const automationGroupMessageId = yield* recordGroupAutomationMessage({
+          task: active,
+          fireKey,
+        });
 
         // A bound thread can move to another project (No project to a project) while
         // this fires. Follow it; one move needs at most two retries. Same ids replay safely.
@@ -1550,6 +1741,7 @@ export const layer = Layer.effect(
                       threadId: launched.threadId,
                       botId,
                       contextHash,
+                      ...groupLink,
                     });
                   }
                   if (threadMode !== "new_thread") {
@@ -1601,6 +1793,13 @@ export const layer = Layer.effect(
                       association === null ||
                       association.botId !== botId ||
                       association.contextHash !== snapshot.hash;
+                    if (active.groupId !== undefined) {
+                      needsAssociationWrite =
+                        needsAssociationWrite ||
+                        association === null ||
+                        association.groupId !== active.groupId ||
+                        (association.roomId ?? null) !== (active.roomId ?? null);
+                    }
                   }
                   yield* sendBound(boundThreadId, active.projectId, 2, sendText);
                   if (botId !== null && contextHash !== null && needsAssociationWrite) {
@@ -1608,6 +1807,7 @@ export const layer = Layer.effect(
                       threadId: boundThreadId,
                       botId,
                       contextHash,
+                      ...groupLink,
                     });
                   }
                   return boundThreadId;
@@ -1627,6 +1827,7 @@ export const layer = Layer.effect(
           completedAt,
         });
         if (written) yield* notifyChanged;
+        let removedAfterRecord = false;
         if (botId !== null) {
           yield* botStore
             .recordRun({
@@ -1635,6 +1836,10 @@ export const layer = Layer.effect(
               sourceTaskId: active.id,
               sourceMessageId: messageId,
               commandId,
+              ...groupLink,
+              ...(automationGroupMessageId === undefined
+                ? {}
+                : { groupMessageId: automationGroupMessageId }),
               ...(threadId === null ? {} : { threadId }),
               modelSelection: active.modelSelection,
               contextHash: runContextHash,
@@ -1655,8 +1860,73 @@ export const layer = Layer.effect(
                 }),
               ),
             );
+          if (threadId !== null && active.groupId !== undefined) {
+            const groupFailure = yield* groupMembershipFailure({
+              taskId: active.id,
+              groupId: active.groupId,
+              roomId: active.roomId ?? null,
+              botId,
+            }).pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Could not re-check bot group membership after dispatch.", {
+                  taskId: active.id,
+                  cause,
+                }).pipe(Effect.as(null)),
+              ),
+            );
+            if (groupFailure !== null) {
+              removedAfterRecord = true;
+              const removalAt = iso(yield* localNow);
+              yield* botStore
+                .finishRun({
+                  botId,
+                  commandId,
+                  status: "cancelled",
+                  finishedAt: removalAt,
+                  error: "Bot was removed from the group.",
+                })
+                .pipe(
+                  Effect.catchCause((cause) =>
+                    Effect.logWarning("Could not cancel a removed group member's run.", {
+                      taskId: active.id,
+                      cause,
+                    }),
+                  ),
+                );
+              yield* threadManagement
+                .interruptThread({
+                  projectId: active.projectId,
+                  commandId: CommandId.make(`${commandId}:removed`),
+                  threadId,
+                  reason: "Bot was removed from the group.",
+                })
+                .pipe(
+                  Effect.catchCause((cause) =>
+                    Effect.logWarning("Could not interrupt a removed group member's thread.", {
+                      taskId: active.id,
+                      threadId,
+                      cause,
+                    }),
+                  ),
+                );
+              const disabled = yield* sql<{ readonly task_id: string }>`
+                UPDATE scheduled_tasks
+                SET enabled = 0, next_run_at = NULL, updated_at = ${removalAt}
+                WHERE task_id = ${active.id} AND (enabled = 1 OR next_run_at IS NOT NULL)
+                RETURNING task_id
+              `.pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Could not disable a removed group member's task.", {
+                    taskId: active.id,
+                    cause,
+                  }).pipe(Effect.as([])),
+                ),
+              );
+              if (disabled.length > 0) yield* notifyChanged;
+            }
+          }
         }
-        if (threadId !== null && (written || botId !== null)) {
+        if (threadId !== null && (written || botId !== null) && !removedAfterRecord) {
           yield* recordRunOutcome(
             active.id,
             startedAtIso,
@@ -1876,8 +2146,10 @@ export const layer = Layer.effect(
       return tasks
         .filter(
           (task) =>
-            isLegacyScheduledTaskScheduleType(task.schedule.type) ||
-            capabilities.has(task.schedule.type as "cron" | "rrule"),
+            (input.groupId === undefined || task.groupId === input.groupId) &&
+            (input.roomId === undefined || task.roomId === input.roomId) &&
+            (isLegacyScheduledTaskScheduleType(task.schedule.type) ||
+              capabilities.has(task.schedule.type as "cron" | "rrule")),
         )
         .map((task) => adaptTaskForClient(task, input.capabilities));
     };
@@ -2006,6 +2278,22 @@ export const layer = Layer.effect(
           new BotError({ reason: "project_mismatch", botId: bot.id }).message,
           { taskId: id },
         );
+      }
+      const groupId = input.groupId === undefined ? (existingTask?.groupId ?? null) : input.groupId;
+      let roomId = input.roomId === undefined ? (existingTask?.roomId ?? null) : input.roomId;
+      if (groupId === null) {
+        if (input.roomId !== undefined && input.roomId !== null) {
+          return yield* taskError("A group room needs a bot group.", { taskId: id });
+        }
+        roomId = null;
+      } else {
+        const groupFailure = yield* groupMembershipFailure({
+          taskId: id,
+          groupId,
+          roomId,
+          botId,
+        });
+        if (groupFailure !== null) return yield* taskError(groupFailure, { taskId: id });
       }
       const botIdChanged = botId !== (existingTask?.botId ?? null);
       const defaultsSource =
@@ -2191,6 +2479,8 @@ export const layer = Layer.effect(
         schedule,
         projectId,
         botId,
+        ...(groupId === null ? {} : { groupId }),
+        ...(roomId === null ? {} : { roomId }),
         inheritsBotDefaults,
         threadId,
         threadMode,
@@ -2236,6 +2526,15 @@ export const layer = Layer.effect(
         webhookPolicyBlock !== undefined
       ) {
         return yield* taskError(webhookPolicyBlock, { taskId: input.id });
+      }
+      if (input.enabled && existing.groupId !== undefined) {
+        const groupFailure = yield* groupMembershipFailure({
+          taskId: input.id,
+          groupId: existing.groupId,
+          roomId: existing.roomId ?? null,
+          botId: existing.botId ?? null,
+        });
+        if (groupFailure !== null) return yield* taskError(groupFailure, { taskId: input.id });
       }
       const modeDenial =
         input.enabled && existing.threadId === null
@@ -2342,6 +2641,110 @@ export const layer = Layer.effect(
         discard: true,
       });
       if (removed.length > 0) yield* notifyChanged;
+    });
+
+    const deleteGroupTasks: ScheduledTaskService["Service"]["deleteGroupTasks"] = Effect.fn(
+      "ScheduledTaskService.deleteGroupTasks",
+    )(function* (input) {
+      const removed = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            yield* sql`
+              DELETE FROM scheduled_task_webhook_pending
+              WHERE task_id IN (SELECT task_id FROM scheduled_tasks WHERE group_id = ${input.groupId})
+            `;
+            yield* sql`
+              DELETE FROM scheduled_task_webhook_deliveries
+              WHERE task_id IN (SELECT task_id FROM scheduled_tasks WHERE group_id = ${input.groupId})
+            `;
+            return yield* sql<{ task_id: ScheduledTaskId }>`
+              DELETE FROM scheduled_tasks WHERE group_id = ${input.groupId} RETURNING task_id
+            `;
+          }),
+        )
+        .pipe(
+          Effect.mapError((cause) =>
+            taskError("Could not delete the group's schedule tasks.", { cause }),
+          ),
+        );
+      yield* Effect.forEach(removed, ({ task_id }) => forgetWebhookTask(task_id), {
+        discard: true,
+      });
+      if (removed.length > 0) yield* notifyChanged;
+    });
+
+    const deleteRoomTasks: ScheduledTaskService["Service"]["deleteRoomTasks"] = Effect.fn(
+      "ScheduledTaskService.deleteRoomTasks",
+    )(function* (input) {
+      const removed = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            yield* sql`
+              DELETE FROM scheduled_task_webhook_pending
+              WHERE task_id IN (SELECT task_id FROM scheduled_tasks WHERE room_id = ${input.roomId})
+            `;
+            yield* sql`
+              DELETE FROM scheduled_task_webhook_deliveries
+              WHERE task_id IN (SELECT task_id FROM scheduled_tasks WHERE room_id = ${input.roomId})
+            `;
+            return yield* sql<{ task_id: ScheduledTaskId }>`
+              DELETE FROM scheduled_tasks WHERE room_id = ${input.roomId} RETURNING task_id
+            `;
+          }),
+        )
+        .pipe(
+          Effect.mapError((cause) =>
+            taskError("Could not delete the room's schedule tasks.", { cause }),
+          ),
+        );
+      yield* Effect.forEach(removed, ({ task_id }) => forgetWebhookTask(task_id), {
+        discard: true,
+      });
+      if (removed.length > 0) yield* notifyChanged;
+    });
+
+    const clearBotTasks: ScheduledTaskService["Service"]["clearBotTasks"] = Effect.fn(
+      "ScheduledTaskService.clearBotTasks",
+    )(function* (input) {
+      const now = yield* localNow;
+      const result = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            yield* sql`
+              DELETE FROM scheduled_task_webhook_pending
+              WHERE task_id IN (
+                SELECT task_id FROM scheduled_tasks WHERE bot_id = ${input.botId} AND group_id IS NOT NULL
+              )
+            `;
+            yield* sql`
+              DELETE FROM scheduled_task_webhook_deliveries
+              WHERE task_id IN (
+                SELECT task_id FROM scheduled_tasks WHERE bot_id = ${input.botId} AND group_id IS NOT NULL
+              )
+            `;
+            const removed = yield* sql<{ task_id: ScheduledTaskId }>`
+              DELETE FROM scheduled_tasks
+              WHERE bot_id = ${input.botId} AND group_id IS NOT NULL
+              RETURNING task_id
+            `;
+            const unlinked = yield* sql<{ task_id: ScheduledTaskId }>`
+              UPDATE scheduled_tasks
+              SET bot_id = NULL, inherits_bot_defaults = 0, updated_at = ${iso(now)}
+              WHERE bot_id = ${input.botId}
+              RETURNING task_id
+            `;
+            return { removed, unlinked };
+          }),
+        )
+        .pipe(
+          Effect.mapError((cause) =>
+            taskError("Could not clear the deleted bot's schedule tasks.", { cause }),
+          ),
+        );
+      yield* Effect.forEach(result.removed, ({ task_id }) => forgetWebhookTask(task_id), {
+        discard: true,
+      });
+      yield* notifyChanged;
     });
 
     const moveThreadTasks: ScheduledTaskService["Service"]["moveThreadTasks"] = Effect.fn(
@@ -3309,6 +3712,24 @@ export const layer = Layer.effect(
     });
     yield* scheduler.register("webhook-coalescing", dispatchPending());
 
+    const disableGroupMemberTasks: ScheduledTaskService["Service"]["disableGroupMemberTasks"] =
+      Effect.fn("ScheduledTaskService.disableGroupMemberTasks")(function* (input) {
+        const now = yield* localNow;
+        yield* sql`
+          UPDATE scheduled_tasks
+          SET enabled = 0, next_run_at = NULL, updated_at = ${iso(now)}
+          WHERE group_id = ${input.groupId} AND bot_id = ${input.botId}
+            AND (enabled = 1 OR next_run_at IS NOT NULL)
+        `.pipe(
+          Effect.mapError((cause) =>
+            taskError("Could not disable group automations for the removed member.", {
+              cause,
+            }),
+          ),
+        );
+        yield* notifyChanged;
+      });
+
     return ScheduledTaskService.of({
       list,
       subscribeList,
@@ -3322,6 +3743,10 @@ export const layer = Layer.effect(
       listWebhookDeliveries,
       getWebhookDelivery,
       triggerWebhook,
+      disableGroupMemberTasks,
+      deleteGroupTasks,
+      deleteRoomTasks,
+      clearBotTasks,
     });
   }),
 );

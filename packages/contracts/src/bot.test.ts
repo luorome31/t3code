@@ -10,18 +10,35 @@ import {
   BotAgentSwitchInput,
   BotAgentSwitchServiceInput,
   BotError,
+  BotGroup,
+  BotGroupItem,
+  BotGroupItemUpsertInput,
+  BotGroupMentionInput,
+  BotGroupMessageSendInput,
+  BotGroupRoom,
+  BotGroupRoomUpsertInput,
+  BotGroupUpsertInput,
   BotHomeFileWriteInput,
   BotItem,
   BotItemUpsertInput,
   BotMemoryAppendInput,
   BotMentionInput,
+  BotRun,
+  BotRunListInput,
   BotSendInput,
   BotThreadAssociation,
   BotUpsertInput,
   botModelSelectionEquals,
 } from "./bot.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
-import { BotId, BotItemId } from "./baseSchemas.ts";
+import {
+  BotGroupId,
+  BotGroupItemId,
+  BotGroupMessageId,
+  BotGroupRoomId,
+  BotId,
+  BotItemId,
+} from "./baseSchemas.ts";
 import { ScheduledTask, ScheduledTaskUpsertInput } from "./scheduledTask.ts";
 
 const decodeBotId = Schema.decodeUnknownSync(BotId);
@@ -41,6 +58,16 @@ const decodeBotAgentSwitchInputUnknown = Schema.decodeUnknownSync(BotAgentSwitch
 const decodeBotAgentSwitchServiceInput = Schema.decodeUnknownSync(BotAgentSwitchServiceInput);
 const decodeBot = Schema.decodeUnknownSync(Bot);
 const decodeBotThreadAssociation = Schema.decodeUnknownSync(BotThreadAssociation);
+const decodeBotGroupUnknown = Schema.decodeUnknownSync(BotGroup);
+const decodeBotGroupUpsertInputUnknown = Schema.decodeUnknownSync(BotGroupUpsertInput);
+const decodeBotGroupRoomUnknown = Schema.decodeUnknownSync(BotGroupRoom);
+const decodeBotGroupRoomUpsertInputUnknown = Schema.decodeUnknownSync(BotGroupRoomUpsertInput);
+const decodeBotGroupItemUnknown = Schema.decodeUnknownSync(BotGroupItem);
+const decodeBotGroupItemUpsertInputUnknown = Schema.decodeUnknownSync(BotGroupItemUpsertInput);
+const decodeBotGroupMentionInputUnknown = Schema.decodeUnknownSync(BotGroupMentionInput);
+const decodeBotGroupMessageSendInputUnknown = Schema.decodeUnknownSync(BotGroupMessageSendInput);
+const decodeBotRunUnknown = Schema.decodeUnknownSync(BotRun);
+const decodeBotRunListInputUnknown = Schema.decodeUnknownSync(BotRunListInput);
 
 describe("BotId", () => {
   it("accepts safe identifiers and rejects path-like values", () => {
@@ -389,6 +416,191 @@ describe("bot contracts", () => {
         { instanceId, model: "gpt-5", options: [{ id: "fast", value: false }] },
       ),
     ).toBe(false);
+  });
+
+  it("decodes group contracts with validation and strips spoofed provenance", () => {
+    const now = "2026-11-01T00:00:00.000Z";
+    const group = decodeBotGroupUnknown({
+      id: BotGroupId.make("group-1"),
+      name: "  Review crew  ",
+      homeProjectId: "project-1",
+      memberBotIds: [BotId.make("bot-1"), BotId.make("bot-2")],
+      settings: { mentionOnly: true, quietByDefault: true },
+      createdAt: now,
+      updatedAt: now,
+    });
+    expect(group.name).toBe("Review crew");
+    expect(group.settings.followUpPolicy).toBeUndefined();
+
+    const upsert = decodeBotGroupUpsertInputUnknown({
+      name: "Review crew",
+      homeProjectId: "project-1",
+      memberBotIds: ["bot-1"],
+      settings: { mentionOnly: false, followUpPolicy: "steer" },
+      commandId: "forged-command",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    expect(upsert.settings).toEqual({ mentionOnly: false, followUpPolicy: "steer" });
+    expect(upsert).not.toHaveProperty("commandId");
+    expect(upsert).not.toHaveProperty("createdBy");
+    expect(upsert).not.toHaveProperty("creationSource");
+
+    const room = decodeBotGroupRoomUnknown({
+      id: BotGroupRoomId.make("room-1"),
+      groupId: BotGroupId.make("group-1"),
+      name: "Standup",
+      settings: { followUpPolicy: "queue" },
+      createdAt: now,
+      updatedAt: now,
+    });
+    expect(room.settings.followUpPolicy).toBe("queue");
+    expect(
+      decodeBotGroupRoomUpsertInputUnknown({
+        groupId: BotGroupId.make("group-1"),
+        name: "Standup",
+        settings: { followUpPolicy: "steer" },
+        commandId: "forged",
+      }),
+    ).not.toHaveProperty("commandId");
+
+    const item = decodeBotGroupItemUnknown({
+      id: BotGroupItemId.make("item-1"),
+      groupId: BotGroupId.make("group-1"),
+      roomId: BotGroupRoomId.make("room-1"),
+      title: "Review",
+      body: "",
+      status: "needs_you",
+      waitingReason: "Which branch?",
+      suggestedReplies: ["main"],
+      assignee: { kind: "bot", botId: BotId.make("bot-1") },
+      createdAt: now,
+      updatedAt: now,
+    });
+    expect(item.assignee).toEqual({ kind: "bot", botId: "bot-1" });
+    expect(() =>
+      decodeBotGroupItemUnknown({
+        ...item,
+        status: "waiting",
+        waitingReason: undefined,
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeBotGroupItemUpsertInputUnknown({
+        groupId: BotGroupId.make("group-1"),
+        title: "Review",
+        status: "open",
+        suggestedReplies: ["yes"],
+      }),
+    ).toThrow();
+    expect(
+      decodeBotGroupItemUpsertInputUnknown({
+        groupId: BotGroupId.make("group-1"),
+        title: "Review",
+        status: "waiting",
+        waitingReason: "Need input",
+        suggestedReplies: ["yes"],
+        assignee: { kind: "user" },
+        clientRequestId: "retry-1",
+        commandId: "forged",
+      }),
+    ).toMatchObject({ clientRequestId: "retry-1", waitingReason: "Need input" });
+
+    expect(
+      decodeBotGroupMessageSendInputUnknown({
+        roomId: BotGroupRoomId.make("room-1"),
+        text: "  hello team  ",
+        mentionBotIds: ["bot-1"],
+      }),
+    ).toEqual({ roomId: "room-1", text: "hello team", mentionBotIds: ["bot-1"] });
+    expect(() =>
+      decodeBotGroupMentionInputUnknown({
+        text: "hey",
+        mentionBotIds: [],
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeBotGroupMentionInputUnknown({
+        text: "hey",
+        mentionBotIds: ["b1", "b2", "b3", "b4", "b5", "b6"],
+      }),
+    ).toThrow();
+  });
+
+  it("keeps group fields optional on runs and old persisted rows decode without them", () => {
+    const now = "2026-11-01T00:00:00.000Z";
+    const baseRun = {
+      id: "run-1",
+      botId: BotId.make("bot-1"),
+      sourceKind: "manual" as const,
+      commandId: "command-1",
+      modelSelection: { instanceId: "codex", model: "gpt-5" },
+      status: "succeeded" as const,
+      startedAt: now,
+    };
+    const legacy = decodeBotRunUnknown(baseRun);
+    expect(legacy.groupId).toBeUndefined();
+    expect(legacy.roomId).toBeUndefined();
+    expect(legacy.groupMessageId).toBeUndefined();
+    const linked = decodeBotRunUnknown({
+      ...baseRun,
+      groupId: BotGroupId.make("group-1"),
+      roomId: BotGroupRoomId.make("room-1"),
+      groupMessageId: BotGroupMessageId.make("message-1"),
+    });
+    expect(linked.groupId).toBe("group-1");
+    expect(linked.roomId).toBe("room-1");
+    expect(linked.groupMessageId).toBe("message-1");
+    expect(
+      decodeBotRunListInputUnknown({
+        botId: "bot-1",
+        groupId: "group-1",
+        roomId: "room-1",
+        groupMessageId: "message-1",
+        limit: 50,
+      }),
+    ).toMatchObject({ groupId: "group-1", roomId: "room-1", limit: 50 });
+    expect(decodeBotRunListInputUnknown({})).toEqual({});
+  });
+
+  it("derives messages for new bot group error reasons", () => {
+    expect(new BotError({ reason: "group_not_found" }).message).toContain("group");
+    expect(new BotError({ reason: "room_not_found" }).message).toContain("room");
+    expect(new BotError({ reason: "group_message_not_found" }).message).toContain("message");
+    expect(new BotError({ reason: "group_item_not_found" }).message).toContain("item");
+    expect(
+      new BotError({ reason: "not_group_member", botId: BotId.make("bot-2") }).message,
+    ).toContain("member");
+    expect(
+      new BotError({ reason: "member_removed", botId: BotId.make("bot-2") }).message,
+    ).toContain("removed");
+    expect(new BotError({ reason: "run_cancelled" }).message).toContain("cancel");
+    expect(new BotError({ reason: "mention_budget_exceeded" }).message).toContain("budget");
+    expect(new BotError({ reason: "bot_loop_detected" }).message).toContain("loop");
+    expect(new BotError({ reason: "invalid_group_handoff" }).message).toContain("handoff");
+  });
+
+  it("decodes scheduled task group scope while keeping it optional", () => {
+    expect(
+      decodeScheduledTaskUpsertInput({
+        title: "Check",
+        prompt: "Check it",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 60_000 },
+        groupId: BotGroupId.make("group-1"),
+        roomId: BotGroupRoomId.make("room-1"),
+      }),
+    ).toMatchObject({ groupId: "group-1", roomId: "room-1" });
+    expect(
+      decodeScheduledTaskUpsertInput({
+        title: "Check",
+        prompt: "Check it",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 60_000 },
+        groupId: null,
+        roomId: null,
+      }),
+    ).toMatchObject({ groupId: null, roomId: null });
   });
 
   it("derives a user-facing message for each bot error reason", () => {

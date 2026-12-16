@@ -6,6 +6,7 @@ import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SmalltalkService from "./smalltalk/SmalltalkService.ts";
 import * as BotService from "./bots/BotService.ts";
+import * as BotGroupService from "./bots/BotGroupService.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
@@ -1539,6 +1540,7 @@ export const layerWsRpc = (
       const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
       const bots = yield* BotService.BotService;
+      const botGroups = yield* BotGroupService.BotGroupService;
       const secretRequests = yield* SecretRequests.SecretRequests;
       const guestShares = yield* GuestShareService.GuestShareService;
       const pullRequests = yield* PullRequestService.PullRequestService;
@@ -2439,6 +2441,21 @@ export const layerWsRpc = (
         [WS_METHODS.botsSkillDelete]: (input) => bots.deleteSkill(input),
         [WS_METHODS.botsToolPolicyGet]: (input) => bots.getToolPolicy(input),
         [WS_METHODS.botsToolPolicySet]: (input) => bots.setToolPolicy(input),
+        [WS_METHODS.botsGroupsSubscribe]: (_input) => botGroups.subscribe(),
+        [WS_METHODS.botsGroupGet]: (input) => botGroups.get(input),
+        [WS_METHODS.botsGroupUpsert]: (input) => botGroups.upsert(input),
+        [WS_METHODS.botsGroupDelete]: (input) => botGroups.delete(input),
+        [WS_METHODS.botsGroupMemberAdd]: (input) => botGroups.addMember(input),
+        [WS_METHODS.botsGroupMemberRemove]: (input) => botGroups.removeMember(input),
+        [WS_METHODS.botsGroupRoomsSubscribe]: (input) => botGroups.roomsSubscribe(input),
+        [WS_METHODS.botsGroupRoomUpsert]: (input) => botGroups.roomUpsert(input),
+        [WS_METHODS.botsGroupRoomDelete]: (input) => botGroups.roomDelete(input),
+        [WS_METHODS.botsGroupMessagesSubscribe]: (input) => botGroups.messagesSubscribe(input),
+        [WS_METHODS.botsGroupMessageSend]: (input) => botGroups.sendMessage(input),
+        [WS_METHODS.botsGroupItemsSubscribe]: (input) => botGroups.itemsSubscribe(input),
+        [WS_METHODS.botsGroupItemUpsert]: (input) => botGroups.itemUpsert(input),
+        [WS_METHODS.botsGroupItemDelete]: (input) => botGroups.itemDelete(input),
+        [WS_METHODS.botsGroupItemHandoff]: (input) => botGroups.itemHandoff(input),
         [WS_METHODS.scheduledTasksSubscribe]: (input) =>
           scheduledTasks.subscribeList(input ?? {}).pipe(Stream.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),

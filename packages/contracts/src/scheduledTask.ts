@@ -1,6 +1,8 @@
 import * as Schema from "effect/Schema";
 
 import {
+  BotGroupId,
+  BotGroupRoomId,
   BotId,
   CommandId,
   ForwardCompatibleArray,
@@ -370,6 +372,8 @@ export const ScheduledTask = Schema.Struct({
   schedule: ScheduledTaskSchedule,
   projectId: ProjectId,
   botId: Schema.optional(Schema.NullOr(BotId)),
+  groupId: Schema.optional(BotGroupId),
+  roomId: Schema.optional(BotGroupRoomId),
   inheritsBotDefaults: Schema.optional(Schema.Boolean),
   threadId: Schema.NullOr(ThreadId),
   threadMode: Schema.optional(ScheduledTaskThreadMode),
@@ -413,6 +417,8 @@ const ScheduledTaskCapabilities = Schema.optional(
 
 export const ScheduledTaskListInput = Schema.Struct({
   capabilities: ScheduledTaskCapabilities,
+  groupId: Schema.optional(BotGroupId),
+  roomId: Schema.optional(BotGroupRoomId),
 });
 export type ScheduledTaskListInput = typeof ScheduledTaskListInput.Type;
 
@@ -435,6 +441,13 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   schedule: ScheduledTaskUpsertSchedule,
   projectId: Schema.optional(ProjectId),
   botId: Schema.optional(Schema.NullOr(BotId)),
+  groupId: Schema.optional(Schema.NullOr(BotGroupId)).annotate({
+    description:
+      "Run as a bot group member. Requires botId in the group and a member bot; runs in the bot's own thread.",
+  }),
+  roomId: Schema.optional(Schema.NullOr(BotGroupRoomId)).annotate({
+    description: "Group room context for the run. Must belong to groupId.",
+  }),
   threadId: Schema.optional(Schema.NullOr(ThreadId)),
   /** Omitted: keep the stored mode, or derive it from `threadId` for a new or rebound task. */
   threadMode: Schema.optional(ScheduledTaskThreadMode),

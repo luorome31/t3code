@@ -1,6 +1,11 @@
 import * as Schema from "effect/Schema";
 
 import {
+  BotGroupId,
+  BotGroupItemHandoffId,
+  BotGroupItemId,
+  BotGroupMessageId,
+  BotGroupRoomId,
   BotHandoffId,
   BotId,
   BotItemId,
@@ -18,6 +23,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { ScheduledTask } from "./scheduledTask.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import {
   OrchestrationV2Actor,
@@ -49,6 +55,13 @@ export const BOT_SKILL_MAX_SKILLS = 100;
 export const BOT_IMPORT_MAX_FILES = 200;
 export const BOT_IMPORT_MAX_FILE_BYTES = 1_000_000;
 export const BOT_IMPORT_MAX_TOTAL_BYTES = 5_000_000;
+export const BOT_GROUP_NAME_MAX_CHARS = 100;
+export const BOT_GROUP_MESSAGE_MAX_CHARS = 120_000;
+export const BOT_GROUP_MAX_MEMBERS = 20;
+export const BOT_GROUP_MAX_FANOUT = 5;
+export const BOT_GROUP_MAX_CHAIN_DEPTH = 4;
+export const BOT_GROUP_MAX_BOT_MESSAGES_PER_CHAIN = 8;
+export const BOT_GROUP_MAX_MENTION_TARGETS = 5;
 
 export const BotHomeFileKind = Schema.Literals(["soul", "memory"]);
 export type BotHomeFileKind = typeof BotHomeFileKind.Type;
@@ -93,6 +106,8 @@ export const BotThreadAssociation = Schema.Struct({
   kind: BotThreadKind,
   contextHash: Schema.optional(Schema.NullOr(Schema.String)),
   sourceThreadId: Schema.optional(Schema.NullOr(ThreadId)),
+  groupId: Schema.optional(BotGroupId),
+  roomId: Schema.optional(BotGroupRoomId),
   updatedAt: IsoDateTime,
 });
 export type BotThreadAssociation = typeof BotThreadAssociation.Type;
@@ -305,6 +320,9 @@ export const BotRun = Schema.Struct({
   sourceTaskId: Schema.optional(ScheduledTaskId),
   sourceMessageId: Schema.optional(MessageId),
   sourceThreadId: Schema.optional(ThreadId),
+  groupId: Schema.optional(BotGroupId),
+  roomId: Schema.optional(BotGroupRoomId),
+  groupMessageId: Schema.optional(BotGroupMessageId),
   commandId: CommandId,
   threadId: Schema.optional(ThreadId),
   modelSelection: ModelSelection,
@@ -319,6 +337,9 @@ export type BotRun = typeof BotRun.Type;
 
 export const BotRunListInput = Schema.Struct({
   botId: Schema.optional(BotId),
+  groupId: Schema.optional(BotGroupId),
+  roomId: Schema.optional(BotGroupRoomId),
+  groupMessageId: Schema.optional(BotGroupMessageId),
   limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
 });
 export type BotRunListInput = typeof BotRunListInput.Type;
@@ -541,6 +562,21 @@ export const BotErrorReason = Schema.Literals([
   "bot_exists",
   "invalid_content",
   "storage",
+  "group_not_found",
+  "room_not_found",
+  "group_message_not_found",
+  "group_item_not_found",
+  "invalid_group",
+  "invalid_room",
+  "invalid_member",
+  "not_group_member",
+  "member_removed",
+  "run_cancelled",
+  "invalid_group_item",
+  "invalid_group_handoff",
+  "invalid_group_automation",
+  "mention_budget_exceeded",
+  "bot_loop_detected",
 ]);
 export type BotErrorReason = typeof BotErrorReason.Type;
 
@@ -621,6 +657,36 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
         return "The bot file contains unsupported content.";
       case "storage":
         return "Could not store the bot data.";
+      case "group_not_found":
+        return "The bot group was not found.";
+      case "room_not_found":
+        return "The bot group room was not found.";
+      case "group_message_not_found":
+        return "The bot group message was not found.";
+      case "group_item_not_found":
+        return "The bot group item was not found.";
+      case "invalid_group":
+        return "The bot group is invalid.";
+      case "invalid_room":
+        return "The bot group room is invalid.";
+      case "invalid_member":
+        return "The bot group member is invalid or its name is already used in this group.";
+      case "not_group_member":
+        return "That bot is not a member of the group.";
+      case "member_removed":
+        return "The bot member was removed from the group.";
+      case "run_cancelled":
+        return "The bot run was cancelled.";
+      case "invalid_group_item":
+        return "The bot group item is invalid. Waiting items need a waiting reason, and suggested replies only apply while waiting.";
+      case "invalid_group_handoff":
+        return "A group item handoff must move an open item between the user and group members.";
+      case "invalid_group_automation":
+        return "The group automation is invalid. It needs a group member bot and a room in that group.";
+      case "mention_budget_exceeded":
+        return "The group mention turn budget for this message is exhausted.";
+      case "bot_loop_detected":
+        return "The group mention would create a bot loop or exceed the mention depth limit.";
     }
   }
 }
@@ -1269,3 +1335,369 @@ export const BotToolPolicyResult = Schema.Struct({
   enforcement: BotToolPolicyEnforcement,
 });
 export type BotToolPolicyResult = typeof BotToolPolicyResult.Type;
+
+export const BotGroupSettings = Schema.Struct({
+  mentionOnly: Schema.Boolean.annotate({
+    description: "Only trigger members explicitly mentioned in a room message.",
+  }),
+  quietByDefault: Schema.Boolean.annotate({
+    description:
+      "Client notification preference for group activity. Group member worker threads are always quiet in the thread list.",
+  }),
+  followUpPolicy: Schema.optional(BotFollowUpPolicy),
+});
+export type BotGroupSettings = typeof BotGroupSettings.Type;
+
+export const BotGroupSettingsInput = Schema.Struct({
+  mentionOnly: Schema.optional(Schema.Boolean),
+  quietByDefault: Schema.optional(Schema.Boolean),
+  followUpPolicy: Schema.optional(BotFollowUpPolicy),
+});
+export type BotGroupSettingsInput = typeof BotGroupSettingsInput.Type;
+
+export const BotGroupRoomSettings = Schema.Struct({
+  followUpPolicy: Schema.optional(BotFollowUpPolicy),
+});
+export type BotGroupRoomSettings = typeof BotGroupRoomSettings.Type;
+
+export const BotGroupRoomSettingsInput = Schema.Struct({
+  followUpPolicy: Schema.optional(BotFollowUpPolicy),
+});
+export type BotGroupRoomSettingsInput = typeof BotGroupRoomSettingsInput.Type;
+
+const BotGroupName = TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_GROUP_NAME_MAX_CHARS));
+const BotGroupMemberBotIds = Schema.Array(BotId).check(Schema.isMaxLength(BOT_GROUP_MAX_MEMBERS));
+
+export const BotGroup = Schema.Struct({
+  id: BotGroupId,
+  name: BotGroupName,
+  homeProjectId: ProjectId,
+  memberBotIds: BotGroupMemberBotIds,
+  settings: BotGroupSettings,
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type BotGroup = typeof BotGroup.Type;
+
+export const BotGroupMember = Schema.Struct({
+  botId: BotId,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+  addedAt: IsoDateTime,
+});
+export type BotGroupMember = typeof BotGroupMember.Type;
+
+export const BotGroupRoom = Schema.Struct({
+  id: BotGroupRoomId,
+  groupId: BotGroupId,
+  name: BotGroupName,
+  settings: BotGroupRoomSettings,
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type BotGroupRoom = typeof BotGroupRoom.Type;
+
+export const BotGroupListInput = Schema.Struct({});
+export type BotGroupListInput = typeof BotGroupListInput.Type;
+
+export const BotGroupListResult = Schema.Struct({
+  groups: ForwardCompatibleArray(BotGroup),
+});
+export type BotGroupListResult = typeof BotGroupListResult.Type;
+
+export const BotGroupGetInput = Schema.Struct({ groupId: BotGroupId });
+export type BotGroupGetInput = typeof BotGroupGetInput.Type;
+
+export const BotGroupGetResult = Schema.Struct({
+  group: BotGroup,
+  members: ForwardCompatibleArray(BotGroupMember),
+  rooms: ForwardCompatibleArray(BotGroupRoom),
+});
+export type BotGroupGetResult = typeof BotGroupGetResult.Type;
+
+export const BotGroupUpsertInput = Schema.Struct({
+  id: Schema.optional(BotGroupId),
+  clientRequestId: Schema.optional(BotClientRequestId),
+  name: BotGroupName,
+  homeProjectId: ProjectId,
+  memberBotIds: Schema.optional(BotGroupMemberBotIds),
+  settings: Schema.optional(BotGroupSettingsInput),
+});
+export type BotGroupUpsertInput = typeof BotGroupUpsertInput.Type;
+
+export const BotGroupCreateInput = BotGroupUpsertInput;
+export type BotGroupCreateInput = typeof BotGroupCreateInput.Type;
+
+export const BotGroupUpdateInput = Schema.Struct({
+  ...BotGroupUpsertInput.fields,
+  id: BotGroupId,
+});
+export type BotGroupUpdateInput = typeof BotGroupUpdateInput.Type;
+
+export const BotGroupMutationResult = Schema.Struct({ group: BotGroup });
+export type BotGroupMutationResult = typeof BotGroupMutationResult.Type;
+
+export const BotGroupDeleteInput = Schema.Struct({ groupId: BotGroupId });
+export type BotGroupDeleteInput = typeof BotGroupDeleteInput.Type;
+
+export const BotGroupDeleteResult = Schema.Struct({ groupId: BotGroupId });
+export type BotGroupDeleteResult = typeof BotGroupDeleteResult.Type;
+
+export const BotGroupMemberAddInput = Schema.Struct({
+  groupId: BotGroupId,
+  botId: BotId,
+  clientRequestId: Schema.optional(BotClientRequestId),
+});
+export type BotGroupMemberAddInput = typeof BotGroupMemberAddInput.Type;
+
+export const BotGroupMemberRemoveInput = Schema.Struct({
+  groupId: BotGroupId,
+  botId: BotId,
+});
+export type BotGroupMemberRemoveInput = typeof BotGroupMemberRemoveInput.Type;
+
+export const BotGroupMemberMutationResult = Schema.Struct({ group: BotGroup });
+export type BotGroupMemberMutationResult = typeof BotGroupMemberMutationResult.Type;
+
+export const BotGroupRoomUpsertInput = Schema.Struct({
+  id: Schema.optional(BotGroupRoomId),
+  groupId: BotGroupId,
+  name: Schema.optional(BotGroupName),
+  settings: Schema.optional(BotGroupRoomSettingsInput),
+  clientRequestId: Schema.optional(BotClientRequestId),
+});
+export type BotGroupRoomUpsertInput = typeof BotGroupRoomUpsertInput.Type;
+
+export const BotGroupRoomMutationResult = Schema.Struct({ room: BotGroupRoom });
+export type BotGroupRoomMutationResult = typeof BotGroupRoomMutationResult.Type;
+
+export const BotGroupRoomDeleteInput = Schema.Struct({ roomId: BotGroupRoomId });
+export type BotGroupRoomDeleteInput = typeof BotGroupRoomDeleteInput.Type;
+
+export const BotGroupRoomDeleteResult = Schema.Struct({ roomId: BotGroupRoomId });
+export type BotGroupRoomDeleteResult = typeof BotGroupRoomDeleteResult.Type;
+
+export const BotGroupRoomListInput = Schema.Struct({
+  groupId: Schema.optional(BotGroupId),
+});
+export type BotGroupRoomListInput = typeof BotGroupRoomListInput.Type;
+
+export const BotGroupMemberExecutionStatus = Schema.Literals([
+  "idle",
+  "queued",
+  "running",
+  "needs_you",
+  "waiting",
+]);
+export type BotGroupMemberExecutionStatus = typeof BotGroupMemberExecutionStatus.Type;
+
+export const BotGroupMemberExecutionState = Schema.Struct({
+  botId: BotId,
+  status: BotGroupMemberExecutionStatus,
+  runId: Schema.optional(BotRunId),
+  threadId: Schema.optional(ThreadId),
+  updatedAt: Schema.optional(IsoDateTime),
+});
+export type BotGroupMemberExecutionState = typeof BotGroupMemberExecutionState.Type;
+
+export const BotGroupItemAssignee = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("user") }),
+  Schema.Struct({ kind: Schema.Literal("bot"), botId: BotId }),
+]);
+export type BotGroupItemAssignee = typeof BotGroupItemAssignee.Type;
+
+export function botGroupItemAssigneeEquals(
+  left: BotGroupItemAssignee,
+  right: BotGroupItemAssignee,
+): boolean {
+  if (left.kind !== right.kind) return false;
+  return left.kind === "user" || left.botId === (right as { readonly botId: BotId }).botId;
+}
+
+export const BotGroupItem = Schema.Struct({
+  id: BotGroupItemId,
+  groupId: BotGroupId,
+  roomId: Schema.optional(BotGroupRoomId),
+  title: BotItemTitle,
+  body: BotItemBody,
+  status: BotItemStatus,
+  waitingReason: Schema.optional(BotItemWaitingReason),
+  suggestedReplies: BotItemSuggestedReplies,
+  assignee: BotGroupItemAssignee,
+  sourceThreadId: Schema.optional(ThreadId),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+  closedAt: Schema.optional(IsoDateTime),
+}).check(Schema.makeFilter((item) => botItemValidationMessage(item) ?? true));
+export type BotGroupItem = typeof BotGroupItem.Type;
+
+export const BotGroupItemHandoff = Schema.Struct({
+  id: BotGroupItemHandoffId,
+  itemId: BotGroupItemId,
+  groupId: BotGroupId,
+  from: BotGroupItemAssignee,
+  to: BotGroupItemAssignee,
+  note: Schema.optional(BotHandoffNote),
+  createdAt: IsoDateTime,
+});
+export type BotGroupItemHandoff = typeof BotGroupItemHandoff.Type;
+
+export const BotGroupItemListInput = Schema.Struct({
+  groupId: Schema.optional(BotGroupId),
+  roomId: Schema.optional(BotGroupRoomId),
+});
+export type BotGroupItemListInput = typeof BotGroupItemListInput.Type;
+
+export const BotGroupItemListResult = Schema.Struct({
+  items: ForwardCompatibleArray(BotGroupItem),
+  handoffs: ForwardCompatibleArray(BotGroupItemHandoff),
+});
+export type BotGroupItemListResult = typeof BotGroupItemListResult.Type;
+
+export const BotGroupItemUpsertInput = Schema.Struct({
+  groupId: BotGroupId,
+  roomId: Schema.optional(BotGroupRoomId),
+  id: Schema.optional(BotGroupItemId),
+  title: BotItemTitle,
+  body: Schema.optional(BotItemBody),
+  status: BotItemStatus,
+  waitingReason: Schema.optional(BotItemWaitingReason),
+  suggestedReplies: Schema.optional(BotItemSuggestedReplies),
+  assignee: Schema.optional(BotGroupItemAssignee),
+  sourceThreadId: Schema.optional(ThreadId),
+  clientRequestId: Schema.optional(BotClientRequestId),
+}).check(Schema.makeFilter((input) => botItemValidationMessage(input) ?? true));
+export type BotGroupItemUpsertInput = typeof BotGroupItemUpsertInput.Type;
+
+export const BotGroupItemUpsertResult = Schema.Struct({ item: BotGroupItem });
+export type BotGroupItemUpsertResult = typeof BotGroupItemUpsertResult.Type;
+
+export const BotGroupItemDeleteInput = Schema.Struct({ itemId: BotGroupItemId });
+export type BotGroupItemDeleteInput = typeof BotGroupItemDeleteInput.Type;
+
+export const BotGroupItemDeleteResult = Schema.Struct({ itemId: BotGroupItemId });
+export type BotGroupItemDeleteResult = typeof BotGroupItemDeleteResult.Type;
+
+export const BotGroupItemHandoffInput = Schema.Struct({
+  itemId: BotGroupItemId,
+  to: BotGroupItemAssignee,
+  note: Schema.optional(BotHandoffNote),
+  clientRequestId: Schema.optional(BotClientRequestId),
+});
+export type BotGroupItemHandoffInput = typeof BotGroupItemHandoffInput.Type;
+
+export const BotGroupItemHandoffResult = Schema.Struct({
+  item: BotGroupItem,
+  handoff: BotGroupItemHandoff,
+});
+export type BotGroupItemHandoffResult = typeof BotGroupItemHandoffResult.Type;
+
+export const BotGroupMessageSenderKind = Schema.Literals(["user", "bot"]);
+export type BotGroupMessageSenderKind = typeof BotGroupMessageSenderKind.Type;
+
+export const BotGroupMessage = Schema.Struct({
+  id: BotGroupMessageId,
+  groupId: BotGroupId,
+  roomId: BotGroupRoomId,
+  senderKind: BotGroupMessageSenderKind,
+  senderBotId: Schema.optional(BotId),
+  text: Schema.String.check(Schema.isMaxLength(BOT_GROUP_MESSAGE_MAX_CHARS)),
+  mentionBotIds: Schema.Array(BotId),
+  targetBotIds: Schema.Array(BotId),
+  clientRequestId: Schema.optional(BotClientRequestId),
+  replyToMessageId: Schema.optional(BotGroupMessageId),
+  rootMessageId: Schema.optional(BotGroupMessageId),
+  chainDepth: NonNegativeInt,
+  sourceThreadId: Schema.optional(ThreadId),
+  sourceRunId: Schema.optional(RunId),
+  createdAt: IsoDateTime,
+});
+export type BotGroupMessage = typeof BotGroupMessage.Type;
+
+export const BotGroupDelivery = Schema.Struct({
+  botId: BotId,
+  threadId: Schema.optional(ThreadId),
+  botRunId: Schema.optional(BotRunId),
+  runId: Schema.optional(Schema.NullOr(RunId)),
+  status: BotRunStatus,
+  delivery: Schema.optional(Schema.Literals(["started", "queued", "steered", "restarted"])),
+});
+export type BotGroupDelivery = typeof BotGroupDelivery.Type;
+
+export const BotGroupMessageSendInput = Schema.Struct({
+  roomId: BotGroupRoomId,
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_GROUP_MESSAGE_MAX_CHARS)),
+  mentionBotIds: Schema.optional(
+    Schema.Array(BotId).check(Schema.isMaxLength(BOT_GROUP_MAX_MEMBERS)),
+  ),
+  clientRequestId: Schema.optional(BotClientRequestId),
+});
+export type BotGroupMessageSendInput = typeof BotGroupMessageSendInput.Type;
+
+export const BotGroupMessageSendResult = Schema.Struct({
+  message: BotGroupMessage,
+  deliveries: ForwardCompatibleArray(BotGroupDelivery),
+});
+export type BotGroupMessageSendResult = typeof BotGroupMessageSendResult.Type;
+
+export const BotGroupMessageListInput = Schema.Struct({
+  roomId: BotGroupRoomId,
+  limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+});
+export type BotGroupMessageListInput = typeof BotGroupMessageListInput.Type;
+
+export const BotGroupMessageListResult = Schema.Struct({
+  messages: ForwardCompatibleArray(BotGroupMessage),
+});
+export type BotGroupMessageListResult = typeof BotGroupMessageListResult.Type;
+
+export const BotGroupMentionInput = Schema.Struct({
+  roomId: Schema.optional(BotGroupRoomId),
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_GROUP_MESSAGE_MAX_CHARS)),
+  mentionBotIds: Schema.Array(BotId).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(BOT_GROUP_MAX_MENTION_TARGETS),
+  ),
+  clientRequestId: Schema.optional(BotClientRequestId),
+});
+export type BotGroupMentionInput = typeof BotGroupMentionInput.Type;
+
+export const BotGroupMentionServiceInput = Schema.Struct({
+  ...BotGroupMentionInput.fields,
+  callerThreadId: ThreadId,
+  createdBy: Schema.optional(OrchestrationV2Actor),
+  creationSource: Schema.optional(OrchestrationV2CreationSource),
+});
+export type BotGroupMentionServiceInput = typeof BotGroupMentionServiceInput.Type;
+
+export const BotGroupMentionResult = BotGroupMessageSendResult;
+export type BotGroupMentionResult = typeof BotGroupMentionResult.Type;
+
+export const BotGroupRoomView = Schema.Struct({
+  room: BotGroupRoom,
+  memberStates: ForwardCompatibleArray(BotGroupMemberExecutionState),
+  items: ForwardCompatibleArray(BotGroupItem),
+  handoffs: ForwardCompatibleArray(BotGroupItemHandoff),
+  automations: ForwardCompatibleArray(ScheduledTask),
+});
+export type BotGroupRoomView = typeof BotGroupRoomView.Type;
+
+export const BotGroupRoomListResult = Schema.Struct({
+  rooms: ForwardCompatibleArray(BotGroupRoomView),
+});
+export type BotGroupRoomListResult = typeof BotGroupRoomListResult.Type;
+
+export const BotGroupUpsertServiceInput = Schema.Struct({
+  ...BotGroupUpsertInput.fields,
+  commandId: Schema.optional(CommandId),
+  createdBy: Schema.optional(OrchestrationV2Actor),
+  creationSource: Schema.optional(OrchestrationV2CreationSource),
+});
+export type BotGroupUpsertServiceInput = typeof BotGroupUpsertServiceInput.Type;
+
+export const BotGroupItemUpsertServiceInput = Schema.Struct({
+  ...BotGroupItemUpsertInput.fields,
+  commandId: Schema.optional(CommandId),
+  createdBy: Schema.optional(OrchestrationV2Actor),
+  creationSource: Schema.optional(OrchestrationV2CreationSource),
+});
+export type BotGroupItemUpsertServiceInput = typeof BotGroupItemUpsertServiceInput.Type;
