@@ -122,6 +122,8 @@ import {
   SettingsScheduledTaskNewRouteScreen,
   SettingsScheduledTaskEditRouteScreen,
 } from "./features/settings/SettingsScheduledTasksRouteScreen";
+import { SettingsBotsRouteScreen } from "./features/settings/SettingsBotsRouteScreen";
+import { SettingsBotHomeRouteScreen } from "./features/settings/SettingsBotHomeRouteScreen";
 import {
   ScheduledTaskModelPickerRouteScreen,
   ScheduledTaskBranchPickerRouteScreen,
@@ -196,6 +198,8 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsScheduledTasks: msg("Scheduled tasks"),
   SettingsScheduledTaskNew: msg("New scheduled task"),
   SettingsScheduledTaskEdit: msg("Edit scheduled task"),
+  SettingsBots: msg("Bots"),
+  SettingsBotHome: msg("Bot home"),
   SettingsScheduledTaskBranch: msg("Base branch"),
   SettingsScheduledTaskThread: msg("Destination"),
   SettingsClientStorage: msg("Client Storage"),
@@ -379,6 +383,16 @@ const SETTINGS_SCREENS = {
       ...settingsPage(),
       headerTitleStyle: { fontSize: 16, fontWeight: "800" },
     },
+  }),
+  SettingsBots: createNativeStackScreen({
+    screen: SettingsBotsRouteScreen,
+    linking: "settings/bots",
+    options: settingsPage(),
+  }),
+  SettingsBotHome: createNativeStackScreen({
+    screen: SettingsBotHomeRouteScreen,
+    linking: "settings/bots/:environmentId/:botId",
+    options: settingsPage(),
   }),
   SettingsScheduledTaskNew: createNativeStackScreen({
     screen: SettingsScheduledTaskNewRouteScreen,
