@@ -23,6 +23,18 @@ const render = (
 ) => {
   const soul = soulContent.trim().length === 0 ? "(empty)" : soulContent;
   const memory = memoryContent.trim().length === 0 ? "(empty)" : memoryContent;
+  const skills = snapshot.skills;
+  const skillLines =
+    skills === undefined || skills.entries.length === 0
+      ? []
+      : [
+          "",
+          `## Skills (revision ${skills.revision})`,
+          ...skills.entries.map(
+            (entry) =>
+              `- ${entry.name}${entry.description === undefined ? "" : `: ${entry.description}`}`,
+          ),
+        ];
   return [
     "# Bot Context",
     "",
@@ -34,6 +46,7 @@ const render = (
     "",
     `## Memory (memory.md, revision ${snapshot.memory.revision})`,
     memory,
+    ...skillLines,
     "",
     "This persistent Bot context belongs to the bot, not to the repository. Use `bot_memory_append` to save durable facts to memory.",
     "",

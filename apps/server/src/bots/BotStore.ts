@@ -2,12 +2,18 @@ import {
   BOT_CONTEXT_MEMORY_MAX_CHARS,
   BOT_CONTEXT_SOUL_MAX_CHARS,
   BOT_MEMORY_MAX_CHARS,
+  BOT_SKILL_FILE_MAX_BYTES,
+  BOT_SKILL_FILE_MAX_CHARS,
+  BOT_SKILL_MAX_SKILLS,
   BOT_SOUL_MAX_CHARS,
   BotError,
   BotHandoffId,
   BotItemId,
   BotRunId,
   BotSettings,
+  BotSkillSummary,
+  BotSuggestionEvidence,
+  BotToolPolicy,
   ModelSelection,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   botItemValidationMessage,
@@ -25,8 +31,10 @@ import {
   type BotHomeFileRevision,
   type BotHomeFileRevisionsInput,
   type BotHomeFileRevisionsResult,
+  type BotHomeFileSource,
   type BotHomeFileWriteInput,
   type BotId,
+  type BotImportLayout,
   type BotItem,
   type BotItemAssignee,
   type BotItemDeleteInput,
@@ -41,10 +49,22 @@ import {
   type BotListResult,
   type BotMutationResult,
   type BotRun,
+  type BotRunAutomationKind,
   type BotRunListInput,
   type BotRunListResult,
   type BotRunSourceKind,
   type BotRunStatus,
+  type BotSkillDeleteResult,
+  type BotSkillListResult,
+  type BotSkillReadResult,
+  type BotSkillWriteResult,
+  type BotSuggestion,
+  type BotSuggestionActionKind,
+  type BotSuggestionId,
+  type BotSuggestionListInput,
+  type BotSuggestionListResult,
+  type BotSuggestionSource,
+  type BotSuggestionStatus,
   type BotThreadAssociation,
   type BotThreadKind,
   type BotUpsertServiceInput,
@@ -71,6 +91,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
+import { botSkillRelativePath, isValidBotSkillName, parseBotSkillFile } from "./skills.ts";
 
 interface BotRow {
   readonly bot_id: string;
@@ -145,10 +166,76 @@ interface BotRunRow {
   readonly thread_id: string | null;
   readonly model_selection_json: string;
   readonly context_hash: string | null;
+  readonly automation_kind: string | null;
   readonly status: string;
   readonly started_at: string;
   readonly finished_at: string | null;
   readonly error: string | null;
+}
+
+interface BotAutomationRow {
+  readonly bot_id: string;
+  readonly kind: string;
+  readonly config_json: string;
+  readonly last_run_at: string | null;
+  readonly last_attempt_at: string | null;
+  readonly last_status: string | null;
+  readonly last_reason: string | null;
+  readonly last_run_id: string | null;
+  readonly last_suggestion_count: number | null;
+  readonly last_applied_revision: number | null;
+  readonly last_applied_at: string | null;
+  readonly updated_at: string;
+}
+
+export type BotAutomationKind = BotRunAutomationKind;
+
+export interface BotAutomationState {
+  readonly botId: BotId;
+  readonly kind: BotAutomationKind;
+  readonly configJson: string;
+  readonly lastRunAt: string | null;
+  readonly lastAttemptAt: string | null;
+  readonly lastStatus: string | null;
+  readonly lastReason: string | null;
+  readonly lastRunId: string | null;
+  readonly lastSuggestionCount: number | null;
+  readonly lastAppliedRevision: number | null;
+  readonly lastAppliedAt: string | null;
+  readonly updatedAt: string;
+}
+
+interface BotSuggestionRow {
+  readonly suggestion_id: string;
+  readonly bot_id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly evidence_json: string;
+  readonly suggested_action: string;
+  readonly suggested_action_kind: string | null;
+  readonly status: string;
+  readonly source: string | null;
+  readonly run_id: string | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+  readonly dismissed_at: string | null;
+  readonly converted_at: string | null;
+  readonly converted_item_id: string | null;
+  readonly converted_thread_id: string | null;
+}
+
+interface BotSkillRevisionRow {
+  readonly bot_id: string;
+  readonly revision: number;
+  readonly manifest_json: string;
+  readonly content_hash: string;
+  readonly created_at: string;
+}
+
+interface BotToolPolicyRow {
+  readonly bot_id: string;
+  readonly policy_json: string;
+  readonly updated_at: string;
 }
 
 export interface BotRunRecordInput {
@@ -162,6 +249,7 @@ export interface BotRunRecordInput {
   readonly threadId?: ThreadId;
   readonly modelSelection: ModelSelection;
   readonly contextHash?: string | null;
+  readonly automationKind?: BotRunAutomationKind;
   readonly status: BotRunStatus;
   readonly startedAt: string;
   readonly finishedAt?: string;
@@ -201,6 +289,10 @@ const decodeWorkspaceStrategyJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ThreadLaunchWorkspaceStrategy),
 );
 const decodeSettingsJson = Schema.decodeUnknownEffect(Schema.fromJsonString(BotSettings));
+const decodeEvidenceJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Array(BotSuggestionEvidence)),
+);
+const decodeToolPolicyJson = Schema.decodeUnknownEffect(Schema.fromJsonString(BotToolPolicy));
 const decodeSuggestedRepliesJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Array(Schema.String)),
 );
@@ -209,6 +301,11 @@ const encodeWorkspaceStrategyJson = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2ThreadLaunchWorkspaceStrategy),
 );
 const encodeSettingsJson = Schema.encodeEffect(Schema.fromJsonString(BotSettings));
+const encodeEvidenceJson = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Array(BotSuggestionEvidence)),
+);
+const encodeSkillsJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(BotSkillSummary)));
+const encodeToolPolicyJson = Schema.encodeEffect(Schema.fromJsonString(BotToolPolicy));
 const encodeSuggestedRepliesJson = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Array(Schema.String)),
 );
@@ -264,6 +361,9 @@ const decodeRunRow = Effect.fnUntraced(
       ...(row.thread_id === null ? {} : { threadId: row.thread_id as ThreadId }),
       modelSelection,
       contextHash: row.context_hash,
+      ...(row.automation_kind === null
+        ? {}
+        : { automationKind: row.automation_kind as BotRunAutomationKind }),
       status: row.status as BotRunStatus,
       startedAt: row.started_at,
       ...(row.finished_at === null ? {} : { finishedAt: row.finished_at }),
@@ -272,6 +372,49 @@ const decodeRunRow = Effect.fnUntraced(
   },
   (effect) => effect.pipe(Effect.mapError(mapBotError())),
 );
+
+const toSuggestion = Effect.fnUntraced(function* (row: BotSuggestionRow) {
+  const evidence = yield* decodeEvidenceJson(row.evidence_json);
+  return {
+    id: row.suggestion_id as BotSuggestionId,
+    botId: row.bot_id as BotId,
+    title: row.title,
+    summary: row.summary,
+    evidence,
+    suggestedAction: row.suggested_action,
+    ...(row.suggested_action_kind === null
+      ? {}
+      : { suggestedActionKind: row.suggested_action_kind as BotSuggestionActionKind }),
+    status: row.status as BotSuggestionStatus,
+    ...(row.source === null ? {} : { source: row.source as BotSuggestionSource }),
+    ...(row.run_id === null ? {} : { runId: row.run_id as BotRunId }),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ...(row.dismissed_at === null ? {} : { dismissedAt: row.dismissed_at }),
+    ...(row.converted_at === null ? {} : { convertedAt: row.converted_at }),
+    ...(row.converted_item_id === null
+      ? {}
+      : { convertedItemId: row.converted_item_id as BotItemId }),
+    ...(row.converted_thread_id === null
+      ? {}
+      : { convertedThreadId: row.converted_thread_id as ThreadId }),
+  } satisfies BotSuggestion;
+});
+
+const toAutomationState = (row: BotAutomationRow): BotAutomationState => ({
+  botId: row.bot_id as BotId,
+  kind: row.kind as BotAutomationKind,
+  configJson: row.config_json,
+  lastRunAt: row.last_run_at,
+  lastAttemptAt: row.last_attempt_at,
+  lastStatus: row.last_status,
+  lastReason: row.last_reason,
+  lastRunId: row.last_run_id,
+  lastSuggestionCount: row.last_suggestion_count,
+  lastAppliedRevision: row.last_applied_revision,
+  lastAppliedAt: row.last_applied_at,
+  updatedAt: row.updated_at,
+});
 
 const iso = (value: DateTime.DateTime) => DateTime.formatIso(DateTime.toUtc(value));
 
@@ -290,6 +433,9 @@ const lengthPrefixed = (parts: ReadonlyArray<string>) =>
 const HOME_REVISION_LIST_LIMIT = 50;
 const BOT_RUN_RETENTION_LIMIT = 200;
 const BOT_RUN_LIST_DEFAULT_LIMIT = 100;
+const BOT_SUGGESTION_RETENTION_LIMIT = 200;
+const BOT_SUGGESTION_LIST_DEFAULT_LIMIT = 100;
+const BOT_SKILL_REVISION_LIMIT = 50;
 
 export class BotStore extends Context.Service<
   BotStore,
@@ -334,6 +480,7 @@ export class BotStore extends Context.Service<
       readonly sourceThreadId?: ThreadId | null;
     }) => Effect.Effect<void, BotError>;
     readonly listItems: (input: BotItemListInput) => Effect.Effect<BotItemListResult, BotError>;
+    readonly findItem: (itemId: BotItemId) => Effect.Effect<BotItem | null, BotError>;
     readonly subscribeItems: (
       input: BotItemListInput,
     ) => Stream.Stream<BotItemListResult, BotError>;
@@ -353,6 +500,96 @@ export class BotStore extends Context.Service<
     readonly recoverInterruptedRuns: () => Effect.Effect<void, BotError>;
     readonly isThreadQuiet: (threadId: ThreadId) => Effect.Effect<boolean, BotError>;
     readonly listQuietThreadIds: () => Effect.Effect<ReadonlyArray<ThreadId>, BotError>;
+    readonly getAutomationState: (input: {
+      readonly botId: BotId;
+      readonly kind: BotAutomationKind;
+    }) => Effect.Effect<BotAutomationState | null, BotError>;
+    readonly saveAutomationConfig: (input: {
+      readonly botId: BotId;
+      readonly kind: BotAutomationKind;
+      readonly configJson: string;
+    }) => Effect.Effect<BotAutomationState, BotError>;
+    readonly recordAutomationRun: (input: {
+      readonly botId: BotId;
+      readonly kind: BotAutomationKind;
+      readonly status: string;
+      readonly reason?: string;
+      readonly runId?: BotRunId;
+      readonly suggestionCount?: number;
+      readonly appliedRevision?: number;
+      readonly appliedAt?: string;
+      readonly markAttempt?: boolean;
+      readonly at: string;
+    }) => Effect.Effect<void, BotError>;
+    readonly listSuggestions: (
+      input: BotSuggestionListInput,
+    ) => Effect.Effect<BotSuggestionListResult, BotError>;
+    readonly findSuggestion: (
+      suggestionId: BotSuggestionId,
+    ) => Effect.Effect<BotSuggestion | null, BotError>;
+    readonly subscribeSuggestions: (
+      input: BotSuggestionListInput,
+    ) => Stream.Stream<BotSuggestionListResult, BotError>;
+    readonly createSuggestion: (input: {
+      readonly id: BotSuggestionId;
+      readonly botId: BotId;
+      readonly title: string;
+      readonly summary: string;
+      readonly evidence: ReadonlyArray<BotSuggestionEvidence>;
+      readonly suggestedAction: string;
+      readonly suggestedActionKind?: BotSuggestionActionKind;
+      readonly source?: BotSuggestionSource;
+      readonly runId?: BotRunId;
+      readonly createdAt?: string;
+    }) => Effect.Effect<BotSuggestion, BotError>;
+    readonly updateSuggestion: (input: {
+      readonly suggestionId: BotSuggestionId;
+      readonly title?: string;
+      readonly summary?: string;
+      readonly evidence?: ReadonlyArray<BotSuggestionEvidence>;
+      readonly suggestedAction?: string;
+      readonly suggestedActionKind?: BotSuggestionActionKind;
+    }) => Effect.Effect<BotSuggestion, BotError>;
+    readonly dismissSuggestion: (input: {
+      readonly suggestionId: BotSuggestionId;
+    }) => Effect.Effect<BotSuggestion, BotError>;
+    readonly markSuggestionConverted: (input: {
+      readonly suggestionId: BotSuggestionId;
+      readonly itemId?: BotItemId;
+      readonly threadId?: ThreadId;
+    }) => Effect.Effect<BotSuggestion, BotError>;
+    readonly writeMemoryRevision: (input: {
+      readonly botId: BotId;
+      readonly content: string;
+      readonly source: BotHomeFileSource;
+      readonly threadId?: ThreadId;
+      readonly expectedRevision?: number;
+    }) => Effect.Effect<BotHomeFile, BotError>;
+    readonly listSkills: (botId: BotId) => Effect.Effect<BotSkillListResult, BotError>;
+    readonly readSkill: (input: {
+      readonly botId: BotId;
+      readonly name: string;
+    }) => Effect.Effect<BotSkillReadResult, BotError>;
+    readonly writeSkill: (input: {
+      readonly botId: BotId;
+      readonly name: string;
+      readonly content: string;
+    }) => Effect.Effect<BotSkillWriteResult, BotError>;
+    readonly deleteSkill: (input: {
+      readonly botId: BotId;
+      readonly name: string;
+    }) => Effect.Effect<BotSkillDeleteResult, BotError>;
+    readonly getToolPolicy: (botId: BotId) => Effect.Effect<BotToolPolicy | null, BotError>;
+    readonly setToolPolicy: (input: {
+      readonly botId: BotId;
+      readonly policy: BotToolPolicy;
+    }) => Effect.Effect<BotToolPolicy, BotError>;
+    readonly recordImport: (input: {
+      readonly botId: BotId;
+      readonly sourcePath: string;
+      readonly layout: BotImportLayout;
+      readonly planHash: string;
+    }) => Effect.Effect<{ readonly importId: string }, BotError>;
   }
 >()("t3/bots/BotStore") {}
 
@@ -366,6 +603,7 @@ const make = Effect.gen(function* () {
   const locks = yield* KeyedLock.make<BotId>();
   const changesPubSub = yield* PubSub.sliding<void>(1);
   const runsPubSub = yield* PubSub.sliding<void>(1);
+  const suggestionsPubSub = yield* PubSub.sliding<void>(1);
   const botsRoot = path.join(config.stateDir, "bots");
 
   const hashText = (text: string) =>
@@ -375,6 +613,7 @@ const make = Effect.gen(function* () {
 
   const notifyChanged = PubSub.publish(changesPubSub, undefined).pipe(Effect.asVoid);
   const notifyRunsChanged = PubSub.publish(runsPubSub, undefined).pipe(Effect.asVoid);
+  const notifySuggestionsChanged = PubSub.publish(suggestionsPubSub, undefined).pipe(Effect.asVoid);
 
   const writeAtomically = (filePath: string, contents: string) =>
     writeFileStringAtomically({ filePath, contents }).pipe(
@@ -799,6 +1038,11 @@ const make = Effect.gen(function* () {
               `;
               yield* sql`DELETE FROM bot_handoffs WHERE bot_id = ${botId}`;
               yield* sql`DELETE FROM bot_items WHERE bot_id = ${botId}`;
+              yield* sql`DELETE FROM bot_suggestions WHERE bot_id = ${botId}`;
+              yield* sql`DELETE FROM bot_automations WHERE bot_id = ${botId}`;
+              yield* sql`DELETE FROM bot_skill_revisions WHERE bot_id = ${botId}`;
+              yield* sql`DELETE FROM bot_tool_policies WHERE bot_id = ${botId}`;
+              yield* sql`DELETE FROM bot_imports WHERE bot_id = ${botId}`;
               yield* sql`DELETE FROM bot_home_revisions WHERE bot_id = ${botId}`;
               yield* sql`DELETE FROM bot_threads WHERE bot_id = ${botId}`;
               yield* sql`DELETE FROM bots WHERE bot_id = ${botId}`;
@@ -818,6 +1062,7 @@ const make = Effect.gen(function* () {
       );
       yield* notifyChanged;
       yield* notifyRunsChanged;
+      yield* notifySuggestionsChanged;
       return { botId } satisfies BotDeleteResult;
     },
     (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
@@ -842,6 +1087,9 @@ const make = Effect.gen(function* () {
           const maxChars = kind === "soul" ? BOT_SOUL_MAX_CHARS : BOT_MEMORY_MAX_CHARS;
           if (Array.from(input.content).length > maxChars) {
             return yield* new BotError({ reason: "file_too_large", botId });
+          }
+          if (input.content.includes("\u0000")) {
+            return yield* new BotError({ reason: "invalid_content", botId });
           }
           const current = yield* readFileLocked(bot, kind);
           if (input.expectedRevision !== undefined && input.expectedRevision !== current.revision) {
@@ -991,6 +1239,7 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const soulFile = yield* readFileLocked(bot, "soul");
           const memoryFile = yield* readFileLocked(bot, "memory");
+          const skills = yield* syncSkillsLocked(bot);
           const soul = truncateContextText(soulFile.content, BOT_CONTEXT_SOUL_MAX_CHARS);
           const memory = truncateContextText(memoryFile.content, BOT_CONTEXT_MEMORY_MAX_CHARS);
           const snapshotBasis = {
@@ -999,6 +1248,11 @@ const make = Effect.gen(function* () {
             purpose: bot.purpose,
             soul: { content: soul.content, revision: soulFile.revision },
             memory: { content: memory.content, revision: memoryFile.revision },
+            skills: {
+              revision: skills.revision,
+              manifestHash: skills.manifestHash,
+              entries: skills.entries,
+            },
           };
           const hash = yield* hashText(
             lengthPrefixed([
@@ -1009,6 +1263,8 @@ const make = Effect.gen(function* () {
               snapshotBasis.soul.content,
               String(snapshotBasis.memory.revision),
               snapshotBasis.memory.content,
+              String(snapshotBasis.skills.revision),
+              snapshotBasis.skills.manifestHash,
             ]),
           );
           return {
@@ -1206,6 +1462,15 @@ const make = Effect.gen(function* () {
       return { items, handoffs } satisfies BotItemListResult;
     },
     (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const findItem = Effect.fn("BotStore.findItem")(
+    function* (itemId: BotItemId) {
+      const rows = yield* selectItemRows(itemId);
+      const row = rows[0];
+      return row === undefined ? null : yield* toItem(row);
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
   );
 
   const subscribeItems = (input: BotItemListInput) =>
@@ -1452,8 +1717,8 @@ const make = Effect.gen(function* () {
   const selectRunRow = (runId: BotRunId) =>
     sql<BotRunRow>`
       SELECT run_id, bot_id, item_id, source_kind, source_task_id, source_message_id,
-        source_thread_id, command_id, thread_id, model_selection_json, context_hash, status,
-        started_at, finished_at, error
+        source_thread_id, command_id, thread_id, model_selection_json, context_hash,
+        automation_kind, status, started_at, finished_at, error
       FROM bot_runs WHERE run_id = ${runId}
     `.pipe(
       NodeSqliteClient.readOnly,
@@ -1473,19 +1738,21 @@ const make = Effect.gen(function* () {
               INSERT INTO bot_runs (
                 run_id, bot_id, item_id, source_kind, source_task_id, source_message_id,
                 source_thread_id, command_id, thread_id, model_selection_json, context_hash,
-                status, started_at, finished_at, error, updated_at
+                automation_kind, status, started_at, finished_at, error, updated_at
               )
               VALUES (
                 ${runId}, ${input.botId}, ${input.itemId ?? null}, ${input.sourceKind},
                 ${input.sourceTaskId ?? null}, ${input.sourceMessageId ?? null},
                 ${input.sourceThreadId ?? null}, ${input.commandId}, ${input.threadId ?? null},
-                ${modelSelectionJson}, ${input.contextHash ?? null}, ${input.status},
+                ${modelSelectionJson}, ${input.contextHash ?? null},
+                ${input.automationKind ?? null}, ${input.status},
                 ${input.startedAt}, ${input.finishedAt ?? null}, ${input.error ?? null}, ${now}
               )
               ON CONFLICT (run_id) DO UPDATE SET
                 status = excluded.status,
                 thread_id = COALESCE(excluded.thread_id, bot_runs.thread_id),
                 context_hash = COALESCE(excluded.context_hash, bot_runs.context_hash),
+                automation_kind = COALESCE(excluded.automation_kind, bot_runs.automation_kind),
                 finished_at = COALESCE(excluded.finished_at, bot_runs.finished_at),
                 error = excluded.error,
                 updated_at = excluded.updated_at
@@ -1539,8 +1806,8 @@ const make = Effect.gen(function* () {
       if (input.botId !== undefined) yield* readBot(input.botId);
       const rows = yield* sql<BotRunRow>`
         SELECT run_id, bot_id, item_id, source_kind, source_task_id, source_message_id,
-          source_thread_id, command_id, thread_id, model_selection_json, context_hash, status,
-          started_at, finished_at, error
+          source_thread_id, command_id, thread_id, model_selection_json, context_hash,
+          automation_kind, status, started_at, finished_at, error
         FROM bot_runs
         ${input.botId === undefined ? sql`` : sql`WHERE bot_id = ${input.botId}`}
         ORDER BY started_at DESC, run_id ASC
@@ -1610,6 +1877,805 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const skillsDirLocked = Effect.fn("BotStore.skillsDirLocked")(function* (
+    bot: Bot,
+    create: boolean,
+  ) {
+    const dir = create ? yield* ensureBotDir(bot.id) : yield* checkBotDir(bot.id);
+    if (dir === null) return null;
+    const realDir = yield* fs.realPath(dir).pipe(Effect.mapError(mapBotError(bot.id)));
+    const skillsDir = path.join(dir, "skills");
+    let info = yield* lstatOptional(skillsDir);
+    if (info === null) {
+      if (!create) return null;
+      yield* fs
+        .makeDirectory(skillsDir, { recursive: true })
+        .pipe(Effect.mapError(mapBotError(bot.id)));
+      info = yield* lstatOptional(skillsDir);
+    }
+    if (info === null || info.type !== "Directory") {
+      return yield* new BotError({ reason: "path_unsafe", botId: bot.id });
+    }
+    const realSkills = yield* fs.realPath(skillsDir).pipe(Effect.mapError(mapBotError(bot.id)));
+    if (realSkills !== path.join(realDir, "skills")) {
+      return yield* new BotError({ reason: "path_unsafe", botId: bot.id });
+    }
+    return { dir, skillsDir, realSkills };
+  });
+
+  const scanSkillsLocked = Effect.fn("BotStore.scanSkillsLocked")(function* (bot: Bot) {
+    const root = yield* skillsDirLocked(bot, false);
+    if (root === null) return [] as Array<BotSkillSummary>;
+    const names = yield* fs
+      .readDirectory(root.skillsDir)
+      .pipe(Effect.mapError(mapBotError(bot.id)));
+    const entries: Array<BotSkillSummary> = [];
+    for (const name of names.toSorted()) {
+      if (entries.length >= BOT_SKILL_MAX_SKILLS) break;
+      if (!isValidBotSkillName(name)) continue;
+      const skillDir = path.join(root.skillsDir, name);
+      const dirInfo = yield* lstatOptional(skillDir);
+      if (dirInfo === null || dirInfo.type !== "Directory") continue;
+      const filePath = path.join(skillDir, "SKILL.md");
+      const fileInfo = yield* lstatOptional(filePath);
+      if (fileInfo === null || fileInfo.type !== "File") continue;
+      if (Number(fileInfo.size) > BOT_SKILL_FILE_MAX_BYTES) continue;
+      const content = yield* fs.readFileString(filePath).pipe(Effect.mapError(mapBotError(bot.id)));
+      if (content.length > BOT_SKILL_FILE_MAX_CHARS) continue;
+      const parsed = parseBotSkillFile(name, content);
+      if (parsed.malformed) continue;
+      entries.push({
+        name,
+        ...(parsed.description === undefined ? {} : { description: parsed.description }),
+        path: botSkillRelativePath(name),
+        bytes: new TextEncoder().encode(content).length,
+        contentHash: yield* hashText(content),
+      });
+    }
+    return entries;
+  });
+
+  const syncSkillsLocked = Effect.fn("BotStore.syncSkillsLocked")(function* (bot: Bot) {
+    const entries = yield* scanSkillsLocked(bot);
+    const manifestJson = yield* encodeSkillsJson(entries).pipe(
+      Effect.mapError((cause) => storageError(cause, bot.id)),
+    );
+    const manifestHash = yield* hashText(manifestJson);
+    const rows = yield* sql<BotSkillRevisionRow>`
+      SELECT bot_id, revision, manifest_json, content_hash, created_at
+      FROM bot_skill_revisions
+      WHERE bot_id = ${bot.id}
+      ORDER BY revision DESC LIMIT 1
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => storageError(cause, bot.id)),
+    );
+    const latest = rows[0];
+    if (latest !== undefined && latest.content_hash === manifestHash) {
+      return { revision: latest.revision, manifestHash, entries };
+    }
+    const revision = (latest?.revision ?? 0) + 1;
+    const now = iso(yield* DateTime.now);
+    yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* sql`
+            INSERT INTO bot_skill_revisions (
+              bot_id, revision, manifest_json, content_hash, created_at
+            )
+            VALUES (${bot.id}, ${revision}, ${manifestJson}, ${manifestHash}, ${now})
+          `;
+          yield* sql`
+            DELETE FROM bot_skill_revisions
+            WHERE bot_id = ${bot.id}
+              AND revision NOT IN (
+                SELECT revision FROM bot_skill_revisions
+                WHERE bot_id = ${bot.id}
+                ORDER BY revision DESC
+                LIMIT ${BOT_SKILL_REVISION_LIMIT}
+              )
+          `;
+        }),
+      )
+      .pipe(Effect.mapError((cause) => storageError(cause, bot.id)));
+    return { revision, manifestHash, entries };
+  });
+
+  const listSkills = Effect.fn("BotStore.listSkills")(
+    function* (botId: BotId) {
+      const bot = yield* readBot(botId);
+      const synced = yield* locks.withLock(botId, syncSkillsLocked(bot));
+      return {
+        botId,
+        revision: synced.revision,
+        manifestHash: synced.manifestHash,
+        skills: synced.entries,
+      } satisfies BotSkillListResult;
+    },
+    (effect, botId) => effect.pipe(Effect.mapError(mapBotError(botId))),
+  );
+
+  const readSkill = Effect.fn("BotStore.readSkill")(
+    function* (input: { readonly botId: BotId; readonly name: string }) {
+      if (!isValidBotSkillName(input.name)) {
+        return yield* new BotError({ reason: "invalid_skill", botId: input.botId });
+      }
+      return yield* locks.withLock(
+        input.botId,
+        Effect.gen(function* () {
+          const bot = yield* readBot(input.botId);
+          const root = yield* skillsDirLocked(bot, false);
+          if (root === null)
+            return yield* new BotError({ reason: "skill_not_found", botId: bot.id });
+          const skillDir = path.join(root.skillsDir, input.name);
+          const dirInfo = yield* lstatOptional(skillDir);
+          if (dirInfo === null)
+            return yield* new BotError({ reason: "skill_not_found", botId: bot.id });
+          if (dirInfo.type !== "Directory") {
+            return yield* new BotError({ reason: "path_unsafe", botId: bot.id });
+          }
+          const realSkillDir = yield* fs
+            .realPath(skillDir)
+            .pipe(Effect.mapError(mapBotError(bot.id)));
+          if (realSkillDir !== path.join(root.realSkills, input.name)) {
+            return yield* new BotError({ reason: "path_unsafe", botId: bot.id });
+          }
+          const filePath = path.join(skillDir, "SKILL.md");
+          const fileInfo = yield* lstatOptional(filePath);
+          if (fileInfo === null)
+            return yield* new BotError({ reason: "skill_not_found", botId: bot.id });
+          if (fileInfo.type !== "File") {
+            return yield* new BotError({ reason: "path_unsafe", botId: bot.id });
+          }
+          if (Number(fileInfo.size) > BOT_SKILL_FILE_MAX_BYTES) {
+            return yield* new BotError({ reason: "file_too_large", botId: bot.id });
+          }
+          const content = yield* fs
+            .readFileString(filePath)
+            .pipe(Effect.mapError(mapBotError(bot.id)));
+          if (
+            content.length > BOT_SKILL_FILE_MAX_CHARS ||
+            new TextEncoder().encode(content).length > BOT_SKILL_FILE_MAX_BYTES
+          ) {
+            return yield* new BotError({ reason: "file_too_large", botId: bot.id });
+          }
+          const synced = yield* syncSkillsLocked(bot);
+          return {
+            botId: bot.id,
+            name: input.name,
+            content,
+            contentHash: yield* hashText(content),
+            revision: synced.revision,
+          } satisfies BotSkillReadResult;
+        }),
+      );
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const writeSkill = Effect.fn("BotStore.writeSkill")(
+    function* (input: { readonly botId: BotId; readonly name: string; readonly content: string }) {
+      if (!isValidBotSkillName(input.name)) {
+        return yield* new BotError({ reason: "invalid_skill", botId: input.botId });
+      }
+      if (
+        input.content.length > BOT_SKILL_FILE_MAX_CHARS ||
+        new TextEncoder().encode(input.content).length > BOT_SKILL_FILE_MAX_BYTES ||
+        input.content.includes("\u0000") ||
+        parseBotSkillFile(input.name, input.content).malformed
+      ) {
+        return yield* new BotError({ reason: "invalid_skill", botId: input.botId });
+      }
+      return yield* locks.withLock(
+        input.botId,
+        Effect.gen(function* () {
+          const bot = yield* readBot(input.botId);
+          const existing = yield* scanSkillsLocked(bot);
+          if (
+            !existing.some((entry) => entry.name === input.name) &&
+            existing.length >= BOT_SKILL_MAX_SKILLS
+          ) {
+            return yield* new BotError({ reason: "invalid_skill", botId: bot.id });
+          }
+          const root = yield* skillsDirLocked(bot, true);
+          if (root === null) return yield* new BotError({ reason: "path_unsafe", botId: bot.id });
+          const skillDir = path.join(root.skillsDir, input.name);
+          let dirInfo = yield* lstatOptional(skillDir);
+          if (dirInfo === null) {
+            yield* fs
+              .makeDirectory(skillDir, { recursive: true })
+              .pipe(Effect.mapError(mapBotError(bot.id)));
+            dirInfo = yield* lstatOptional(skillDir);
+          }
+          if (dirInfo === null || dirInfo.type !== "Directory") {
+            return yield* new BotError({ reason: "path_unsafe", botId: bot.id });
+          }
+          const realSkillDir = yield* fs
+            .realPath(skillDir)
+            .pipe(Effect.mapError(mapBotError(bot.id)));
+          if (realSkillDir !== path.join(root.realSkills, input.name)) {
+            return yield* new BotError({ reason: "path_unsafe", botId: bot.id });
+          }
+          const filePath = path.join(skillDir, "SKILL.md");
+          const fileInfo = yield* lstatOptional(filePath);
+          if (fileInfo !== null && fileInfo.type !== "File") {
+            return yield* new BotError({ reason: "path_unsafe", botId: bot.id });
+          }
+          yield* writeAtomically(filePath, input.content);
+          const synced = yield* syncSkillsLocked(bot);
+          const skill = synced.entries.find((entry) => entry.name === input.name);
+          if (skill === undefined) {
+            return yield* new BotError({ reason: "invalid_skill", botId: bot.id });
+          }
+          yield* notifyChanged;
+          return {
+            botId: bot.id,
+            skill,
+            revision: synced.revision,
+            manifestHash: synced.manifestHash,
+          } satisfies BotSkillWriteResult;
+        }),
+      );
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const deleteSkill = Effect.fn("BotStore.deleteSkill")(
+    function* (input: { readonly botId: BotId; readonly name: string }) {
+      if (!isValidBotSkillName(input.name)) {
+        return yield* new BotError({ reason: "invalid_skill", botId: input.botId });
+      }
+      return yield* locks.withLock(
+        input.botId,
+        Effect.gen(function* () {
+          const bot = yield* readBot(input.botId);
+          const root = yield* skillsDirLocked(bot, false);
+          if (root === null)
+            return yield* new BotError({ reason: "skill_not_found", botId: bot.id });
+          const skillDir = path.join(root.skillsDir, input.name);
+          const dirInfo = yield* lstatOptional(skillDir);
+          if (dirInfo === null)
+            return yield* new BotError({ reason: "skill_not_found", botId: bot.id });
+          if (dirInfo.type !== "Directory") {
+            return yield* new BotError({ reason: "path_unsafe", botId: bot.id });
+          }
+          const realSkillDir = yield* fs
+            .realPath(skillDir)
+            .pipe(Effect.mapError(mapBotError(bot.id)));
+          if (realSkillDir !== path.join(root.realSkills, input.name)) {
+            return yield* new BotError({ reason: "path_unsafe", botId: bot.id });
+          }
+          yield* fs
+            .remove(skillDir, { recursive: true, force: true })
+            .pipe(Effect.mapError(mapBotError(bot.id)));
+          const synced = yield* syncSkillsLocked(bot);
+          yield* notifyChanged;
+          return {
+            botId: bot.id,
+            name: input.name,
+            revision: synced.revision,
+            manifestHash: synced.manifestHash,
+          } satisfies BotSkillDeleteResult;
+        }),
+      );
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const writeMemoryRevision = Effect.fn("BotStore.writeMemoryRevision")(
+    function* (input: {
+      readonly botId: BotId;
+      readonly content: string;
+      readonly source: BotHomeFileSource;
+      readonly threadId?: ThreadId;
+      readonly expectedRevision?: number;
+    }) {
+      const botId = input.botId;
+      return yield* locks.withLock(
+        botId,
+        Effect.gen(function* () {
+          const bot = yield* readBot(botId);
+          if (Array.from(input.content).length > BOT_MEMORY_MAX_CHARS) {
+            return yield* new BotError({ reason: "file_too_large", botId });
+          }
+          if (input.content.includes("\u0000")) {
+            return yield* new BotError({ reason: "invalid_content", botId });
+          }
+          const current = yield* readFileLocked(bot, "memory");
+          if (input.expectedRevision !== undefined && input.expectedRevision !== current.revision) {
+            return yield* new BotError({ reason: "revision_conflict", botId });
+          }
+          const dir = yield* ensureBotDir(botId);
+          const filePath = path.join(dir, "memory.md");
+          const existed = yield* assertWritableFile(filePath, botId);
+          const previous = existed ? yield* fs.readFileString(filePath) : null;
+          const now = iso(yield* DateTime.now);
+          const revision = current.revision + 1;
+          const contentHash = yield* hashText(input.content);
+          const wrote = yield* Ref.make(false);
+          yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                yield* sql`
+                  INSERT INTO bot_home_revisions (
+                    bot_id, kind, revision, content, content_hash, created_at, source, thread_id
+                  )
+                  VALUES (
+                    ${botId}, 'memory', ${revision}, ${input.content}, ${contentHash},
+                    ${now}, ${input.source}, ${input.threadId ?? null}
+                  )
+                `;
+                yield* sql`UPDATE bots SET updated_at = ${now} WHERE bot_id = ${botId}`;
+                yield* writeAtomically(filePath, input.content);
+                yield* Ref.set(wrote, true);
+              }),
+            )
+            .pipe(
+              Effect.catch((cause) =>
+                Ref.get(wrote).pipe(
+                  Effect.flatMap((didWrite) =>
+                    didWrite
+                      ? (previous === null
+                          ? fs.remove(filePath, { force: true })
+                          : writeAtomically(filePath, previous)
+                        ).pipe(Effect.ignore, Effect.andThen(Effect.fail(cause)))
+                      : Effect.fail(cause),
+                  ),
+                ),
+              ),
+            );
+          yield* notifyChanged;
+          return {
+            botId,
+            kind: "memory",
+            content: input.content,
+            revision,
+            contentHash,
+            updatedAt: now,
+          } satisfies BotHomeFile;
+        }),
+      );
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const selectAutomationRow = (botId: BotId, kind: BotAutomationKind) =>
+    sql<BotAutomationRow>`
+      SELECT bot_id, kind, config_json, last_run_at, last_attempt_at, last_status, last_reason,
+        last_run_id, last_suggestion_count, last_applied_revision, last_applied_at, updated_at
+      FROM bot_automations WHERE bot_id = ${botId} AND kind = ${kind}
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => storageError(cause, botId)),
+    );
+
+  const getAutomationState = Effect.fn("BotStore.getAutomationState")(
+    function* (input: { readonly botId: BotId; readonly kind: BotAutomationKind }) {
+      yield* readBot(input.botId);
+      const rows = yield* selectAutomationRow(input.botId, input.kind);
+      const row = rows[0];
+      return row === undefined ? null : toAutomationState(row);
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const saveAutomationConfig = Effect.fn("BotStore.saveAutomationConfig")(
+    function* (input: {
+      readonly botId: BotId;
+      readonly kind: BotAutomationKind;
+      readonly configJson: string;
+    }) {
+      yield* readBot(input.botId);
+      const now = iso(yield* DateTime.now);
+      yield* sql`
+        INSERT INTO bot_automations (bot_id, kind, config_json, updated_at)
+        VALUES (${input.botId}, ${input.kind}, ${input.configJson}, ${now})
+        ON CONFLICT (bot_id, kind) DO UPDATE SET
+          config_json = excluded.config_json,
+          updated_at = excluded.updated_at
+      `.pipe(Effect.mapError((cause) => storageError(cause, input.botId)));
+      const rows = yield* selectAutomationRow(input.botId, input.kind);
+      const row = rows[0];
+      if (row === undefined)
+        return yield* storageError(new Error("Automation was not stored."), input.botId);
+      return toAutomationState(row);
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const recordAutomationRun = Effect.fn("BotStore.recordAutomationRun")(
+    function* (input: {
+      readonly botId: BotId;
+      readonly kind: BotAutomationKind;
+      readonly status: string;
+      readonly reason?: string;
+      readonly runId?: BotRunId;
+      readonly suggestionCount?: number;
+      readonly appliedRevision?: number;
+      readonly appliedAt?: string;
+      readonly markAttempt?: boolean;
+      readonly at: string;
+    }) {
+      const markAttempt = input.markAttempt === false ? 0 : 1;
+      yield* sql`
+        UPDATE bot_automations SET
+          last_run_at = CASE WHEN ${input.status} = 'skipped' THEN last_run_at ELSE ${input.at} END,
+          last_attempt_at = CASE WHEN ${markAttempt} = 1 THEN ${input.at} ELSE last_attempt_at END,
+          last_status = ${input.status},
+          last_reason = ${input.reason ?? null},
+          last_run_id = COALESCE(${input.runId ?? null}, last_run_id),
+          last_suggestion_count = COALESCE(${input.suggestionCount ?? null}, last_suggestion_count),
+          last_applied_revision = COALESCE(${input.appliedRevision ?? null}, last_applied_revision),
+          last_applied_at = COALESCE(${input.appliedAt ?? null}, last_applied_at),
+          updated_at = ${input.at}
+        WHERE bot_id = ${input.botId} AND kind = ${input.kind}
+      `.pipe(
+        Effect.asVoid,
+        Effect.mapError((cause) => storageError(cause, input.botId)),
+      );
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const SUGGESTION_COLUMNS = sql`suggestion_id, bot_id, title, summary, evidence_json,
+    suggested_action, suggested_action_kind, status, source, run_id, created_at, updated_at,
+    dismissed_at, converted_at, converted_item_id, converted_thread_id`;
+
+  const selectSuggestionRow = (suggestionId: BotSuggestionId) =>
+    sql<BotSuggestionRow>`
+      SELECT ${SUGGESTION_COLUMNS} FROM bot_suggestions WHERE suggestion_id = ${suggestionId}
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => storageError(cause)),
+    );
+
+  const findSuggestion = Effect.fn("BotStore.findSuggestion")(
+    function* (suggestionId: BotSuggestionId) {
+      const rows = yield* selectSuggestionRow(suggestionId);
+      const row = rows[0];
+      return row === undefined ? null : yield* toSuggestion(row);
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
+  const listSuggestions = Effect.fn("BotStore.listSuggestions")(
+    function* (input: BotSuggestionListInput) {
+      if (input.botId !== undefined) yield* readBot(input.botId);
+      const rows = yield* sql<BotSuggestionRow>`
+        SELECT ${SUGGESTION_COLUMNS} FROM bot_suggestions
+        WHERE 1 = 1
+        ${input.botId === undefined ? sql`` : sql`AND bot_id = ${input.botId}`}
+        ${input.status === undefined ? sql`` : sql`AND status = ${input.status}`}
+        ORDER BY updated_at DESC, suggestion_id ASC
+        LIMIT ${input.limit ?? BOT_SUGGESTION_LIST_DEFAULT_LIMIT}
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) => storageError(cause, input.botId)),
+      );
+      const suggestions = yield* Effect.forEach(rows, toSuggestion, { concurrency: 1 });
+      return { suggestions } satisfies BotSuggestionListResult;
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const subscribeSuggestions = (input: BotSuggestionListInput) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(suggestionsPubSub);
+        return Stream.concat(
+          Stream.fromEffect(listSuggestions(input)),
+          Stream.fromSubscription(subscription).pipe(
+            Stream.mapEffect(() => listSuggestions(input)),
+          ),
+        );
+      }),
+    );
+
+  const createSuggestion = Effect.fn("BotStore.createSuggestion")(
+    function* (input: {
+      readonly id: BotSuggestionId;
+      readonly botId: BotId;
+      readonly title: string;
+      readonly summary: string;
+      readonly evidence: ReadonlyArray<BotSuggestionEvidence>;
+      readonly suggestedAction: string;
+      readonly suggestedActionKind?: BotSuggestionActionKind;
+      readonly source?: BotSuggestionSource;
+      readonly runId?: BotRunId;
+      readonly createdAt?: string;
+    }) {
+      yield* readBot(input.botId);
+      return yield* locks.withLock(
+        input.botId,
+        Effect.gen(function* () {
+          const now = input.createdAt ?? iso(yield* DateTime.now);
+          const evidenceJson = yield* encodeEvidenceJson(input.evidence).pipe(
+            Effect.mapError((cause) => storageError(cause, input.botId)),
+          );
+          const existingRows = yield* sql<BotSuggestionRow>`
+            SELECT ${SUGGESTION_COLUMNS} FROM bot_suggestions
+            WHERE bot_id = ${input.botId} AND status = 'new' AND title = ${input.title}
+            ORDER BY updated_at DESC LIMIT 1
+          `.pipe(
+            NodeSqliteClient.readOnly,
+            Effect.mapError((cause) => storageError(cause, input.botId)),
+          );
+          const existing = existingRows[0];
+          if (existing !== undefined) {
+            yield* sql`
+              UPDATE bot_suggestions SET
+                summary = ${input.summary},
+                evidence_json = ${evidenceJson},
+                suggested_action = ${input.suggestedAction},
+                suggested_action_kind = ${input.suggestedActionKind ?? null},
+                source = ${input.source ?? existing.source},
+                run_id = ${input.runId ?? existing.run_id},
+                updated_at = ${now}
+              WHERE suggestion_id = ${existing.suggestion_id}
+            `.pipe(Effect.mapError((cause) => storageError(cause, input.botId)));
+            const updatedRows = yield* selectSuggestionRow(
+              existing.suggestion_id as BotSuggestionId,
+            );
+            const row = updatedRows[0];
+            if (row === undefined) {
+              return yield* storageError(new Error("Suggestion was not updated."), input.botId);
+            }
+            yield* notifySuggestionsChanged;
+            return yield* toSuggestion(row);
+          }
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`
+                INSERT INTO bot_suggestions (
+                  suggestion_id, bot_id, title, summary, evidence_json, suggested_action,
+                  suggested_action_kind, status, source, run_id, created_at, updated_at
+                )
+                VALUES (
+                  ${input.id}, ${input.botId}, ${input.title}, ${input.summary}, ${evidenceJson},
+                  ${input.suggestedAction}, ${input.suggestedActionKind ?? null}, 'new',
+                  ${input.source ?? null}, ${input.runId ?? null}, ${now}, ${now}
+                )
+              `;
+              yield* sql`
+                DELETE FROM bot_suggestions
+                WHERE bot_id = ${input.botId}
+                  AND suggestion_id NOT IN (
+                    SELECT suggestion_id FROM bot_suggestions
+                    WHERE bot_id = ${input.botId}
+                    ORDER BY updated_at DESC, suggestion_id ASC
+                    LIMIT ${BOT_SUGGESTION_RETENTION_LIMIT}
+                  )
+              `;
+            }),
+          );
+          const rows = yield* selectSuggestionRow(input.id);
+          const row = rows[0];
+          if (row === undefined) {
+            return yield* storageError(new Error("Suggestion was not stored."), input.botId);
+          }
+          yield* notifySuggestionsChanged;
+          return yield* toSuggestion(row);
+        }),
+      );
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const updateSuggestion = Effect.fn("BotStore.updateSuggestion")(
+    function* (input: {
+      readonly suggestionId: BotSuggestionId;
+      readonly title?: string;
+      readonly summary?: string;
+      readonly evidence?: ReadonlyArray<BotSuggestionEvidence>;
+      readonly suggestedAction?: string;
+      readonly suggestedActionKind?: BotSuggestionActionKind;
+    }) {
+      const initial = (yield* selectSuggestionRow(input.suggestionId))[0];
+      if (initial === undefined) return yield* new BotError({ reason: "suggestion_not_found" });
+      const botId = initial.bot_id as BotId;
+      return yield* locks.withLock(
+        botId,
+        Effect.gen(function* () {
+          const rows = yield* selectSuggestionRow(input.suggestionId);
+          const row = rows[0];
+          if (row === undefined) {
+            return yield* new BotError({ reason: "suggestion_not_found", botId });
+          }
+          if (row.status !== "new") {
+            return yield* new BotError({ reason: "invalid_suggestion", botId });
+          }
+          const now = iso(yield* DateTime.now);
+          const evidenceJson =
+            input.evidence === undefined
+              ? row.evidence_json
+              : yield* encodeEvidenceJson(input.evidence).pipe(
+                  Effect.mapError((cause) => storageError(cause, botId)),
+                );
+          yield* sql`
+            UPDATE bot_suggestions SET
+              title = ${input.title ?? row.title},
+              summary = ${input.summary ?? row.summary},
+              evidence_json = ${evidenceJson},
+              suggested_action = ${input.suggestedAction ?? row.suggested_action},
+              suggested_action_kind = ${input.suggestedActionKind ?? row.suggested_action_kind},
+              updated_at = ${now}
+            WHERE suggestion_id = ${input.suggestionId}
+          `.pipe(Effect.mapError((cause) => storageError(cause, botId)));
+          const updatedRows = yield* selectSuggestionRow(input.suggestionId);
+          const updated = updatedRows[0];
+          if (updated === undefined) {
+            return yield* storageError(new Error("Suggestion was not updated."), botId);
+          }
+          yield* notifySuggestionsChanged;
+          return yield* toSuggestion(updated);
+        }),
+      );
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
+  const dismissSuggestion = Effect.fn("BotStore.dismissSuggestion")(
+    function* (input: { readonly suggestionId: BotSuggestionId }) {
+      const initial = (yield* selectSuggestionRow(input.suggestionId))[0];
+      if (initial === undefined) return yield* new BotError({ reason: "suggestion_not_found" });
+      const botId = initial.bot_id as BotId;
+      return yield* locks.withLock(
+        botId,
+        Effect.gen(function* () {
+          const rows = yield* selectSuggestionRow(input.suggestionId);
+          const row = rows[0];
+          if (row === undefined) {
+            return yield* new BotError({ reason: "suggestion_not_found", botId });
+          }
+          if (row.status === "converted") {
+            return yield* new BotError({ reason: "invalid_suggestion", botId });
+          }
+          if (row.status === "dismissed") return yield* toSuggestion(row);
+          const now = iso(yield* DateTime.now);
+          yield* sql`
+            UPDATE bot_suggestions
+            SET status = 'dismissed', dismissed_at = ${now}, updated_at = ${now}
+            WHERE suggestion_id = ${input.suggestionId}
+          `.pipe(Effect.mapError((cause) => storageError(cause, botId)));
+          const updatedRows = yield* selectSuggestionRow(input.suggestionId);
+          const updated = updatedRows[0];
+          if (updated === undefined) {
+            return yield* storageError(new Error("Suggestion was not updated."), botId);
+          }
+          yield* notifySuggestionsChanged;
+          return yield* toSuggestion(updated);
+        }),
+      );
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
+  const markSuggestionConverted = Effect.fn("BotStore.markSuggestionConverted")(
+    function* (input: {
+      readonly suggestionId: BotSuggestionId;
+      readonly itemId?: BotItemId;
+      readonly threadId?: ThreadId;
+    }) {
+      const initial = (yield* selectSuggestionRow(input.suggestionId))[0];
+      if (initial === undefined) return yield* new BotError({ reason: "suggestion_not_found" });
+      const botId = initial.bot_id as BotId;
+      return yield* locks.withLock(
+        botId,
+        Effect.gen(function* () {
+          const rows = yield* selectSuggestionRow(input.suggestionId);
+          const row = rows[0];
+          if (row === undefined) {
+            return yield* new BotError({ reason: "suggestion_not_found", botId });
+          }
+          if (row.status === "dismissed") {
+            return yield* new BotError({ reason: "invalid_suggestion", botId });
+          }
+          if (row.status === "converted") {
+            return yield* toSuggestion(row);
+          }
+          const now = iso(yield* DateTime.now);
+          yield* sql`
+            UPDATE bot_suggestions SET
+              status = 'converted',
+              converted_at = ${now},
+              converted_item_id = ${input.itemId ?? null},
+              converted_thread_id = ${input.threadId ?? null},
+              updated_at = ${now}
+            WHERE suggestion_id = ${input.suggestionId}
+          `.pipe(Effect.mapError((cause) => storageError(cause, botId)));
+          const updatedRows = yield* selectSuggestionRow(input.suggestionId);
+          const updated = updatedRows[0];
+          if (updated === undefined) {
+            return yield* storageError(new Error("Suggestion was not updated."), botId);
+          }
+          yield* notifySuggestionsChanged;
+          return yield* toSuggestion(updated);
+        }),
+      );
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
+  const getToolPolicy = Effect.fn("BotStore.getToolPolicy")(
+    function* (botId: BotId) {
+      yield* readBot(botId);
+      const rows = yield* sql<BotToolPolicyRow>`
+        SELECT bot_id, policy_json, updated_at FROM bot_tool_policies WHERE bot_id = ${botId}
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) => storageError(cause, botId)),
+      );
+      const row = rows[0];
+      if (row === undefined) return null;
+      return yield* decodeToolPolicyJson(row.policy_json).pipe(
+        Effect.mapError((cause) => storageError(cause, botId)),
+      );
+    },
+    (effect, botId) => effect.pipe(Effect.mapError(mapBotError(botId))),
+  );
+
+  const setToolPolicy = Effect.fn("BotStore.setToolPolicy")(
+    function* (input: { readonly botId: BotId; readonly policy: BotToolPolicy }) {
+      yield* readBot(input.botId);
+      const policyJson = yield* encodeToolPolicyJson(input.policy).pipe(
+        Effect.mapError((cause) => storageError(cause, input.botId)),
+      );
+      const now = iso(yield* DateTime.now);
+      yield* sql`
+        INSERT INTO bot_tool_policies (bot_id, policy_json, updated_at)
+        VALUES (${input.botId}, ${policyJson}, ${now})
+        ON CONFLICT (bot_id) DO UPDATE SET
+          policy_json = excluded.policy_json,
+          updated_at = excluded.updated_at
+      `.pipe(Effect.mapError((cause) => storageError(cause, input.botId)));
+      yield* notifyChanged;
+      return input.policy;
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const recordImport = Effect.fn("BotStore.recordImport")(
+    function* (input: {
+      readonly botId: BotId;
+      readonly sourcePath: string;
+      readonly layout: BotImportLayout;
+      readonly planHash: string;
+    }) {
+      yield* readBot(input.botId);
+      const existing = yield* sql<{ readonly import_id: string }>`
+        SELECT import_id FROM bot_imports
+        WHERE bot_id = ${input.botId} AND plan_hash = ${input.planHash}
+        ORDER BY imported_at ASC LIMIT 1
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) => storageError(cause, input.botId)),
+      );
+      if (existing[0] !== undefined) return { importId: existing[0].import_id };
+      const importId = `bot-import-${yield* random.uuidV4()}`;
+      const now = iso(yield* DateTime.now);
+      yield* sql`
+        INSERT INTO bot_imports (
+          import_id, bot_id, source_path, layout, plan_hash, untrusted, imported_at
+        )
+        VALUES (
+          ${importId}, ${input.botId}, ${input.sourcePath}, ${input.layout}, ${input.planHash}, 1,
+          ${now}
+        )
+        ON CONFLICT (bot_id, plan_hash) DO NOTHING
+      `.pipe(Effect.mapError((cause) => storageError(cause, input.botId)));
+      const stored = yield* sql<{ readonly import_id: string }>`
+        SELECT import_id FROM bot_imports
+        WHERE bot_id = ${input.botId} AND plan_hash = ${input.planHash}
+        ORDER BY imported_at ASC LIMIT 1
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) => storageError(cause, input.botId)),
+      );
+      return { importId: stored[0]?.import_id ?? importId };
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
   return BotStore.of({
     list,
     get,
@@ -1628,6 +2694,7 @@ const make = Effect.gen(function* () {
     removeThreadAssociation,
     setHomeThread,
     listItems,
+    findItem,
     subscribeItems,
     upsertItem,
     deleteItem,
@@ -1639,6 +2706,24 @@ const make = Effect.gen(function* () {
     recoverInterruptedRuns,
     isThreadQuiet,
     listQuietThreadIds,
+    getAutomationState,
+    saveAutomationConfig,
+    recordAutomationRun,
+    listSuggestions,
+    findSuggestion,
+    subscribeSuggestions,
+    createSuggestion,
+    updateSuggestion,
+    dismissSuggestion,
+    markSuggestionConverted,
+    writeMemoryRevision,
+    listSkills,
+    readSkill,
+    writeSkill,
+    deleteSkill,
+    getToolPolicy,
+    setToolPolicy,
+    recordImport,
   });
 });
 

@@ -5,6 +5,7 @@ import {
   BotId,
   BotItemId,
   BotRunId,
+  BotSuggestionId,
   CommandId,
   ForwardCompatibleArray,
   IsoDateTime,
@@ -37,6 +38,17 @@ export const BOT_ITEM_WAITING_REASON_MAX_CHARS = 1_000;
 export const BOT_ITEM_SUGGESTED_REPLIES_MAX = 5;
 export const BOT_ITEM_SUGGESTED_REPLY_MAX_CHARS = 500;
 export const BOT_HANDOFF_NOTE_MAX_CHARS = 1_000;
+export const BOT_SUGGESTION_TITLE_MAX_CHARS = 200;
+export const BOT_SUGGESTION_SUMMARY_MAX_CHARS = 8_000;
+export const BOT_SUGGESTION_ACTION_MAX_CHARS = 1_000;
+export const BOT_SUGGESTION_EVIDENCE_MAX = 20;
+export const BOT_SKILL_NAME_MAX_CHARS = 64;
+export const BOT_SKILL_FILE_MAX_CHARS = 128_000;
+export const BOT_SKILL_FILE_MAX_BYTES = 256_000;
+export const BOT_SKILL_MAX_SKILLS = 100;
+export const BOT_IMPORT_MAX_FILES = 200;
+export const BOT_IMPORT_MAX_FILE_BYTES = 1_000_000;
+export const BOT_IMPORT_MAX_TOTAL_BYTES = 5_000_000;
 
 export const BotHomeFileKind = Schema.Literals(["soul", "memory"]);
 export type BotHomeFileKind = typeof BotHomeFileKind.Type;
@@ -282,6 +294,9 @@ export const BotRunStatus = Schema.Literals([
 ]);
 export type BotRunStatus = typeof BotRunStatus.Type;
 
+export const BotRunAutomationKind = Schema.Literals(["look_around", "memory_upkeep"]);
+export type BotRunAutomationKind = typeof BotRunAutomationKind.Type;
+
 export const BotRun = Schema.Struct({
   id: BotRunId,
   botId: BotId,
@@ -294,6 +309,7 @@ export const BotRun = Schema.Struct({
   threadId: Schema.optional(ThreadId),
   modelSelection: ModelSelection,
   contextHash: Schema.optional(Schema.NullOr(Schema.String)),
+  automationKind: Schema.optional(BotRunAutomationKind),
   status: BotRunStatus,
   startedAt: IsoDateTime,
   finishedAt: Schema.optional(IsoDateTime),
@@ -509,6 +525,21 @@ export const BotErrorReason = Schema.Literals([
   "invalid_handoff",
   "source_thread_not_found",
   "bots_disabled",
+  "suggestion_not_found",
+  "invalid_suggestion",
+  "invalid_memory_proposal",
+  "invalid_config",
+  "upkeep_nothing_to_undo",
+  "template_not_found",
+  "import_confirmation_required",
+  "import_changed",
+  "import_failed",
+  "skill_not_found",
+  "invalid_skill",
+  "invalid_tool_policy",
+  "tool_denied",
+  "bot_exists",
+  "invalid_content",
   "storage",
 ]);
 export type BotErrorReason = typeof BotErrorReason.Type;
@@ -558,6 +589,36 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
         return "The source thread was not found or has been deleted.";
       case "bots_disabled":
         return "Bots are disabled in Settings.";
+      case "suggestion_not_found":
+        return "The bot suggestion was not found.";
+      case "invalid_suggestion":
+        return "The bot suggestion is invalid or cannot make that transition.";
+      case "invalid_memory_proposal":
+        return "The memory proposal is empty, malformed, or too large.";
+      case "invalid_config":
+        return "The bot automation config is invalid.";
+      case "upkeep_nothing_to_undo":
+        return "There is no previous bot memory revision to restore.";
+      case "template_not_found":
+        return "The bot template was not found.";
+      case "import_confirmation_required":
+        return "Bot import requires explicit confirmation before writing files.";
+      case "import_changed":
+        return "The import folder changed since it was previewed.";
+      case "import_failed":
+        return "Could not read the selected bot folder.";
+      case "skill_not_found":
+        return "The bot skill was not found.";
+      case "invalid_skill":
+        return "The bot skill name or content is invalid.";
+      case "invalid_tool_policy":
+        return "The bot tool policy is invalid.";
+      case "tool_denied":
+        return "The bot's tool policy does not allow this action.";
+      case "bot_exists":
+        return "A bot with this id or request already exists.";
+      case "invalid_content":
+        return "The bot file contains unsupported content.";
       case "storage":
         return "Could not store the bot data.";
     }
@@ -565,6 +626,22 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
 }
 
 export const isBotError = Schema.is(BotError);
+
+export const BotSkillManifestEntry = Schema.Struct({
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SKILL_NAME_MAX_CHARS)),
+  description: Schema.optional(Schema.String.check(Schema.isMaxLength(1_000))),
+  path: Schema.String,
+  contentHash: Schema.String,
+  bytes: NonNegativeInt,
+});
+export type BotSkillManifestEntry = typeof BotSkillManifestEntry.Type;
+
+export const BotSkillsSnapshot = Schema.Struct({
+  revision: NonNegativeInt,
+  manifestHash: Schema.String,
+  entries: Schema.Array(BotSkillManifestEntry),
+});
+export type BotSkillsSnapshot = typeof BotSkillsSnapshot.Type;
 
 export const BotContextSnapshot = Schema.Struct({
   botId: BotId,
@@ -578,7 +655,617 @@ export const BotContextSnapshot = Schema.Struct({
     content: Schema.String,
     revision: NonNegativeInt,
   }),
+  skills: Schema.optional(BotSkillsSnapshot),
   hash: Schema.String,
   truncated: Schema.Boolean,
 });
 export type BotContextSnapshot = typeof BotContextSnapshot.Type;
+
+export const BOT_LOOK_AROUND_DEFAULT_CADENCE = {
+  weekdays: [1, 2, 3, 4, 5],
+  startHour: 8,
+  endHour: 20,
+  intervalHours: 4,
+} as const;
+
+export const BotLookAroundCadence = Schema.Struct({
+  weekdays: Schema.Array(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 })).annotate({
+      description: "Weekday. 0 is Sunday, 6 is Saturday.",
+    }),
+  ).check(Schema.isMaxLength(7)),
+  startHour: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 })),
+  endHour: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 })),
+  intervalHours: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 12 })),
+}).check(
+  Schema.makeFilter((cadence) =>
+    cadence.endHour < cadence.startHour
+      ? "endHour must be at least startHour."
+      : cadence.weekdays.length === 0
+        ? "Pick at least one weekday."
+        : true,
+  ),
+);
+export type BotLookAroundCadence = typeof BotLookAroundCadence.Type;
+
+export const BotLookAroundConfig = Schema.Struct({
+  enabled: Schema.Boolean,
+  cadence: BotLookAroundCadence,
+});
+export type BotLookAroundConfig = typeof BotLookAroundConfig.Type;
+
+export const BotAutomationRunStatus = Schema.Literals(["succeeded", "failed", "skipped"]);
+export type BotAutomationRunStatus = typeof BotAutomationRunStatus.Type;
+
+export const BotAutomationRunTrigger = Schema.Literals(["manual", "scheduled", "catch_up"]);
+export type BotAutomationRunTrigger = typeof BotAutomationRunTrigger.Type;
+
+export const BotLookAroundReadOnly = Schema.Struct({
+  mode: Schema.Literal("server-read-only"),
+  enforcedBy: Schema.String,
+  constraints: Schema.Array(Schema.String),
+});
+export type BotLookAroundReadOnly = typeof BotLookAroundReadOnly.Type;
+
+export const BotLookAroundStatus = Schema.Struct({
+  lastRunAt: Schema.optional(IsoDateTime),
+  lastStatus: Schema.optional(BotAutomationRunStatus),
+  lastReason: Schema.optional(Schema.String),
+  lastSuggestionCount: Schema.optional(NonNegativeInt),
+  lastRunId: Schema.optional(BotRunId),
+  lastAttemptAt: Schema.optional(IsoDateTime),
+  readOnly: Schema.optional(BotLookAroundReadOnly),
+});
+export type BotLookAroundStatus = typeof BotLookAroundStatus.Type;
+
+export const BotLookAroundGetInput = Schema.Struct({ botId: BotId });
+export type BotLookAroundGetInput = typeof BotLookAroundGetInput.Type;
+
+export const BotLookAroundView = Schema.Struct({
+  botId: BotId,
+  config: BotLookAroundConfig,
+  status: BotLookAroundStatus,
+  nextRunAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+});
+export type BotLookAroundView = typeof BotLookAroundView.Type;
+
+export const BotLookAroundSetInput = Schema.Struct({
+  botId: BotId,
+  enabled: Schema.optional(Schema.Boolean),
+  cadence: Schema.optional(BotLookAroundCadence),
+});
+export type BotLookAroundSetInput = typeof BotLookAroundSetInput.Type;
+
+export const BotLookAroundRunInput = Schema.Struct({
+  botId: BotId,
+  trigger: Schema.optional(BotAutomationRunTrigger),
+});
+export type BotLookAroundRunInput = typeof BotLookAroundRunInput.Type;
+
+export const BotLookAroundRunResult = Schema.Struct({
+  botId: BotId,
+  status: BotAutomationRunStatus,
+  reason: Schema.optional(Schema.String),
+  runId: Schema.optional(BotRunId),
+  suggestionIds: Schema.Array(BotSuggestionId),
+  readOnly: BotLookAroundReadOnly,
+});
+export type BotLookAroundRunResult = typeof BotLookAroundRunResult.Type;
+
+export const BotSuggestionStatus = Schema.Literals(["new", "dismissed", "converted"]);
+export type BotSuggestionStatus = typeof BotSuggestionStatus.Type;
+
+export const BotSuggestionEvidenceKind = Schema.Literals([
+  "thread",
+  "item",
+  "project",
+  "pull_request",
+  "issue",
+  "note",
+]);
+export type BotSuggestionEvidenceKind = typeof BotSuggestionEvidenceKind.Type;
+
+export const BotSuggestionEvidence = Schema.Struct({
+  kind: BotSuggestionEvidenceKind,
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(300)),
+  url: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
+  threadId: Schema.optional(ThreadId),
+  itemId: Schema.optional(BotItemId),
+});
+export type BotSuggestionEvidence = typeof BotSuggestionEvidence.Type;
+
+export const BotSuggestionActionKind = Schema.Literals([
+  "create_item",
+  "start_thread",
+  "review",
+  "none",
+]);
+export type BotSuggestionActionKind = typeof BotSuggestionActionKind.Type;
+
+export const BotSuggestionSource = Schema.Literals(["user", "look_around", "model"]);
+export type BotSuggestionSource = typeof BotSuggestionSource.Type;
+
+const BotSuggestionTitle = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(BOT_SUGGESTION_TITLE_MAX_CHARS),
+);
+const BotSuggestionSummary = Schema.String.check(
+  Schema.isMaxLength(BOT_SUGGESTION_SUMMARY_MAX_CHARS),
+);
+const BotSuggestionAction = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(BOT_SUGGESTION_ACTION_MAX_CHARS),
+);
+const BotSuggestionEvidenceList = Schema.Array(BotSuggestionEvidence).check(
+  Schema.isMaxLength(BOT_SUGGESTION_EVIDENCE_MAX),
+);
+
+export const BotSuggestion = Schema.Struct({
+  id: BotSuggestionId,
+  botId: BotId,
+  title: BotSuggestionTitle,
+  summary: BotSuggestionSummary,
+  evidence: BotSuggestionEvidenceList,
+  suggestedAction: BotSuggestionAction,
+  suggestedActionKind: Schema.optional(BotSuggestionActionKind),
+  status: BotSuggestionStatus,
+  source: Schema.optional(BotSuggestionSource),
+  runId: Schema.optional(BotRunId),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+  dismissedAt: Schema.optional(IsoDateTime),
+  convertedAt: Schema.optional(IsoDateTime),
+  convertedItemId: Schema.optional(BotItemId),
+  convertedThreadId: Schema.optional(ThreadId),
+});
+export type BotSuggestion = typeof BotSuggestion.Type;
+
+export const BotSuggestionListInput = Schema.Struct({
+  botId: Schema.optional(BotId),
+  status: Schema.optional(BotSuggestionStatus),
+  limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+});
+export type BotSuggestionListInput = typeof BotSuggestionListInput.Type;
+
+export const BotSuggestionListResult = Schema.Struct({
+  suggestions: ForwardCompatibleArray(BotSuggestion),
+});
+export type BotSuggestionListResult = typeof BotSuggestionListResult.Type;
+
+export const BotSuggestionCreateInput = Schema.Struct({
+  botId: BotId,
+  title: BotSuggestionTitle,
+  summary: BotSuggestionSummary,
+  evidence: Schema.optional(BotSuggestionEvidenceList),
+  suggestedAction: BotSuggestionAction,
+  suggestedActionKind: Schema.optional(BotSuggestionActionKind),
+  source: Schema.optional(BotSuggestionSource),
+  clientRequestId: Schema.optional(BotClientRequestId),
+});
+export type BotSuggestionCreateInput = typeof BotSuggestionCreateInput.Type;
+
+export const BotSuggestionCreateResult = Schema.Struct({ suggestion: BotSuggestion });
+export type BotSuggestionCreateResult = typeof BotSuggestionCreateResult.Type;
+
+export const BotSuggestionUpdateInput = Schema.Struct({
+  suggestionId: BotSuggestionId,
+  title: Schema.optional(BotSuggestionTitle),
+  summary: Schema.optional(BotSuggestionSummary),
+  evidence: Schema.optional(BotSuggestionEvidenceList),
+  suggestedAction: Schema.optional(BotSuggestionAction),
+  suggestedActionKind: Schema.optional(BotSuggestionActionKind),
+});
+export type BotSuggestionUpdateInput = typeof BotSuggestionUpdateInput.Type;
+
+export const BotSuggestionUpdateResult = Schema.Struct({ suggestion: BotSuggestion });
+export type BotSuggestionUpdateResult = typeof BotSuggestionUpdateResult.Type;
+
+export const BotSuggestionDismissInput = Schema.Struct({ suggestionId: BotSuggestionId });
+export type BotSuggestionDismissInput = typeof BotSuggestionDismissInput.Type;
+
+export const BotSuggestionDismissResult = Schema.Struct({ suggestion: BotSuggestion });
+export type BotSuggestionDismissResult = typeof BotSuggestionDismissResult.Type;
+
+export const BotSuggestionConvertTarget = Schema.Literals(["item", "thread"]);
+export type BotSuggestionConvertTarget = typeof BotSuggestionConvertTarget.Type;
+
+export const BotSuggestionConvertInput = Schema.Struct({
+  suggestionId: BotSuggestionId,
+  target: BotSuggestionConvertTarget,
+  title: Schema.optional(BotSuggestionTitle),
+  body: Schema.optional(BotSuggestionSummary),
+  clientRequestId: Schema.optional(BotClientRequestId),
+});
+export type BotSuggestionConvertInput = typeof BotSuggestionConvertInput.Type;
+
+export const BotSuggestionConvertResult = Schema.Struct({
+  suggestion: BotSuggestion,
+  item: Schema.optional(BotItem),
+  threadId: Schema.optional(ThreadId),
+  messageId: Schema.optional(MessageId),
+  runId: Schema.optional(RunId),
+});
+export type BotSuggestionConvertResult = typeof BotSuggestionConvertResult.Type;
+
+export const BotUpkeepFrequency = Schema.Literals(["off", "daily", "weekly"]);
+export type BotUpkeepFrequency = typeof BotUpkeepFrequency.Type;
+
+export const BOT_UPKEEP_DEFAULT_CONFIG = {
+  enabled: true,
+  frequency: "daily",
+  hour: 3,
+} as const;
+
+export const BotUpkeepConfig = Schema.Struct({
+  enabled: Schema.Boolean,
+  frequency: BotUpkeepFrequency,
+  hour: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 })),
+  weekday: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 }))),
+});
+export type BotUpkeepConfig = typeof BotUpkeepConfig.Type;
+
+export const BotUpkeepStatus = Schema.Struct({
+  lastRunAt: Schema.optional(IsoDateTime),
+  lastStatus: Schema.optional(BotAutomationRunStatus),
+  lastReason: Schema.optional(Schema.String),
+  lastAppliedRevision: Schema.optional(NonNegativeInt),
+  lastAppliedAt: Schema.optional(IsoDateTime),
+  lastRunId: Schema.optional(BotRunId),
+  lastAttemptAt: Schema.optional(IsoDateTime),
+});
+export type BotUpkeepStatus = typeof BotUpkeepStatus.Type;
+
+export const BotUpkeepGetInput = Schema.Struct({ botId: BotId });
+export type BotUpkeepGetInput = typeof BotUpkeepGetInput.Type;
+
+export const BotUpkeepView = Schema.Struct({
+  botId: BotId,
+  config: BotUpkeepConfig,
+  status: BotUpkeepStatus,
+  nextRunAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+});
+export type BotUpkeepView = typeof BotUpkeepView.Type;
+
+export const BotUpkeepSetInput = Schema.Struct({
+  botId: BotId,
+  enabled: Schema.optional(Schema.Boolean),
+  frequency: Schema.optional(BotUpkeepFrequency),
+  hour: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 }))),
+  weekday: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 }))),
+});
+export type BotUpkeepSetInput = typeof BotUpkeepSetInput.Type;
+
+export const BotUpkeepRunInput = Schema.Struct({
+  botId: BotId,
+  trigger: Schema.optional(BotAutomationRunTrigger),
+  content: Schema.optional(Schema.String.check(Schema.isMaxCodePoints(BOT_MEMORY_MAX_CHARS))),
+  clientRequestId: Schema.optional(BotClientRequestId),
+});
+export type BotUpkeepRunInput = typeof BotUpkeepRunInput.Type;
+
+export const BotUpkeepApplyInput = Schema.Struct({
+  botId: BotId,
+  content: Schema.String.check(Schema.isMaxCodePoints(BOT_MEMORY_MAX_CHARS)),
+  trigger: Schema.optional(BotAutomationRunTrigger),
+  expectedRevision: Schema.optional(NonNegativeInt),
+  clientRequestId: Schema.optional(BotClientRequestId),
+});
+export type BotUpkeepApplyInput = typeof BotUpkeepApplyInput.Type;
+
+export const BotUpkeepRunResult = Schema.Struct({
+  botId: BotId,
+  status: BotAutomationRunStatus,
+  reason: Schema.optional(Schema.String),
+  runId: Schema.optional(BotRunId),
+  applied: Schema.Boolean,
+  memory: Schema.optional(BotHomeFile),
+});
+export type BotUpkeepRunResult = typeof BotUpkeepRunResult.Type;
+
+export const BotUpkeepUndoInput = Schema.Struct({
+  botId: BotId,
+  expectedRevision: Schema.optional(NonNegativeInt),
+});
+export type BotUpkeepUndoInput = typeof BotUpkeepUndoInput.Type;
+
+export const BotUpkeepUndoResult = Schema.Struct({
+  botId: BotId,
+  memory: BotHomeFile,
+  restoredFromRevision: NonNegativeInt,
+  runId: Schema.optional(BotRunId),
+});
+export type BotUpkeepUndoResult = typeof BotUpkeepUndoResult.Type;
+
+export const BotTemplateTaskSchedule = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("interval"), everyMs: PositiveInt }),
+  Schema.Struct({
+    type: Schema.Literal("fixed_time"),
+    timeOfDay: TrimmedNonEmptyString.check(
+      Schema.isMaxLength(5),
+      Schema.isPattern(/^([01]?\d|2[0-3]):([0-5]\d)$/),
+    ),
+    weekdays: Schema.optional(
+      Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 }))).check(
+        Schema.isMaxLength(7),
+      ),
+    ),
+  }),
+]);
+export type BotTemplateTaskSchedule = typeof BotTemplateTaskSchedule.Type;
+
+export const BotTemplateSummary = Schema.Struct({
+  id: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+  version: PositiveInt,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+  description: Schema.String,
+  purpose: Schema.String,
+});
+export type BotTemplateSummary = typeof BotTemplateSummary.Type;
+
+export const BotTemplateListInput = Schema.Struct({});
+export type BotTemplateListInput = typeof BotTemplateListInput.Type;
+
+export const BotTemplateListResult = Schema.Struct({
+  templates: ForwardCompatibleArray(BotTemplateSummary),
+});
+export type BotTemplateListResult = typeof BotTemplateListResult.Type;
+
+export const BotTemplateFile = Schema.Struct({
+  path: TrimmedNonEmptyString.check(Schema.isMaxLength(300)),
+  content: Schema.String,
+  bytes: NonNegativeInt,
+});
+export type BotTemplateFile = typeof BotTemplateFile.Type;
+
+export const BotTemplateTask = Schema.Struct({
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(20_000)),
+  schedule: BotTemplateTaskSchedule,
+  enabled: Schema.Boolean,
+});
+export type BotTemplateTask = typeof BotTemplateTask.Type;
+
+export const BotTemplatePreviewInput = Schema.Struct({
+  templateId: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+  name: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
+});
+export type BotTemplatePreviewInput = typeof BotTemplatePreviewInput.Type;
+
+export const BotTemplatePreviewResult = Schema.Struct({
+  template: BotTemplateSummary,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+  purpose: Schema.String.check(Schema.isMaxLength(4_000)),
+  files: ForwardCompatibleArray(BotTemplateFile),
+  tasks: ForwardCompatibleArray(BotTemplateTask),
+  requiresHomeProjectId: Schema.Boolean,
+});
+export type BotTemplatePreviewResult = typeof BotTemplatePreviewResult.Type;
+
+export const BotTemplateCreateInput = Schema.Struct({
+  templateId: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+  id: Schema.optional(BotId),
+  name: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
+  homeProjectId: ProjectId,
+  modelSelection: ModelSelection,
+  runtimeMode: Schema.optional(RuntimeMode),
+  interactionMode: Schema.optional(ProviderInteractionMode),
+  workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
+  clientRequestId: Schema.optional(BotClientRequestId),
+});
+export type BotTemplateCreateInput = typeof BotTemplateCreateInput.Type;
+
+export const BotTemplateCreateResult = Schema.Struct({
+  bot: Bot,
+  preview: BotTemplatePreviewResult,
+  soul: BotHomeFile,
+  memory: BotHomeFile,
+  createdTaskIds: Schema.Array(ScheduledTaskId),
+});
+export type BotTemplateCreateResult = typeof BotTemplateCreateResult.Type;
+
+export const BotImportLayout = Schema.Literals([
+  "orca",
+  "openclaw",
+  "hermes",
+  "generic",
+  "unknown",
+]);
+export type BotImportLayout = typeof BotImportLayout.Type;
+
+export const BotImportFileKind = Schema.Literals(["soul", "memory", "skill"]);
+export type BotImportFileKind = typeof BotImportFileKind.Type;
+
+export const BotImportPlannedFile = Schema.Struct({
+  kind: BotImportFileKind,
+  sourcePath: Schema.String,
+  targetPath: Schema.String,
+  content: Schema.String,
+  bytes: NonNegativeInt,
+});
+export type BotImportPlannedFile = typeof BotImportPlannedFile.Type;
+
+export const BotImportPlannedTask = Schema.Struct({
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(20_000)),
+  schedule: BotTemplateTaskSchedule,
+});
+export type BotImportPlannedTask = typeof BotImportPlannedTask.Type;
+
+export const BotImportSkippedEntry = Schema.Struct({
+  sourcePath: Schema.String,
+  reason: Schema.String,
+});
+export type BotImportSkippedEntry = typeof BotImportSkippedEntry.Type;
+
+export const BotImportPlan = Schema.Struct({
+  sourcePath: Schema.String,
+  layout: BotImportLayout,
+  files: ForwardCompatibleArray(BotImportPlannedFile),
+  tasks: ForwardCompatibleArray(BotImportPlannedTask),
+  skipped: ForwardCompatibleArray(BotImportSkippedEntry),
+  warnings: Schema.Array(Schema.String),
+  planHash: Schema.String,
+  untrusted: Schema.Literal(true),
+  requiresConfirmation: Schema.Literal(true),
+});
+export type BotImportPlan = typeof BotImportPlan.Type;
+
+export const BotImportInspectInput = Schema.Struct({
+  path: TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)),
+});
+export type BotImportInspectInput = typeof BotImportInspectInput.Type;
+
+export const BotImportApplyInput = Schema.Struct({
+  botId: BotId,
+  path: TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)),
+  confirmed: Schema.Boolean,
+  expectedPlanHash: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
+});
+export type BotImportApplyInput = typeof BotImportApplyInput.Type;
+
+export const BotImportApplyResult = Schema.Struct({
+  botId: BotId,
+  importId: TrimmedNonEmptyString,
+  plan: BotImportPlan,
+  appliedFiles: Schema.Array(Schema.String),
+  createdTaskIds: Schema.Array(ScheduledTaskId),
+});
+export type BotImportApplyResult = typeof BotImportApplyResult.Type;
+
+export const BotSkillName = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(BOT_SKILL_NAME_MAX_CHARS),
+  Schema.makeFilter((value) =>
+    /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value)
+      ? true
+      : "Expected a skill name containing letters, numbers, dot, underscore, or dash.",
+  ),
+);
+export type BotSkillName = typeof BotSkillName.Type;
+
+export const BotSkillSummary = Schema.Struct({
+  name: BotSkillName,
+  description: Schema.optional(Schema.String.check(Schema.isMaxLength(1_000))),
+  path: Schema.String,
+  bytes: NonNegativeInt,
+  contentHash: Schema.String,
+});
+export type BotSkillSummary = typeof BotSkillSummary.Type;
+
+export const BotSkillListInput = Schema.Struct({ botId: BotId });
+export type BotSkillListInput = typeof BotSkillListInput.Type;
+
+export const BotSkillListResult = Schema.Struct({
+  botId: BotId,
+  revision: NonNegativeInt,
+  manifestHash: Schema.String,
+  skills: ForwardCompatibleArray(BotSkillSummary),
+});
+export type BotSkillListResult = typeof BotSkillListResult.Type;
+
+export const BotSkillReadInput = Schema.Struct({ botId: BotId, name: BotSkillName });
+export type BotSkillReadInput = typeof BotSkillReadInput.Type;
+
+export const BotSkillReadResult = Schema.Struct({
+  botId: BotId,
+  name: BotSkillName,
+  content: Schema.String,
+  contentHash: Schema.String,
+  revision: NonNegativeInt,
+});
+export type BotSkillReadResult = typeof BotSkillReadResult.Type;
+
+export const BotSkillWriteInput = Schema.Struct({
+  botId: BotId,
+  name: BotSkillName,
+  content: Schema.String.check(Schema.isMaxLength(BOT_SKILL_FILE_MAX_CHARS)),
+});
+export type BotSkillWriteInput = typeof BotSkillWriteInput.Type;
+
+export const BotSkillWriteResult = Schema.Struct({
+  botId: BotId,
+  skill: BotSkillSummary,
+  revision: NonNegativeInt,
+  manifestHash: Schema.String,
+});
+export type BotSkillWriteResult = typeof BotSkillWriteResult.Type;
+
+export const BotSkillDeleteInput = Schema.Struct({ botId: BotId, name: BotSkillName });
+export type BotSkillDeleteInput = typeof BotSkillDeleteInput.Type;
+
+export const BotSkillDeleteResult = Schema.Struct({
+  botId: BotId,
+  name: BotSkillName,
+  revision: NonNegativeInt,
+  manifestHash: Schema.String,
+});
+export type BotSkillDeleteResult = typeof BotSkillDeleteResult.Type;
+
+export const BotToolCapability = Schema.Literals([
+  "look_around",
+  "memory_upkeep",
+  "skills",
+  "items",
+  "messaging",
+  "templates",
+  "suggestions",
+  "threads",
+  "tool_policy",
+]);
+export type BotToolCapability = typeof BotToolCapability.Type;
+
+export const BotToolPolicyMode = Schema.Literals(["inherit", "override"]);
+export type BotToolPolicyMode = typeof BotToolPolicyMode.Type;
+
+const BotToolNameList = Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(100))).check(
+  Schema.isMaxLength(200),
+);
+const BotToolServerList = Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(100))).check(
+  Schema.isMaxLength(50),
+);
+const BotToolCapabilityList = Schema.Array(BotToolCapability).check(Schema.isMaxLength(20));
+
+export const BotToolPolicy = Schema.Struct({
+  mode: BotToolPolicyMode,
+  readOnly: Schema.optional(Schema.Boolean),
+  allowedTools: Schema.optional(BotToolNameList),
+  allowedMcpServers: Schema.optional(BotToolServerList),
+  allowedCapabilities: Schema.optional(BotToolCapabilityList),
+  deniedCapabilities: Schema.optional(BotToolCapabilityList),
+});
+export type BotToolPolicy = typeof BotToolPolicy.Type;
+
+export const BOT_DEFAULT_TOOL_POLICY = {
+  mode: "inherit",
+  readOnly: false,
+} as const satisfies BotToolPolicy;
+
+export const EffectiveBotToolPolicy = Schema.Struct({
+  mode: BotToolPolicyMode,
+  readOnly: Schema.Boolean,
+  allowedTools: Schema.optional(BotToolNameList),
+  allowedMcpServers: Schema.optional(BotToolServerList),
+  allowedCapabilities: Schema.Array(BotToolCapability),
+  deniedCapabilities: Schema.Array(BotToolCapability),
+});
+export type EffectiveBotToolPolicy = typeof EffectiveBotToolPolicy.Type;
+
+export const BotToolPolicyEnforcement = Schema.Struct({
+  enforced: Schema.Array(Schema.String),
+  sandboxDependent: Schema.Array(Schema.String),
+});
+export type BotToolPolicyEnforcement = typeof BotToolPolicyEnforcement.Type;
+
+export const BotToolPolicyGetInput = Schema.Struct({ botId: BotId });
+export type BotToolPolicyGetInput = typeof BotToolPolicyGetInput.Type;
+
+export const BotToolPolicySetInput = Schema.Struct({
+  botId: BotId,
+  policy: BotToolPolicy,
+});
+export type BotToolPolicySetInput = typeof BotToolPolicySetInput.Type;
+
+export const BotToolPolicyResult = Schema.Struct({
+  botId: BotId,
+  policy: BotToolPolicy,
+  effective: EffectiveBotToolPolicy,
+  enforcement: BotToolPolicyEnforcement,
+});
+export type BotToolPolicyResult = typeof BotToolPolicyResult.Type;

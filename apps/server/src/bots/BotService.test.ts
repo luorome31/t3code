@@ -344,7 +344,7 @@ it.effect("blocks messages and mentions while bots are disabled and preserves st
     assert.isTrue(isBotError(switchFailure));
     if (isBotError(switchFailure)) assert.equal(switchFailure.reason, "bots_disabled");
 
-    assert.lengthOf((yield* service.list({})).bots, 1);
+    assert.lengthOf((yield* service.list()).bots, 1);
     assert.lengthOf((yield* service.listItems({ botId })).items, 1);
   }).pipe(
     Effect.provide(Layer.merge(testLayer(), ServerSettings.layerTest({ botsEnabled: false }))),
