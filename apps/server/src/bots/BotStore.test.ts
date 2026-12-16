@@ -6,8 +6,12 @@ import {
   BotError,
   BotId,
   BotItemId,
+  CommandId,
+  MessageId,
   ProjectId,
   ProviderInstanceId,
+  ScheduledTaskId,
+  ThreadId,
   isBotError,
   type BotUpsertInput,
 } from "@t3tools/contracts";
@@ -197,6 +201,18 @@ it.effect("records thread associations and updates their context hash", () =>
     yield* store.setHomeThread({ botId, threadId, contextHash: "hash-3" });
     assert.equal((yield* store.find(botId))?.homeThreadId, threadId);
     assert.equal((yield* store.findThreadAssociation(threadId))?.contextHash, "hash-3");
+    assert.isFalse(yield* store.isThreadQuiet(threadId));
+
+    const workerThread = ThreadId.make("thread:quiet-worker");
+    yield* store.recordThreadAssociation({
+      threadId: workerThread,
+      botId,
+      kind: "worker",
+      contextHash: "hash-4",
+    });
+    assert.isTrue(yield* store.isThreadQuiet(workerThread));
+    assert.deepEqual(yield* store.listQuietThreadIds(), [workerThread]);
+    assert.isFalse(yield* store.isThreadQuiet(ThreadId.make("thread:unassociated")));
 
     yield* store.removeThreadAssociation(threadId);
     assert.isNull(yield* store.findThreadAssociation(threadId));
@@ -737,5 +753,294 @@ it.effect("rejects an unsafe bot id before touching the filesystem", () =>
     const unsafeId = "../escape" as BotId;
     yield* expectBotError(store.upsert({ ...botInput, id: unsafeId }), "path_unsafe");
     assert.deepEqual((yield* store.list()).bots, []);
+  }).pipe(Effect.provide(layerStore)),
+);
+
+it.effect("records idempotent bot runs, finishes them, and lists with filters and limits", () =>
+  Effect.gen(function* () {
+    const store = yield* BotStore.BotStore;
+    yield* createBot(store);
+    const otherBotId = BotId.make("bot-store-other-runs");
+    yield* store.upsert({ ...botInput, id: otherBotId, name: "Other" });
+
+    const commandId = CommandId.make("run-command-1");
+    const first = yield* store.recordRun({
+      botId,
+      sourceKind: "manual",
+      sourceMessageId: MessageId.make("message-1"),
+      commandId,
+      threadId: "thread:home" as never,
+      modelSelection: botInput.modelSelection,
+      contextHash: "hash-1",
+      status: "queued",
+      startedAt: "2026-11-01T00:00:00.000Z",
+    });
+    assert.equal(first.status, "queued");
+    assert.equal(first.startedAt, "2026-11-01T00:00:00.000Z");
+
+    const replay = yield* store.recordRun({
+      botId,
+      sourceKind: "mention",
+      sourceMessageId: MessageId.make("message-other"),
+      commandId,
+      threadId: "thread:home-2" as never,
+      modelSelection: botInput.modelSelection,
+      contextHash: "hash-2",
+      status: "running",
+      startedAt: "2026-11-01T00:05:00.000Z",
+    });
+    assert.equal(replay.id, first.id);
+    assert.equal(replay.sourceKind, "manual");
+    assert.equal(replay.sourceMessageId, MessageId.make("message-1"));
+    assert.equal(replay.startedAt, "2026-11-01T00:00:00.000Z");
+    assert.equal(replay.status, "running");
+    assert.equal(replay.threadId, "thread:home-2");
+    assert.equal(replay.contextHash, "hash-2");
+
+    yield* store.finishRun({
+      botId,
+      commandId,
+      status: "succeeded",
+      finishedAt: "2026-11-01T00:06:00.000Z",
+    });
+    const finished = yield* store.listRuns({ botId });
+    assert.lengthOf(finished.runs, 1);
+    assert.equal(finished.runs[0]?.status, "succeeded");
+    assert.equal(finished.runs[0]?.finishedAt, "2026-11-01T00:06:00.000Z");
+
+    yield* store.recordRun({
+      botId,
+      sourceKind: "automation",
+      sourceTaskId: ScheduledTaskId.make("task-1"),
+      commandId: CommandId.make("run-command-2"),
+      modelSelection: botInput.modelSelection,
+      status: "failed",
+      startedAt: "2026-11-01T00:10:00.000Z",
+      finishedAt: "2026-11-01T00:11:00.000Z",
+      error: "Provider failed.",
+    });
+    yield* store.recordRun({
+      botId: otherBotId,
+      sourceKind: "manual",
+      commandId: CommandId.make("run-command-other"),
+      modelSelection: botInput.modelSelection,
+      status: "queued",
+      startedAt: "2026-11-01T00:20:00.000Z",
+    });
+
+    const ordered = yield* store.listRuns({ botId });
+    assert.deepEqual(
+      ordered.runs.map((run) => run.commandId),
+      ["run-command-2", commandId],
+    );
+    const limited = yield* store.listRuns({ botId, limit: 1 });
+    assert.deepEqual(
+      limited.runs.map((run) => run.commandId),
+      ["run-command-2"],
+    );
+    const otherRuns = yield* store.listRuns({ botId: otherBotId });
+    assert.deepEqual(
+      otherRuns.runs.map((run) => run.commandId),
+      ["run-command-other"],
+    );
+    yield* expectBotError(store.listRuns({ botId: BotId.make("bot-missing") }), "not_found");
+  }).pipe(Effect.provide(layerStore)),
+);
+
+it.effect("prunes old bot runs to retention and cascades deletes with the bot", () =>
+  Effect.gen(function* () {
+    const store = yield* BotStore.BotStore;
+    const sql = yield* SqlClient.SqlClient;
+    yield* createBot(store);
+    for (let index = 0; index < 205; index++) {
+      const minutes = Math.floor(index / 60);
+      const seconds = index % 60;
+      yield* store.recordRun({
+        botId,
+        sourceKind: "manual",
+        commandId: CommandId.make(`retention-command-${index}`),
+        modelSelection: botInput.modelSelection,
+        status: "queued",
+        startedAt: `2026-11-01T00:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.000Z`,
+      });
+    }
+    const retained = yield* store.listRuns({ botId, limit: 200 });
+    assert.lengthOf(retained.runs, 200);
+    assert.equal(retained.runs[0]?.startedAt, "2026-11-01T00:03:24.000Z");
+    assert.equal(retained.runs.at(-1)?.startedAt, "2026-11-01T00:00:05.000Z");
+    const defaultLimit = yield* store.listRuns({ botId });
+    assert.lengthOf(defaultLimit.runs, 100);
+
+    yield* store.delete({ botId });
+    const rows = yield* sql<{ readonly run_id: string }>`
+      SELECT run_id FROM bot_runs WHERE bot_id = ${botId}
+    `;
+    assert.lengthOf(rows, 0);
+  }).pipe(Effect.provide(layerStore)),
+);
+
+it.effect("streams run updates without bot or item changes", () =>
+  Effect.gen(function* () {
+    const store = yield* BotStore.BotStore;
+    yield* createBot(store);
+    const initial = yield* Deferred.make<void>();
+    const updated = yield* Deferred.make<void>();
+    const subscriber = yield* store.subscribeRuns({ botId }).pipe(
+      Stream.runForEach((snapshot) => {
+        if (snapshot.runs.length === 0) return Deferred.succeed(initial, undefined);
+        return snapshot.runs[0]?.commandId === "stream-command"
+          ? Deferred.succeed(updated, undefined)
+          : Effect.void;
+      }),
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* Deferred.await(initial);
+    yield* store.recordRun({
+      botId,
+      sourceKind: "manual",
+      commandId: CommandId.make("stream-command"),
+      modelSelection: botInput.modelSelection,
+      status: "queued",
+      startedAt: "2026-11-01T00:00:00.000Z",
+    });
+    yield* Deferred.await(updated);
+    yield* Fiber.interrupt(subscriber);
+  }).pipe(Effect.provide(layerStore)),
+);
+
+it.effect("updates inheriting automation defaults when a bot changes agent settings", () =>
+  Effect.gen(function* () {
+    const store = yield* BotStore.BotStore;
+    const sql = yield* SqlClient.SqlClient;
+    yield* createBot(store);
+    const insertedTask = (taskId: string, inherits: number) => sql`
+      INSERT INTO scheduled_tasks (
+        task_id, title, prompt, enabled, schedule_json, project_id, bot_id,
+        inherits_bot_defaults, thread_id, thread_mode, workspace_strategy_json,
+        model_selection_json, runtime_mode, interaction_mode, created_by,
+        creation_source, created_at, updated_at, next_run_at, last_run_at,
+        last_run_status, last_run_error, run_count
+      )
+      VALUES (
+        ${taskId}, 'Task', 'Prompt', 1, '{"type":"interval","everyMs":60000}', 'project-1',
+        ${botId}, ${inherits}, NULL, 'new_thread', '{"type":"root"}',
+        '{"instanceId":"codex","model":"gpt-5"}', 'auto', 'default', 'user', 'web',
+        '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z', NULL, NULL, 'never', NULL, 0
+      )
+    `;
+    yield* insertedTask("task-inherits", 1);
+    yield* insertedTask("task-explicit", 0);
+
+    yield* store.upsert({
+      ...botInput,
+      id: botId,
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6" },
+      runtimeMode: "full-access",
+      interactionMode: "plan",
+    });
+    const rows = yield* sql<{
+      readonly task_id: string;
+      readonly model_selection_json: string;
+      readonly runtime_mode: string;
+      readonly interaction_mode: string;
+    }>`
+      SELECT task_id, model_selection_json, runtime_mode, interaction_mode
+      FROM scheduled_tasks
+      WHERE bot_id = ${botId}
+      ORDER BY task_id ASC
+    `;
+    const inheriting = rows.find((row) => row.task_id === "task-inherits");
+    const explicit = rows.find((row) => row.task_id === "task-explicit");
+    assert.deepEqual(JSON.parse(inheriting?.model_selection_json ?? "null"), {
+      instanceId: "codex",
+      model: "gpt-6",
+    });
+    assert.equal(inheriting?.runtime_mode, "full-access");
+    assert.equal(inheriting?.interaction_mode, "plan");
+    assert.deepEqual(JSON.parse(explicit?.model_selection_json ?? "null"), {
+      instanceId: "codex",
+      model: "gpt-5",
+    });
+    assert.equal(explicit?.runtime_mode, "auto");
+    assert.equal(explicit?.interaction_mode, "default");
+
+    yield* store.updateDefaults({
+      botId,
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-7" },
+      runtimeMode: "approval-required",
+      interactionMode: "plan",
+    });
+    const updatedRows = yield* sql<{
+      readonly task_id: string;
+      readonly model_selection_json: string;
+      readonly runtime_mode: string;
+      readonly interaction_mode: string;
+    }>`
+      SELECT task_id, model_selection_json, runtime_mode, interaction_mode
+      FROM scheduled_tasks
+      WHERE bot_id = ${botId}
+      ORDER BY task_id ASC
+    `;
+    const updatedInheriting = updatedRows.find((row) => row.task_id === "task-inherits");
+    const updatedExplicit = updatedRows.find((row) => row.task_id === "task-explicit");
+    assert.deepEqual(JSON.parse(updatedInheriting?.model_selection_json ?? "null"), {
+      instanceId: "codex",
+      model: "gpt-7",
+    });
+    assert.equal(updatedInheriting?.runtime_mode, "approval-required");
+    assert.equal(updatedInheriting?.interaction_mode, "plan");
+    assert.deepEqual(JSON.parse(updatedExplicit?.model_selection_json ?? "null"), {
+      instanceId: "codex",
+      model: "gpt-5",
+    });
+    const updatedBot = yield* store.find(botId);
+    assert.equal(updatedBot?.name, botInput.name);
+    assert.equal(updatedBot?.purpose, botInput.purpose);
+    assert.deepEqual(updatedBot?.workspaceStrategy, botInput.workspaceStrategy);
+    assert.equal(updatedBot?.modelSelection.model, "gpt-7");
+  }).pipe(Effect.provide(layerStore)),
+);
+
+it.effect("recovers interrupted runs and clears task inheritance when a bot is removed", () =>
+  Effect.gen(function* () {
+    const store = yield* BotStore.BotStore;
+    const sql = yield* SqlClient.SqlClient;
+    yield* createBot(store);
+    yield* store.recordRun({
+      botId,
+      sourceKind: "manual",
+      commandId: CommandId.make("interrupted-run"),
+      modelSelection: botInput.modelSelection,
+      status: "running",
+      startedAt: "2026-11-01T00:00:00.000Z",
+    });
+    yield* store.recoverInterruptedRuns();
+    const [recovered] = (yield* store.listRuns({ botId })).runs;
+    assert.equal(recovered?.status, "failed");
+    assert.equal(recovered?.error, "Run was interrupted by a server restart.");
+    assert.isNotNull(recovered?.finishedAt);
+
+    yield* sql`
+      INSERT INTO scheduled_tasks (
+        task_id, title, prompt, enabled, schedule_json, project_id, bot_id,
+        inherits_bot_defaults, thread_id, thread_mode, workspace_strategy_json,
+        model_selection_json, runtime_mode, interaction_mode, created_by,
+        creation_source, created_at, updated_at, next_run_at, last_run_at,
+        last_run_status, last_run_error, run_count
+      )
+      VALUES (
+        'task-bot-clear', 'Task', 'Prompt', 1, '{"type":"interval","everyMs":60000}', 'project-1',
+        ${botId}, 1, NULL, 'new_thread', '{"type":"root"}',
+        '{"instanceId":"codex","model":"gpt-5"}', 'auto', 'default', 'user', 'web',
+        '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z', NULL, NULL, 'never', NULL, 0
+      )
+    `;
+    yield* store.delete({ botId });
+    const [task] = yield* sql<{
+      readonly bot_id: string | null;
+      readonly inherits_bot_defaults: number;
+    }>`SELECT bot_id, inherits_bot_defaults FROM scheduled_tasks WHERE task_id = 'task-bot-clear'`;
+    assert.isNull(task?.bot_id);
+    assert.equal(task?.inherits_bot_defaults, 0);
   }).pipe(Effect.provide(layerStore)),
 );

@@ -407,6 +407,8 @@ import {
   BotDeleteResult,
   BotError,
   BotGetInput,
+  BotAgentSwitchInput,
+  BotAgentSwitchResult,
   BotGetResult,
   BotHomeFile,
   BotHomeFileReadInput,
@@ -426,6 +428,8 @@ import {
   BotMentionInput,
   BotMentionResult,
   BotMutationResult,
+  BotRunListInput,
+  BotRunListResult,
   BotSendInput,
   BotSendResult,
   BotUpsertInput,
@@ -622,11 +626,13 @@ export const WS_METHODS = {
   botHomeFileWrite: "bots.homeFile.write",
   botHomeFileRevisions: "bots.homeFile.revisions",
   botsSend: "bots.send",
+  botsSwitchAgent: "bots.switchAgent",
   botsItemsSubscribe: "bots.items.subscribe",
   botsItemUpsert: "bots.item.upsert",
   botsItemDelete: "bots.item.delete",
   botsItemHandoff: "bots.item.handoff",
   botsMention: "bots.mention",
+  botsRunsSubscribe: "bots.runs.subscribe",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
@@ -2274,6 +2280,12 @@ const WsBotsSendRpc = Rpc.make(WS_METHODS.botsSend, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsSwitchAgentRpc = Rpc.make(WS_METHODS.botsSwitchAgent, {
+  payload: BotAgentSwitchInput,
+  success: BotAgentSwitchResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsBotsItemsSubscribeRpc = Rpc.make(WS_METHODS.botsItemsSubscribe, {
   payload: BotItemListInput,
   success: BotItemListResult,
@@ -2303,6 +2315,13 @@ const WsBotsMentionRpc = Rpc.make(WS_METHODS.botsMention, {
   payload: BotMentionInput,
   success: BotMentionResult,
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsRunsSubscribeRpc = Rpc.make(WS_METHODS.botsRunsSubscribe, {
+  payload: BotRunListInput,
+  success: BotRunListResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+  stream: true,
 });
 
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
@@ -2419,11 +2438,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotHomeFileWriteRpc,
   WsBotHomeFileRevisionsRpc,
   WsBotsSendRpc,
+  WsBotsSwitchAgentRpc,
   WsBotsItemsSubscribeRpc,
   WsBotsItemUpsertRpc,
   WsBotsItemDeleteRpc,
   WsBotsItemHandoffRpc,
   WsBotsMentionRpc,
+  WsBotsRunsSubscribeRpc,
   WsSmalltalkSubscribeRpc,
   WsSmalltalkGetRpc,
   WsSmalltalkMutateRpc,

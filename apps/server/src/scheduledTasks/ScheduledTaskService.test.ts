@@ -356,6 +356,45 @@ it.effect(
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
+it.effect("refreshes scheduled tasks when bot defaults change", () =>
+  Effect.gen(function* () {
+    const botChanged = yield* Deferred.make<void>();
+    const emptyBots = { bots: [], threads: [] } as never;
+    const layer = ScheduledTaskService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ManagedPolicy.layerTest(),
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+          Layer.mock(BotStore.BotStore)({
+            subscribe: () =>
+              Stream.concat(
+                Stream.make(emptyBots),
+                Stream.fromEffect(Deferred.await(botChanged)).pipe(Stream.map(() => emptyBots)),
+              ),
+          }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: () => Effect.succeed(false),
+          }),
+          NodeCrypto.layer,
+          Scheduler.layer,
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const fiber = yield* service
+        .subscribeList()
+        .pipe(Stream.take(2), Stream.runCollect, Effect.forkChild);
+      yield* Deferred.succeed(botChanged, undefined);
+      const snapshots = yield* Fiber.join(fiber);
+      assert.lengthOf(snapshots, 2);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
 it.effect("thread cleanup notifies subscribers and a finishing run cannot recreate the task", () =>
   Effect.gen(function* () {
     const started = yield* Deferred.make<void>();
@@ -376,7 +415,7 @@ it.effect("thread cleanup notifies subscribers and a finishing run cannot recrea
               ),
             getThreadShell: () => Effect.succeed(threadShell(ProjectId.make("project:test"))),
           }),
-          Layer.mock(BotStore.BotStore)({}),
+          Layer.mock(BotStore.BotStore)({ subscribe: () => Stream.empty }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
@@ -477,7 +516,7 @@ it.effect.each([
                 } as never),
               ),
           }),
-          Layer.mock(BotStore.BotStore)({}),
+          Layer.mock(BotStore.BotStore)({ subscribe: () => Stream.empty }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
@@ -549,7 +588,7 @@ it.effect("a one-time task is removed once its turn completes", () =>
                 Effect.as({ threadId: input.threadId, run, timedOut: false } as never),
               ),
           }),
-          Layer.mock(BotStore.BotStore)({}),
+          Layer.mock(BotStore.BotStore)({ subscribe: () => Stream.empty }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
@@ -623,7 +662,7 @@ it.effect("a paused one-time task run by hand before its time is kept", () =>
                 Effect.as({ threadId: input.threadId, run, timedOut: false } as never),
               ),
           }),
-          Layer.mock(BotStore.BotStore)({}),
+          Layer.mock(BotStore.BotStore)({ subscribe: () => Stream.empty }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
@@ -1013,7 +1052,7 @@ it.effect("refuses saving an enabled task above the policy ceiling", () =>
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getThreadShell: () => Effect.succeed(threadShell(ProjectId.make("project:test"))),
           }),
-          Layer.mock(BotStore.BotStore)({}),
+          Layer.mock(BotStore.BotStore)({ subscribe: () => Stream.empty }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
@@ -1265,6 +1304,13 @@ it.effect(
       const project = ProjectId.make("project:bot-home");
       const otherProject = ProjectId.make("project:other");
       const state = { bot: testBot(), nonGit: true };
+      const secondBot = testBot({
+        id: BotId.make("bot-scheduled-two"),
+        name: "Second",
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      });
       const layer = ScheduledTaskService.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
@@ -1277,7 +1323,10 @@ it.effect(
               getThreadShell: () => Effect.succeed(null),
             }),
             Layer.mock(BotStore.BotStore)({
-              find: (botId) => Effect.succeed(botId === state.bot.id ? state.bot : null),
+              find: (botId) =>
+                Effect.succeed(
+                  botId === state.bot.id ? state.bot : botId === secondBot.id ? secondBot : null,
+                ),
               contextSnapshot: () => Effect.succeed(testSnapshot(state.bot)),
               findThreadAssociation: () => Effect.succeed(null),
               recordThreadAssociation: () => Effect.void,
@@ -1309,6 +1358,101 @@ it.effect(
         assert.equal(root.task.runtimeMode, "auto-accept-edits");
         assert.equal(root.task.interactionMode, "plan");
         assert.deepEqual(root.task.workspaceStrategy, { type: "root" });
+        assert.isTrue(root.task.inheritsBotDefaults);
+
+        const explicitModel = yield* service.upsert({
+          ...base,
+          id: ScheduledTaskId.make("task:bot-explicit-model"),
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        });
+        assert.isFalse(explicitModel.task.inheritsBotDefaults);
+        assert.equal(explicitModel.task.modelSelection.model, "gpt-5.4");
+
+        const savedExplicit = yield* service.upsert({
+          ...base,
+          id: ScheduledTaskId.make("task:bot-explicit-model"),
+          projectId: project,
+        });
+        assert.isFalse(savedExplicit.task.inheritsBotDefaults);
+        assert.equal(savedExplicit.task.modelSelection.model, "gpt-5.4");
+
+        const savedInheriting = yield* service.upsert({
+          ...base,
+          id: ScheduledTaskId.make("task:bot-root"),
+          projectId: project,
+        });
+        assert.isTrue(savedInheriting.task.inheritsBotDefaults);
+
+        const resentInheriting = yield* service.upsert({
+          ...base,
+          id: savedInheriting.task.id,
+          modelSelection: state.bot.modelSelection,
+          runtimeMode: state.bot.runtimeMode,
+          interactionMode: state.bot.interactionMode,
+        });
+        assert.isTrue(resentInheriting.task.inheritsBotDefaults);
+
+        const reassignedExplicit = yield* service.upsert({
+          ...base,
+          id: ScheduledTaskId.make("task:bot-explicit-model"),
+          botId: secondBot.id,
+        });
+        assert.isTrue(reassignedExplicit.task.inheritsBotDefaults);
+        assert.deepEqual(reassignedExplicit.task.modelSelection, secondBot.modelSelection);
+        assert.equal(reassignedExplicit.task.runtimeMode, secondBot.runtimeMode);
+        assert.equal(reassignedExplicit.task.interactionMode, secondBot.interactionMode);
+
+        const inheritingTask = yield* service.upsert({
+          ...base,
+          id: ScheduledTaskId.make("task:bot-reassign"),
+        });
+        const reassigned = yield* service.upsert({
+          ...base,
+          id: inheritingTask.task.id,
+          botId: secondBot.id,
+        });
+        assert.equal(reassigned.task.botId, secondBot.id);
+        assert.isTrue(reassigned.task.inheritsBotDefaults);
+        assert.deepEqual(reassigned.task.modelSelection, secondBot.modelSelection);
+        assert.equal(reassigned.task.runtimeMode, secondBot.runtimeMode);
+        assert.equal(reassigned.task.interactionMode, secondBot.interactionMode);
+
+        const overridden = yield* service.upsert({
+          ...base,
+          id: inheritingTask.task.id,
+          botId: secondBot.id,
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        });
+        assert.isFalse(overridden.task.inheritsBotDefaults);
+        assert.equal(overridden.task.modelSelection.model, "gpt-5.4");
+        assert.equal(overridden.task.runtimeMode, secondBot.runtimeMode);
+        assert.equal(overridden.task.interactionMode, secondBot.interactionMode);
+
+        const paused = yield* service.setEnabled({ id: root.task.id, enabled: false });
+        assert.isFalse(paused.task.enabled);
+        const editedWhilePaused = yield* service.upsert({
+          ...base,
+          id: root.task.id,
+          title: "Edited while paused",
+          enabled: false,
+          projectId: project,
+        });
+        assert.equal(editedWhilePaused.task.title, "Edited while paused");
+        assert.isTrue(editedWhilePaused.task.inheritsBotDefaults);
+        const resumed = yield* service.setEnabled({ id: root.task.id, enabled: true });
+        assert.isTrue(resumed.task.enabled);
+
+        const nonBot = yield* service.upsert({
+          ...base,
+          id: ScheduledTaskId.make("task:non-bot"),
+          botId: null,
+          projectId: otherProject,
+          workspaceStrategy: { type: "root" },
+          modelSelection: state.bot.modelSelection,
+          runtimeMode: "auto",
+          interactionMode: "default",
+        });
+        assert.isFalse(nonBot.task.inheritsBotDefaults);
 
         const mismatch = yield* service
           .upsert({
@@ -1366,6 +1510,7 @@ it.effect("bot tasks inject full context once and only send changed context to b
     const launches: Array<Record<string, unknown>> = [];
     const sends: Array<{ threadId: ThreadId; text: string }> = [];
     const associations = new Map<string, { botId: BotId; kind: string; contextHash: string }>();
+    const recordedRuns: Array<BotStore.BotRunRecordInput> = [];
     const state = { snapshot: testSnapshot(bot) };
     const layer = ScheduledTaskService.layer.pipe(
       Layer.provide(
@@ -1407,6 +1552,12 @@ it.effect("bot tasks inject full context once and only send changed context to b
                   contextHash: input.contextHash ?? "",
                 });
               }),
+            recordRun: (input) =>
+              Effect.sync(() => {
+                recordedRuns.push(input);
+                return {} as never;
+              }),
+            finishRun: () => Effect.void,
           }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
@@ -1440,6 +1591,13 @@ it.effect("bot tasks inject full context once and only send changed context to b
         kind: "scheduled",
         contextHash: state.snapshot.hash,
       });
+      assert.lengthOf(recordedRuns, 1);
+      assert.equal(recordedRuns[0]?.sourceKind, "automation");
+      assert.equal(recordedRuns[0]?.sourceTaskId, launchTask.task.id);
+      assert.equal(recordedRuns[0]?.threadId, launched);
+      assert.equal(recordedRuns[0]?.status, "running");
+      assert.equal(recordedRuns[0]?.contextHash, state.snapshot.hash);
+      assert.deepEqual(recordedRuns[0]?.modelSelection, bot.modelSelection);
 
       const bound = yield* service.upsert({
         id: ScheduledTaskId.make("task:bot-bound"),
@@ -1479,6 +1637,7 @@ it.effect(
       const launches: Array<{ initialMessage: { text: string } }> = [];
       const sends: string[] = [];
       const associations = new Map<string, { botId: BotId; kind: string; contextHash: string }>();
+      const recordedRuns: Array<BotStore.BotRunRecordInput> = [];
       const snapshot = testSnapshot(bot, {
         soul: { content: "s".repeat(30_000), revision: 1 },
         memory: { content: "m".repeat(30_000), revision: 1 },
@@ -1524,6 +1683,12 @@ it.effect(
                     contextHash: input.contextHash ?? "",
                   });
                 }),
+              recordRun: (input) =>
+                Effect.sync(() => {
+                  recordedRuns.push(input);
+                  return {} as never;
+                }),
+              finishRun: () => Effect.void,
             }),
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
@@ -1574,6 +1739,13 @@ it.effect(
           afterLaunchFailure?.lastRunError,
           "The bot context and message exceed the provider input limit.",
         );
+        const failedRun = recordedRuns.find((run) => run.sourceTaskId === oversized.task.id);
+        assert.equal(failedRun?.status, "failed");
+        assert.equal(
+          failedRun?.error,
+          "The bot context and message exceed the provider input limit.",
+        );
+        assert.isNotNull(failedRun?.finishedAt);
 
         const atLimitPrompt = "r".repeat(120_000);
         const atLimit = yield* service.upsert({
@@ -1611,4 +1783,295 @@ it.effect(
         );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect.each([
+  { status: "completed", expectedStatus: "succeeded", expectedError: undefined },
+  { status: "failed", expectedStatus: "failed", expectedError: "Weekly usage limit reached" },
+  { status: "interrupted", expectedStatus: "cancelled", expectedError: undefined },
+] as const)("finishes an automation bot run when the scheduled turn ends $status", (outcome) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-11-01T07:00:00.000Z"));
+    const bot = testBot();
+    const project = bot.homeProjectId;
+    const boundThreadId = ThreadId.make("thread:bot-outcome");
+    const ended = yield* Deferred.make<void>();
+    const runFinished = yield* Deferred.make<void>();
+    const sent = yield* Ref.make("");
+    const recordedRuns: Array<BotStore.BotRunRecordInput> = [];
+    const finishedRuns: Array<BotStore.BotRunFinishInput> = [];
+    const run = { id: "run:1", status: outcome.status, rootNodeId: "node:root" };
+    const layer = ScheduledTaskService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ManagedPolicy.layerTest(),
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            sendToThread: (input) => Ref.set(sent, input.messageId).pipe(Effect.as({} as never)),
+            getThreadShell: () => Effect.succeed(threadShell(project)),
+            getProjectThreadRecords: () =>
+              Effect.map(
+                Ref.get(sent),
+                (userMessageId) =>
+                  ({
+                    runs: [{ ...run, userMessageId }],
+                    messages: [{ id: userMessageId, runId: "run:1" }],
+                    turnItems: [
+                      {
+                        type: "error",
+                        status: "failed",
+                        runId: "run:1",
+                        nodeId: "node:root",
+                        failure: { message: "Weekly usage limit reached" },
+                      },
+                    ],
+                  }) as never,
+              ),
+            waitForThread: (input) =>
+              Deferred.await(ended).pipe(
+                Effect.as({
+                  threadId: input.threadId,
+                  run: { ...run, id: input.runId, userMessageId: "" },
+                  timedOut: false,
+                } as never),
+              ),
+          }),
+          Layer.mock(BotStore.BotStore)({
+            find: (botId) => Effect.succeed(botId === bot.id ? bot : null),
+            contextSnapshot: () => Effect.succeed(testSnapshot(bot)),
+            findThreadAssociation: () => Effect.succeed(null),
+            recordThreadAssociation: () => Effect.void,
+            recordRun: (input) =>
+              Effect.sync(() => {
+                recordedRuns.push(input);
+                return {} as never;
+              }),
+            finishRun: (input) =>
+              Effect.sync(() => {
+                finishedRuns.push(input);
+              }).pipe(Effect.andThen(Deferred.succeed(runFinished, undefined)), Effect.asVoid),
+          }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: () => Effect.succeed(false),
+          }),
+          NodeCrypto.layer,
+          Scheduler.layer,
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const { task } = yield* service.upsert({
+        id: ScheduledTaskId.make(`task:bot-outcome-${outcome.status}`),
+        title: "Bot outcome",
+        prompt: "Check status",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 600_000 },
+        botId: bot.id,
+        threadId: boundThreadId,
+      });
+      yield* service.runNow({ id: task.id });
+      assert.lengthOf(recordedRuns, 1);
+      assert.equal(recordedRuns[0]?.sourceKind, "automation");
+      assert.equal(recordedRuns[0]?.sourceTaskId, task.id);
+      assert.equal(recordedRuns[0]?.threadId, boundThreadId);
+      assert.equal(recordedRuns[0]?.status, "running");
+      assert.isUndefined(recordedRuns[0]?.finishedAt);
+
+      yield* Deferred.succeed(ended, undefined);
+      yield* Deferred.await(runFinished);
+      assert.lengthOf(finishedRuns, 1);
+      assert.equal(finishedRuns[0]?.status, outcome.expectedStatus);
+      assert.equal(finishedRuns[0]?.error, outcome.expectedError);
+      assert.isNotNull(finishedRuns[0]?.finishedAt);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("finishes a bot run when its scheduled task is deleted before dispatch completes", () =>
+  Effect.gen(function* () {
+    const bot = testBot();
+    const project = bot.homeProjectId;
+    const boundThreadId = ThreadId.make("thread:bot-deleted-task");
+    const started = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const finished = yield* Deferred.make<BotStore.BotRunFinishInput>();
+    const sent = yield* Ref.make("");
+    const recordedRuns: Array<BotStore.BotRunRecordInput> = [];
+    const layer = ScheduledTaskService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ManagedPolicy.layerTest(),
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            sendToThread: (input) =>
+              Ref.set(sent, input.messageId).pipe(
+                Effect.andThen(Deferred.succeed(started, undefined)),
+                Effect.andThen(Deferred.await(release)),
+                Effect.as({} as never),
+              ),
+            getThreadShell: () => Effect.succeed(threadShell(project)),
+            getProjectThreadRecords: () =>
+              Effect.map(
+                Ref.get(sent),
+                (userMessageId) =>
+                  ({
+                    runs: [{ id: "run:1", status: "completed", userMessageId }],
+                    messages: [],
+                    turnItems: [],
+                  }) as never,
+              ),
+            waitForThread: (input) =>
+              Effect.succeed({
+                threadId: input.threadId,
+                run: { id: input.runId, status: "completed", userMessageId: "" },
+                timedOut: false,
+              } as never),
+          }),
+          Layer.mock(BotStore.BotStore)({
+            find: (botId) => Effect.succeed(botId === bot.id ? bot : null),
+            contextSnapshot: () => Effect.succeed(testSnapshot(bot)),
+            findThreadAssociation: () => Effect.succeed(null),
+            recordThreadAssociation: () => Effect.void,
+            recordRun: (input) =>
+              Effect.sync(() => {
+                recordedRuns.push(input);
+                return {} as never;
+              }),
+            finishRun: (input) => Deferred.succeed(finished, input).pipe(Effect.asVoid),
+          }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: () => Effect.succeed(false),
+          }),
+          NodeCrypto.layer,
+          Scheduler.layer,
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const { task } = yield* service.upsert({
+        id: ScheduledTaskId.make("task:bot-deleted-task"),
+        title: "Deleted task",
+        prompt: "Check status",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 600_000 },
+        botId: bot.id,
+        threadId: boundThreadId,
+      });
+      const running = yield* service.runNow({ id: task.id }).pipe(Effect.forkChild);
+      yield* Deferred.await(started);
+      yield* service.delete({ id: task.id });
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(running);
+      const outcome = yield* Deferred.await(finished);
+      assert.lengthOf(recordedRuns, 1);
+      assert.equal(recordedRuns[0]?.status, "running");
+      assert.equal(outcome.status, "succeeded");
+      assert.isNotNull(outcome.finishedAt);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect.each([
+  {
+    issue: "thread is missing",
+    shellExists: false,
+    timedOut: false,
+    expectedError: "The bot thread no longer exists.",
+  },
+  {
+    issue: "outcome wait times out",
+    shellExists: true,
+    timedOut: true,
+    expectedError: "Timed out waiting for the bot run to finish.",
+  },
+] as const)("fails a bot run when its $issue", (scenario) =>
+  Effect.gen(function* () {
+    const bot = testBot();
+    const project = bot.homeProjectId;
+    const boundThreadId = ThreadId.make(`thread:bot-untracked-${scenario.shellExists}`);
+    const finished = yield* Deferred.make<BotStore.BotRunFinishInput>();
+    const sent = yield* Ref.make("");
+    const threadAvailable = yield* Ref.make(true);
+    const recordedRuns: Array<BotStore.BotRunRecordInput> = [];
+    const layer = ScheduledTaskService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ManagedPolicy.layerTest(),
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            sendToThread: (input) =>
+              Ref.set(sent, input.messageId).pipe(
+                Effect.andThen(
+                  scenario.shellExists ? Effect.void : Ref.set(threadAvailable, false),
+                ),
+                Effect.as({} as never),
+              ),
+            getThreadShell: () =>
+              Effect.map(Ref.get(threadAvailable), (available) =>
+                available ? threadShell(project) : null,
+              ),
+            getProjectThreadRecords: () =>
+              Effect.map(
+                Ref.get(sent),
+                (userMessageId) =>
+                  ({
+                    runs: [{ id: "run:1", status: "running", userMessageId }],
+                    messages: [],
+                    turnItems: [],
+                  }) as never,
+              ),
+            waitForThread: (input) =>
+              Effect.succeed({
+                threadId: input.threadId,
+                run: { id: input.runId, status: "running", userMessageId: "" },
+                timedOut: scenario.timedOut,
+              } as never),
+          }),
+          Layer.mock(BotStore.BotStore)({
+            find: (botId) => Effect.succeed(botId === bot.id ? bot : null),
+            contextSnapshot: () => Effect.succeed(testSnapshot(bot)),
+            findThreadAssociation: () => Effect.succeed(null),
+            recordThreadAssociation: () => Effect.void,
+            recordRun: (input) =>
+              Effect.sync(() => {
+                recordedRuns.push(input);
+                return {} as never;
+              }),
+            finishRun: (input) => Deferred.succeed(finished, input).pipe(Effect.asVoid),
+          }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: () => Effect.succeed(false),
+          }),
+          NodeCrypto.layer,
+          Scheduler.layer,
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const { task } = yield* service.upsert({
+        id: ScheduledTaskId.make(`task:bot-untracked-${scenario.shellExists}`),
+        title: "Untracked outcome",
+        prompt: "Check status",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 600_000 },
+        botId: bot.id,
+        threadId: boundThreadId,
+      });
+      yield* service.runNow({ id: task.id });
+      const outcome = yield* Deferred.await(finished);
+      assert.lengthOf(recordedRuns, 1);
+      assert.equal(recordedRuns[0]?.status, "running");
+      assert.equal(outcome.status, "failed");
+      assert.equal(outcome.error, scenario.expectedError);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

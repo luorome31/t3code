@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
+  BotError,
   EnvironmentId,
   EventId,
   MessageId,
@@ -31,6 +32,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as EnvironmentKeys from "../cloud/environmentKeys.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as BotStore from "../bots/BotStore.ts";
 import {
   PUBLISH_AGENT_ACTIVITY_SECRET,
   RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
@@ -162,6 +164,43 @@ describe("startup agent activity", () => {
     });
     assert.deepStrictEqual(ids, [THREAD_ID, newCompleted, newFailed]);
   });
+
+  it("skips quiet threads unless they wait on the user or failed", () => {
+    const startedAt = DateTime.toEpochMillis(DateTime.makeUnsafe(NOW));
+    const quietRunning = ThreadId.make("quiet-running");
+    const quietCompleted = ThreadId.make("quiet-completed");
+    const quietFailed = ThreadId.make("quiet-failed");
+    const quietWaiting = ThreadId.make("quiet-waiting");
+    const ids = AgentAwarenessRelay.resolveAgentAwarenessRelayActiveThreadIds({
+      environmentId: EnvironmentId.make("relay-env"),
+      startedAt,
+      projects: [{ id: PROJECT_ID, title: "Project" }],
+      threads: [
+        shell({ id: quietRunning, status: "running" }),
+        shell({
+          id: quietCompleted,
+          status: "completed",
+          latestRunCompletedAt: DateTime.makeUnsafe("2026-09-04T12:00:01.000Z"),
+        }),
+        shell({
+          id: quietFailed,
+          status: "failed",
+          latestRunCompletedAt: DateTime.makeUnsafe("2026-09-04T12:00:01.000Z"),
+        }),
+        shell({
+          id: quietWaiting,
+          status: "running",
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("quiet-request"),
+            kind: "command",
+            createdAt: DateTime.makeUnsafe(NOW),
+          },
+        }),
+      ],
+      quietThreadIds: new Set([quietRunning, quietCompleted, quietFailed, quietWaiting]),
+    });
+    assert.deepStrictEqual(ids, [quietFailed, quietWaiting]);
+  });
 });
 
 const makeTestRelay = Effect.fnUntraced(function* (
@@ -172,6 +211,8 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly readShell?: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null>;
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
+    readonly quietThreadIds?: ReadonlySet<ThreadId>;
+    readonly failQuietRead?: boolean;
   } = {},
 ) {
   const values = new Map<string, Uint8Array>(
@@ -334,7 +375,22 @@ const makeTestRelay = Effect.fnUntraced(function* (
       getById: () => Effect.succeedSome(project),
     }),
     Effect.provideService(FetchHttpClient.Fetch, fetch),
-    Effect.provide(NodeCrypto.layer),
+    Effect.provide(
+      Layer.merge(
+        NodeCrypto.layer,
+        Layer.mock(BotStore.BotStore)({
+          isThreadQuiet: (threadId) =>
+            options.failQuietRead === true
+              ? Effect.fail(new BotError({ reason: "storage" }))
+              : Effect.succeed(options.quietThreadIds?.has(threadId) ?? false),
+          listQuietThreadIds: () =>
+            options.failQuietRead === true
+              ? Effect.fail(new BotError({ reason: "storage" }))
+              : Effect.succeed([...(options.quietThreadIds ?? [])]),
+          findThreadAssociation: () => Effect.succeed(null),
+        }),
+      ),
+    ),
   );
   return { relay, secrets, secretReads, currentShell, shellReads, publications, catchUp };
 });
@@ -1245,5 +1301,91 @@ it.effect("catches up after startup without polling after success", () =>
     assert.equal(catchUp.activitySnapshotReads, 3);
     assert.equal(publications.length, 2);
     assert.equal(publications[1]?.state?.threadId, THREAD_ID);
+  }),
+);
+
+it.effect("suppresses quiet bot thread activity but still publishes failures and approvals", () =>
+  Effect.gen(function* () {
+    const quietThreadId = ThreadId.make("relay-quiet-worker");
+    const quietThreadIds = new Set([quietThreadId]);
+    const { relay, currentShell, publications } = yield* makeTestRelay({ quietThreadIds });
+    yield* Ref.set(currentShell, shell({ id: quietThreadId, status: "running" }));
+    yield* relay.publishThread(quietThreadId);
+    assert.lengthOf(publications, 0);
+
+    yield* Ref.set(currentShell, shell({ id: quietThreadId, status: "completed" }));
+    yield* relay.publishThread(quietThreadId);
+    yield* TestClock.adjust("5 seconds");
+    yield* relay.drain;
+    assert.lengthOf(publications, 0);
+
+    yield* Ref.set(
+      currentShell,
+      shell({
+        id: quietThreadId,
+        status: "failed",
+        latestRunCompletedAt: DateTime.makeUnsafe(NOW),
+      }),
+    );
+    yield* relay.publishThread(quietThreadId);
+    yield* Ref.set(
+      currentShell,
+      shell({
+        id: quietThreadId,
+        status: "running",
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("quiet-approval"),
+          kind: "command",
+          createdAt: DateTime.makeUnsafe(NOW),
+        },
+      }),
+    );
+    yield* relay.publishThread(quietThreadId);
+    assert.deepEqual(
+      publications.map((publication) => publication.state?.phase ?? null),
+      ["failed", "waiting_for_approval"],
+    );
+  }),
+);
+
+it.effect("suppresses regular activity when the quiet lookup fails closed", () =>
+  Effect.gen(function* () {
+    const { relay, currentShell, publications } = yield* makeTestRelay({ failQuietRead: true });
+    yield* Ref.set(currentShell, shell({ id: THREAD_ID, status: "running" }));
+    yield* relay.publishThread(THREAD_ID);
+    assert.lengthOf(publications, 0);
+
+    yield* Ref.set(
+      currentShell,
+      shell({
+        id: THREAD_ID,
+        status: "failed",
+        latestRunCompletedAt: DateTime.makeUnsafe(NOW),
+      }),
+    );
+    yield* relay.publishThread(THREAD_ID);
+    assert.deepEqual(
+      publications.map((publication) => publication.state?.phase ?? null),
+      ["failed"],
+    );
+  }),
+);
+
+it.effect("publishes a null tombstone when a quieted thread had a live state", () =>
+  Effect.gen(function* () {
+    const quietThreadIds = new Set<ThreadId>();
+    const { relay, currentShell, publications } = yield* makeTestRelay({ quietThreadIds });
+    yield* relay.publishThread(THREAD_ID);
+    assert.lengthOf(publications, 1);
+
+    quietThreadIds.add(THREAD_ID);
+    yield* Ref.set(currentShell, shell({ status: "completed" }));
+    yield* relay.publishThread(THREAD_ID);
+    yield* TestClock.adjust("5 seconds");
+    yield* relay.drain;
+    assert.deepEqual(
+      publications.map((publication) => publication.state?.phase ?? null),
+      ["running", null],
+    );
   }),
 );

@@ -1,4 +1,6 @@
 import {
+  BotAgentSwitchInput,
+  BotAgentSwitchResult,
   BotGetInput,
   BotGetResult,
   BotItemHandoffInput,
@@ -12,6 +14,8 @@ import {
   BotMemoryAppendResult,
   BotMentionInput,
   BotMentionResult,
+  BotRunListInput,
+  BotRunListResult,
   BotSendInput,
   BotSendResult,
   OrchestratorMcpFailure,
@@ -69,6 +73,32 @@ const BotSendTool = Tool.make("bot_send", {
   .annotate(Tool.Title, "Send to a local bot")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
+
+const BotSwitchAgentTool = Tool.make("bot_switch_agent", {
+  description:
+    "Switch a local bot's agent (model, runtime mode, interaction mode). Applies changed settings to the active Home Chat thread and updates the bot's defaults for new chats and automations. Runtime and interaction modes never exceed yours.",
+  parameters: BotAgentSwitchInput,
+  success: BotAgentSwitchResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Switch a bot agent")
+  .annotate(Tool.Destructive, false);
+
+const BotRunListTool = Tool.make("bot_run_list", {
+  description:
+    "List recent local bot runs, newest first. Pass `botId` to narrow to one bot, and `limit` (1-200, default 100).",
+  parameters: BotRunListInput,
+  success: BotRunListResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "List bot runs")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
 
 const BotMemoryAppendTool = Tool.make("bot_memory_append", {
   description:
@@ -138,6 +168,8 @@ export const BotsToolkit = Toolkit.make(
   BotListTool,
   BotGetTool,
   BotSendTool,
+  BotSwitchAgentTool,
+  BotRunListTool,
   BotMemoryAppendTool,
   BotItemListTool,
   BotItemUpsertTool,

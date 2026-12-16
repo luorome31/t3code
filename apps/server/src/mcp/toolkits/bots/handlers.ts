@@ -10,7 +10,10 @@ import { BotsToolkit } from "./tools.ts";
 const botFailure = (error: BotError) =>
   new OrchestratorMcpFailure({
     code:
-      error.reason === "storage" || error.reason === "send_failed" || error.reason === "not_found"
+      error.reason === "storage" ||
+      error.reason === "send_failed" ||
+      error.reason === "agent_switch_failed" ||
+      error.reason === "not_found"
         ? "orchestration_error"
         : error.reason === "not_bot_thread" || error.reason === "mode_ceiling"
           ? "capability_denied"
@@ -45,6 +48,28 @@ const handlers = {
           { modeCeiling: caller.limits },
         )
         .pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_switch_agent: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      const caller = yield* readCaller();
+      const bots = yield* BotService.BotService;
+      return yield* bots
+        .switchAgent(
+          {
+            ...input,
+            createdBy: "agent",
+            creationSource: "mcp",
+          },
+          { modeCeiling: caller.limits },
+        )
+        .pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_run_list: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      return yield* bots.listRuns(input).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_memory_append: McpToolAccess.actsAsCaller((input) =>

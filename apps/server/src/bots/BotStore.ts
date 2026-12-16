@@ -6,10 +6,12 @@ import {
   BotError,
   BotHandoffId,
   BotItemId,
+  BotRunId,
   BotSettings,
   ModelSelection,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   botItemValidationMessage,
+  botModelSelectionEquals,
   isBotError,
   type Bot,
   type BotContextSnapshot,
@@ -38,9 +40,17 @@ import {
   type BotItemUpsertServiceInput,
   type BotListResult,
   type BotMutationResult,
+  type BotRun,
+  type BotRunListInput,
+  type BotRunListResult,
+  type BotRunSourceKind,
+  type BotRunStatus,
   type BotThreadAssociation,
   type BotThreadKind,
   type BotUpsertServiceInput,
+  type CommandId,
+  type MessageId,
+  type ScheduledTaskId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -123,6 +133,56 @@ interface BotHandoffRow {
   readonly created_at: string;
 }
 
+interface BotRunRow {
+  readonly run_id: string;
+  readonly bot_id: string;
+  readonly item_id: string | null;
+  readonly source_kind: string;
+  readonly source_task_id: string | null;
+  readonly source_message_id: string | null;
+  readonly source_thread_id: string | null;
+  readonly command_id: string;
+  readonly thread_id: string | null;
+  readonly model_selection_json: string;
+  readonly context_hash: string | null;
+  readonly status: string;
+  readonly started_at: string;
+  readonly finished_at: string | null;
+  readonly error: string | null;
+}
+
+export interface BotRunRecordInput {
+  readonly botId: BotId;
+  readonly itemId?: BotItemId;
+  readonly sourceKind: BotRunSourceKind;
+  readonly sourceTaskId?: ScheduledTaskId;
+  readonly sourceMessageId?: MessageId;
+  readonly sourceThreadId?: ThreadId;
+  readonly commandId: CommandId;
+  readonly threadId?: ThreadId;
+  readonly modelSelection: ModelSelection;
+  readonly contextHash?: string | null;
+  readonly status: BotRunStatus;
+  readonly startedAt: string;
+  readonly finishedAt?: string;
+  readonly error?: string;
+}
+
+export interface BotRunFinishInput {
+  readonly botId: BotId;
+  readonly commandId: CommandId;
+  readonly status: BotRunStatus;
+  readonly finishedAt: string;
+  readonly error?: string | null;
+}
+
+export interface BotDefaultsUpdateInput {
+  readonly botId: BotId;
+  readonly modelSelection?: ModelSelection;
+  readonly runtimeMode?: Bot["runtimeMode"];
+  readonly interactionMode?: Bot["interactionMode"];
+}
+
 const botNotFound = (botId?: BotId) =>
   new BotError({ reason: "not_found", ...(botId === undefined ? {} : { botId }) });
 
@@ -183,6 +243,36 @@ const toHandoff = (row: BotHandoffRow): BotHandoff => ({
   createdAt: row.created_at,
 });
 
+const decodeRunRow = Effect.fnUntraced(
+  function* (row: BotRunRow) {
+    const modelSelection = yield* decodeModelSelectionJson(row.model_selection_json);
+    return {
+      id: row.run_id as BotRunId,
+      botId: row.bot_id as BotId,
+      ...(row.item_id === null ? {} : { itemId: row.item_id as BotItemId }),
+      sourceKind: row.source_kind as BotRunSourceKind,
+      ...(row.source_task_id === null
+        ? {}
+        : { sourceTaskId: row.source_task_id as ScheduledTaskId }),
+      ...(row.source_message_id === null
+        ? {}
+        : { sourceMessageId: row.source_message_id as MessageId }),
+      ...(row.source_thread_id === null
+        ? {}
+        : { sourceThreadId: row.source_thread_id as ThreadId }),
+      commandId: row.command_id as CommandId,
+      ...(row.thread_id === null ? {} : { threadId: row.thread_id as ThreadId }),
+      modelSelection,
+      contextHash: row.context_hash,
+      status: row.status as BotRunStatus,
+      startedAt: row.started_at,
+      ...(row.finished_at === null ? {} : { finishedAt: row.finished_at }),
+      ...(row.error === null ? {} : { error: row.error }),
+    } satisfies BotRun;
+  },
+  (effect) => effect.pipe(Effect.mapError(mapBotError())),
+);
+
 const iso = (value: DateTime.DateTime) => DateTime.formatIso(DateTime.toUtc(value));
 
 const truncateContextText = (content: string, max: number) => {
@@ -198,6 +288,8 @@ const lengthPrefixed = (parts: ReadonlyArray<string>) =>
   parts.map((part) => `${part.length}:${part}`).join("|");
 
 const HOME_REVISION_LIST_LIMIT = 50;
+const BOT_RUN_RETENTION_LIMIT = 200;
+const BOT_RUN_LIST_DEFAULT_LIMIT = 100;
 
 export class BotStore extends Context.Service<
   BotStore,
@@ -208,6 +300,9 @@ export class BotStore extends Context.Service<
     readonly subscribe: () => Stream.Stream<BotListResult, BotError>;
     readonly upsert: (
       input: BotUpsertServiceInput & { readonly id: BotId },
+    ) => Effect.Effect<BotMutationResult, BotError>;
+    readonly updateDefaults: (
+      input: BotDefaultsUpdateInput,
     ) => Effect.Effect<BotMutationResult, BotError>;
     readonly delete: (input: BotDeleteInput) => Effect.Effect<BotDeleteResult, BotError>;
     readonly readHomeFile: (input: BotHomeFileReadInput) => Effect.Effect<BotHomeFile, BotError>;
@@ -251,6 +346,13 @@ export class BotStore extends Context.Service<
     readonly handoffItem: (
       input: BotItemHandoffInput,
     ) => Effect.Effect<BotItemHandoffResult, BotError>;
+    readonly recordRun: (input: BotRunRecordInput) => Effect.Effect<BotRun, BotError>;
+    readonly finishRun: (input: BotRunFinishInput) => Effect.Effect<void, BotError>;
+    readonly listRuns: (input: BotRunListInput) => Effect.Effect<BotRunListResult, BotError>;
+    readonly subscribeRuns: (input: BotRunListInput) => Stream.Stream<BotRunListResult, BotError>;
+    readonly recoverInterruptedRuns: () => Effect.Effect<void, BotError>;
+    readonly isThreadQuiet: (threadId: ThreadId) => Effect.Effect<boolean, BotError>;
+    readonly listQuietThreadIds: () => Effect.Effect<ReadonlyArray<ThreadId>, BotError>;
   }
 >()("t3/bots/BotStore") {}
 
@@ -263,6 +365,7 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const locks = yield* KeyedLock.make<BotId>();
   const changesPubSub = yield* PubSub.sliding<void>(1);
+  const runsPubSub = yield* PubSub.sliding<void>(1);
   const botsRoot = path.join(config.stateDir, "bots");
 
   const hashText = (text: string) =>
@@ -271,6 +374,7 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError((cause) => storageError(cause)));
 
   const notifyChanged = PubSub.publish(changesPubSub, undefined).pipe(Effect.asVoid);
+  const notifyRunsChanged = PubSub.publish(runsPubSub, undefined).pipe(Effect.asVoid);
 
   const writeAtomically = (filePath: string, contents: string) =>
     writeFileStringAtomically({ filePath, contents }).pipe(
@@ -509,80 +613,107 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  const propagateInheritedDefaults = (
+    existing: Bot | null,
+    bot: Bot,
+    modelSelectionJson: string,
+  ) => {
+    if (
+      existing === null ||
+      (botModelSelectionEquals(existing.modelSelection, bot.modelSelection) &&
+        existing.runtimeMode === bot.runtimeMode &&
+        existing.interactionMode === bot.interactionMode)
+    ) {
+      return Effect.void;
+    }
+    return sql`
+      UPDATE scheduled_tasks
+      SET model_selection_json = ${modelSelectionJson},
+          runtime_mode = ${bot.runtimeMode},
+          interaction_mode = ${bot.interactionMode}
+      WHERE bot_id = ${bot.id} AND inherits_bot_defaults = 1
+    `.pipe(Effect.asVoid);
+  };
+
   const upsert = Effect.fn("BotStore.upsert")(
     function* (input: BotUpsertServiceInput & { readonly id: BotId }) {
       const botId = input.id;
-      const rows = yield* findRow(botId);
-      const existing = rows[0] === undefined ? null : yield* decodeBotRow(rows[0]);
-      if (input.requireExisting === true && existing === null) {
-        return yield* botNotFound(botId);
-      }
-      const now = iso(yield* DateTime.now);
-      const settings = input.settings ?? existing?.settings ?? {};
-      const followUpPolicy = input.followUpPolicy ?? existing?.followUpPolicy;
-      const bot: Bot = {
-        id: botId,
-        name: input.name,
-        purpose: input.purpose,
-        homeProjectId: input.homeProjectId,
-        modelSelection: input.modelSelection,
-        runtimeMode: input.runtimeMode,
-        interactionMode: input.interactionMode,
-        workspaceStrategy: input.workspaceStrategy,
-        ...(followUpPolicy === undefined ? {} : { followUpPolicy }),
-        settings,
-        homeThreadId:
-          existing !== null && existing.homeProjectId === input.homeProjectId
-            ? (existing.homeThreadId ?? null)
-            : null,
-        createdAt: existing?.createdAt ?? now,
-        updatedAt: now,
-      };
-      const modelSelectionJson = yield* encodeModelSelectionJson(bot.modelSelection);
-      const workspaceStrategyJson = yield* encodeWorkspaceStrategyJson(bot.workspaceStrategy);
-      const settingsJson = yield* encodeSettingsJson(settings);
-      yield* locks.withLock(
+      const saved = yield* locks.withLock(
         botId,
         Effect.gen(function* () {
+          const rows = yield* findRow(botId);
+          const existing = rows[0] === undefined ? null : yield* decodeBotRow(rows[0]);
+          if (input.requireExisting === true && existing === null) {
+            return yield* botNotFound(botId);
+          }
+          const now = iso(yield* DateTime.now);
+          const settings = input.settings ?? existing?.settings ?? {};
+          const followUpPolicy = input.followUpPolicy ?? existing?.followUpPolicy;
+          const bot: Bot = {
+            id: botId,
+            name: input.name,
+            purpose: input.purpose,
+            homeProjectId: input.homeProjectId,
+            modelSelection: input.modelSelection,
+            runtimeMode: input.runtimeMode,
+            interactionMode: input.interactionMode,
+            workspaceStrategy: input.workspaceStrategy,
+            ...(followUpPolicy === undefined ? {} : { followUpPolicy }),
+            settings,
+            homeThreadId:
+              existing !== null && existing.homeProjectId === input.homeProjectId
+                ? (existing.homeThreadId ?? null)
+                : null,
+            createdAt: existing?.createdAt ?? now,
+            updatedAt: now,
+          };
+          const modelSelectionJson = yield* encodeModelSelectionJson(bot.modelSelection);
+          const workspaceStrategyJson = yield* encodeWorkspaceStrategyJson(bot.workspaceStrategy);
+          const settingsJson = yield* encodeSettingsJson(settings);
           const dir = yield* requireBotHomeDir(botId);
           const dirExisted = yield* pathExists(dir);
           yield* ensureBotDir(botId);
-          const save = Effect.gen(function* () {
-            yield* sql`
-              INSERT INTO bots (
-                bot_id, name, purpose, home_project_id, model_selection_json, runtime_mode,
-                interaction_mode, workspace_strategy_json, settings_json, follow_up_policy,
-                home_thread_id, created_at, updated_at
-              )
-              VALUES (
-                ${bot.id}, ${bot.name}, ${bot.purpose}, ${bot.homeProjectId},
-                ${modelSelectionJson}, ${bot.runtimeMode}, ${bot.interactionMode},
-                ${workspaceStrategyJson}, ${settingsJson}, ${followUpPolicy ?? null},
-                ${bot.homeThreadId ?? null}, ${bot.createdAt}, ${bot.updatedAt}
-              )
-              ON CONFLICT (bot_id) DO UPDATE SET
-                name = excluded.name,
-                purpose = excluded.purpose,
-                home_project_id = excluded.home_project_id,
-                model_selection_json = excluded.model_selection_json,
-                runtime_mode = excluded.runtime_mode,
-                interaction_mode = excluded.interaction_mode,
-                workspace_strategy_json = excluded.workspace_strategy_json,
-                settings_json = excluded.settings_json,
-                follow_up_policy = excluded.follow_up_policy,
-                home_thread_id = excluded.home_thread_id,
-                updated_at = excluded.updated_at
-            `;
-            if (existing !== null && existing.homeProjectId !== input.homeProjectId) {
+          const save = sql.withTransaction(
+            Effect.gen(function* () {
               yield* sql`
-                DELETE FROM bot_threads
-                WHERE bot_id = ${botId} AND kind = 'home'
+                INSERT INTO bots (
+                  bot_id, name, purpose, home_project_id, model_selection_json, runtime_mode,
+                  interaction_mode, workspace_strategy_json, settings_json, follow_up_policy,
+                  home_thread_id, created_at, updated_at
+                )
+                VALUES (
+                  ${bot.id}, ${bot.name}, ${bot.purpose}, ${bot.homeProjectId},
+                  ${modelSelectionJson}, ${bot.runtimeMode}, ${bot.interactionMode},
+                  ${workspaceStrategyJson}, ${settingsJson}, ${followUpPolicy ?? null},
+                  ${bot.homeThreadId ?? null}, ${bot.createdAt}, ${bot.updatedAt}
+                )
+                ON CONFLICT (bot_id) DO UPDATE SET
+                  name = excluded.name,
+                  purpose = excluded.purpose,
+                  home_project_id = excluded.home_project_id,
+                  model_selection_json = excluded.model_selection_json,
+                  runtime_mode = excluded.runtime_mode,
+                  interaction_mode = excluded.interaction_mode,
+                  workspace_strategy_json = excluded.workspace_strategy_json,
+                  settings_json = excluded.settings_json,
+                  follow_up_policy = excluded.follow_up_policy,
+                  home_thread_id = excluded.home_thread_id,
+                  updated_at = excluded.updated_at
               `;
-              yield* sql`
-                UPDATE scheduled_tasks SET bot_id = NULL WHERE bot_id = ${botId}
-              `;
-            }
-          });
+              if (existing !== null && existing.homeProjectId !== input.homeProjectId) {
+                yield* sql`
+                  DELETE FROM bot_threads
+                  WHERE bot_id = ${botId} AND kind = 'home'
+                `;
+                yield* sql`
+                  UPDATE scheduled_tasks
+                  SET bot_id = NULL, inherits_bot_defaults = 0
+                  WHERE bot_id = ${botId}
+                `;
+              }
+              yield* propagateInheritedDefaults(existing, bot, modelSelectionJson);
+            }),
+          );
           yield* save.pipe(
             Effect.catch((cause) =>
               dirExisted
@@ -592,12 +723,62 @@ const make = Effect.gen(function* () {
                     .pipe(Effect.ignore, Effect.andThen(Effect.fail(cause))),
             ),
           );
+          return bot;
         }),
       );
       yield* notifyChanged;
-      return { bot } satisfies BotMutationResult;
+      return { bot: saved } satisfies BotMutationResult;
     },
     (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.id))),
+  );
+
+  const updateDefaults = Effect.fn("BotStore.updateDefaults")(
+    function* (input: BotDefaultsUpdateInput) {
+      const botId = input.botId;
+      const outcome = yield* locks.withLock(
+        botId,
+        Effect.gen(function* () {
+          const rows = yield* findRow(botId);
+          if (rows[0] === undefined) return yield* botNotFound(botId);
+          const existing = yield* decodeBotRow(rows[0]);
+          const modelSelection = input.modelSelection ?? existing.modelSelection;
+          const runtimeMode = input.runtimeMode ?? existing.runtimeMode;
+          const interactionMode = input.interactionMode ?? existing.interactionMode;
+          if (
+            botModelSelectionEquals(existing.modelSelection, modelSelection) &&
+            existing.runtimeMode === runtimeMode &&
+            existing.interactionMode === interactionMode
+          ) {
+            return { bot: existing, changed: false };
+          }
+          const bot: Bot = {
+            ...existing,
+            modelSelection,
+            runtimeMode,
+            interactionMode,
+            updatedAt: iso(yield* DateTime.now),
+          };
+          const modelSelectionJson = yield* encodeModelSelectionJson(bot.modelSelection);
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`
+                UPDATE bots
+                SET model_selection_json = ${modelSelectionJson},
+                    runtime_mode = ${bot.runtimeMode},
+                    interaction_mode = ${bot.interactionMode},
+                    updated_at = ${bot.updatedAt}
+                WHERE bot_id = ${botId}
+              `;
+              yield* propagateInheritedDefaults(existing, bot, modelSelectionJson);
+            }),
+          );
+          return { bot, changed: true };
+        }),
+      );
+      if (outcome.changed) yield* notifyChanged;
+      return { bot: outcome.bot } satisfies BotMutationResult;
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
   );
 
   const deleteBot = Effect.fn("BotStore.delete")(
@@ -611,7 +792,11 @@ const make = Effect.gen(function* () {
           const dir = yield* checkBotDir(botId);
           yield* sql.withTransaction(
             Effect.gen(function* () {
-              yield* sql`UPDATE scheduled_tasks SET bot_id = NULL WHERE bot_id = ${botId}`;
+              yield* sql`
+                UPDATE scheduled_tasks
+                SET bot_id = NULL, inherits_bot_defaults = 0
+                WHERE bot_id = ${botId}
+              `;
               yield* sql`DELETE FROM bot_handoffs WHERE bot_id = ${botId}`;
               yield* sql`DELETE FROM bot_items WHERE bot_id = ${botId}`;
               yield* sql`DELETE FROM bot_home_revisions WHERE bot_id = ${botId}`;
@@ -632,6 +817,7 @@ const make = Effect.gen(function* () {
         }),
       );
       yield* notifyChanged;
+      yield* notifyRunsChanged;
       return { botId } satisfies BotDeleteResult;
     },
     (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
@@ -1259,12 +1445,178 @@ const make = Effect.gen(function* () {
     (effect) => effect.pipe(Effect.mapError(mapBotError())),
   );
 
+  const runIdFor = Effect.fnUntraced(function* (commandId: CommandId) {
+    return BotRunId.make(`bot-run-${(yield* hashText(`bot-run:${commandId}`)).slice(0, 32)}`);
+  });
+
+  const selectRunRow = (runId: BotRunId) =>
+    sql<BotRunRow>`
+      SELECT run_id, bot_id, item_id, source_kind, source_task_id, source_message_id,
+        source_thread_id, command_id, thread_id, model_selection_json, context_hash, status,
+        started_at, finished_at, error
+      FROM bot_runs WHERE run_id = ${runId}
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => storageError(cause)),
+    );
+
+  const recordRun = Effect.fn("BotStore.recordRun")(
+    function* (input: BotRunRecordInput) {
+      const runId = yield* runIdFor(input.commandId);
+      const modelSelectionJson = yield* encodeModelSelectionJson(input.modelSelection);
+      const now = iso(yield* DateTime.now);
+      yield* locks.withLock(
+        input.botId,
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`
+              INSERT INTO bot_runs (
+                run_id, bot_id, item_id, source_kind, source_task_id, source_message_id,
+                source_thread_id, command_id, thread_id, model_selection_json, context_hash,
+                status, started_at, finished_at, error, updated_at
+              )
+              VALUES (
+                ${runId}, ${input.botId}, ${input.itemId ?? null}, ${input.sourceKind},
+                ${input.sourceTaskId ?? null}, ${input.sourceMessageId ?? null},
+                ${input.sourceThreadId ?? null}, ${input.commandId}, ${input.threadId ?? null},
+                ${modelSelectionJson}, ${input.contextHash ?? null}, ${input.status},
+                ${input.startedAt}, ${input.finishedAt ?? null}, ${input.error ?? null}, ${now}
+              )
+              ON CONFLICT (run_id) DO UPDATE SET
+                status = excluded.status,
+                thread_id = COALESCE(excluded.thread_id, bot_runs.thread_id),
+                context_hash = COALESCE(excluded.context_hash, bot_runs.context_hash),
+                finished_at = COALESCE(excluded.finished_at, bot_runs.finished_at),
+                error = excluded.error,
+                updated_at = excluded.updated_at
+            `;
+            yield* sql`
+              DELETE FROM bot_runs
+              WHERE bot_id = ${input.botId}
+                AND run_id NOT IN (
+                  SELECT run_id FROM bot_runs
+                  WHERE bot_id = ${input.botId}
+                  ORDER BY started_at DESC, run_id ASC
+                  LIMIT ${BOT_RUN_RETENTION_LIMIT}
+                )
+            `;
+          }),
+        ),
+      );
+      yield* notifyRunsChanged;
+      const rows = yield* selectRunRow(runId);
+      const row = rows[0];
+      if (row === undefined) {
+        return yield* storageError(new Error("Bot run was not stored."), input.botId);
+      }
+      return yield* decodeRunRow(row);
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const finishRun = Effect.fn("BotStore.finishRun")(
+    function* (input: BotRunFinishInput) {
+      const runId = yield* runIdFor(input.commandId);
+      const updated = yield* locks.withLock(
+        input.botId,
+        sql<{ readonly run_id: string }>`
+          UPDATE bot_runs
+          SET status = ${input.status},
+              finished_at = ${input.finishedAt},
+              error = ${input.error ?? null},
+              updated_at = ${input.finishedAt}
+          WHERE run_id = ${runId} AND bot_id = ${input.botId}
+          RETURNING run_id
+        `,
+      );
+      if (updated.length > 0) yield* notifyRunsChanged;
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const listRuns = Effect.fn("BotStore.listRuns")(
+    function* (input: BotRunListInput) {
+      if (input.botId !== undefined) yield* readBot(input.botId);
+      const rows = yield* sql<BotRunRow>`
+        SELECT run_id, bot_id, item_id, source_kind, source_task_id, source_message_id,
+          source_thread_id, command_id, thread_id, model_selection_json, context_hash, status,
+          started_at, finished_at, error
+        FROM bot_runs
+        ${input.botId === undefined ? sql`` : sql`WHERE bot_id = ${input.botId}`}
+        ORDER BY started_at DESC, run_id ASC
+        LIMIT ${input.limit ?? BOT_RUN_LIST_DEFAULT_LIMIT}
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) => storageError(cause, input.botId)),
+      );
+      const runs = yield* Effect.forEach(rows, decodeRunRow, { concurrency: 1 });
+      return { runs } satisfies BotRunListResult;
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const subscribeRuns = (input: BotRunListInput) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(runsPubSub);
+        return Stream.concat(
+          Stream.fromEffect(listRuns(input)),
+          Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => listRuns(input))),
+        );
+      }),
+    );
+
+  const isThreadQuiet = Effect.fn("BotStore.isThreadQuiet")(
+    function* (threadId: ThreadId) {
+      const association = yield* findThreadAssociation(threadId);
+      return association !== null && association.kind !== "home";
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
+  const listQuietThreadIds = Effect.fn("BotStore.listQuietThreadIds")(
+    function* () {
+      const rows = yield* sql<{ readonly thread_id: string }>`
+        SELECT DISTINCT thread_id FROM bot_threads WHERE kind <> 'home'
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) => storageError(cause)),
+      );
+      return rows.map((row) => row.thread_id as ThreadId);
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
+  const recoverInterruptedRuns = Effect.fn("BotStore.recoverInterruptedRuns")(
+    function* () {
+      const now = iso(yield* DateTime.now);
+      const rows = yield* sql<{ readonly run_id: string }>`
+        UPDATE bot_runs
+        SET status = 'failed',
+            finished_at = ${now},
+            error = 'Run was interrupted by a server restart.',
+            updated_at = ${now}
+        WHERE status IN ('queued', 'running', 'waiting', 'needs_you')
+        RETURNING run_id
+      `.pipe(Effect.mapError((cause) => storageError(cause)));
+      if (rows.length > 0) yield* notifyRunsChanged;
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
+  yield* recoverInterruptedRuns().pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not recover interrupted bot runs.", { cause }),
+    ),
+  );
+
   return BotStore.of({
     list,
     get,
     find,
     subscribe,
     upsert,
+    updateDefaults,
     delete: deleteBot,
     readHomeFile,
     writeHomeFile,
@@ -1280,6 +1632,13 @@ const make = Effect.gen(function* () {
     upsertItem,
     deleteItem,
     handoffItem,
+    recordRun,
+    finishRun,
+    listRuns,
+    subscribeRuns,
+    recoverInterruptedRuns,
+    isThreadQuiet,
+    listQuietThreadIds,
   });
 });
 

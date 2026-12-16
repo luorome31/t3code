@@ -77,6 +77,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.botsDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.botHomeFileWrite]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsSend]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsSwitchAgent]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsItemUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsItemDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsItemHandoff]: AuthOrchestrationOperateScope,

@@ -41,6 +41,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as BotStore from "../bots/BotStore.ts";
 import {
   isAgentActivityPublishingEnabledValue,
   PUBLISH_AGENT_ACTIVITY_SECRET,
@@ -392,15 +393,24 @@ function terminalWorkSinceStart(thread: AgentAwarenessThread, startedAt: number)
   );
 }
 
+function quietActionablePhase(phase: RelayAgentActivityState["phase"]): boolean {
+  return phase === "waiting_for_approval" || phase === "waiting_for_input" || phase === "failed";
+}
+
 export function resolveAgentAwarenessRelayActiveThreadIds(input: {
   readonly environmentId: EnvironmentId;
   readonly startedAt: number;
   readonly projects: ReadonlyArray<Pick<Project, "id" | "title">>;
   readonly threads: ReadonlyArray<AgentAwarenessThread>;
+  readonly quietThreadIds?: ReadonlySet<ThreadId>;
 }): ReadonlyArray<ThreadId> {
   const projectById = new Map(input.projects.map((project) => [project.id, project]));
   return input.threads
     .filter((thread) => {
+      if (input.quietThreadIds?.has(thread.id)) {
+        const actionable = thread.pendingRuntimeRequest !== null || thread.status === "failed";
+        if (!actionable) return false;
+      }
       // Publishing a waiting subagent republishes its top-level thread.
       if (subagentAwaitsUser(thread)) return true;
       const project = projectById.get(thread.projectId);
@@ -428,6 +438,18 @@ export const make = Effect.gen(function* () {
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
+  const botStore = yield* BotStore.BotStore;
+  const isThreadQuiet = (threadId: ThreadId) =>
+    botStore
+      .isThreadQuiet(threadId)
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning(
+            "Could not determine whether the thread belongs to a quiet bot; treating it as quiet.",
+            { threadId, cause },
+          ).pipe(Effect.as(true)),
+        ),
+      );
   const random = yield* SecureRandom.SecureRandom;
   const signingKey = yield* EnvironmentSigningKey;
   const scope = yield* Effect.scope;
@@ -596,14 +618,24 @@ export const make = Effect.gen(function* () {
     const project = Option.isSome(thread)
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();
-    const snapshot = resolveAgentAwarenessRelayPublishSnapshot({
+    let snapshot = resolveAgentAwarenessRelayPublishSnapshot({
       environmentId,
       thread,
       project,
       pendingSubagentRequest: yield* currentSubagentRequestFor(threadId),
     });
-    const publishIdentity = agentAwarenessPublishIdentity(snapshot.state, snapshot.subagentWait);
     const publishedStateByThread = yield* Ref.get(publishedStateByThreadRef);
+    const quiet = yield* isThreadQuiet(threadId);
+    if (quiet) {
+      const suppressed = snapshot.state !== null && !quietActionablePhase(snapshot.state.phase);
+      if (snapshot.state === null || suppressed) {
+        if (!hasLivePublishedState(publishedStateByThread, threadId)) return;
+        if (suppressed) {
+          snapshot = { ...snapshot, state: null, subagentWait: null };
+        }
+      }
+    }
+    const publishIdentity = agentAwarenessPublishIdentity(snapshot.state, snapshot.subagentWait);
     if (
       (snapshot.state?.phase === "completed" || snapshot.state?.phase === "failed") &&
       !hasLivePublishedState(publishedStateByThread, threadId)
@@ -884,11 +916,28 @@ export const make = Effect.gen(function* () {
       ),
       (thread) => readAwarenessThread(thread.id),
     );
+    const candidateThreads = [
+      ...activitySnapshot.threads,
+      ...liveChildren.filter((thread) => thread !== null),
+    ];
+    const candidateThreadIds = new Set(candidateThreads.map((thread) => thread.id));
+    const quietThreadIds = yield* botStore.listQuietThreadIds().pipe(
+      Effect.map(
+        (threadIds) => new Set(threadIds.filter((threadId) => candidateThreadIds.has(threadId))),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning(
+          "Could not read quiet bot threads; suppressing catch-up activity until the next read.",
+          { cause },
+        ).pipe(Effect.as(new Set(candidateThreadIds))),
+      ),
+    );
     const activeThreadIds = resolveAgentAwarenessRelayActiveThreadIds({
       environmentId,
       startedAt,
       projects: projectSnapshot.projects,
-      threads: [...activitySnapshot.threads, ...liveChildren.filter((thread) => thread !== null)],
+      threads: candidateThreads,
+      quietThreadIds,
     });
     if (activeThreadIds.length === 0) {
       yield* Effect.logDebug("agent activity snapshot has no publishable threads");

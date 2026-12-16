@@ -247,6 +247,7 @@ export const ScheduledTask = Schema.Struct({
   schedule: ScheduledTaskSchedule,
   projectId: ProjectId,
   botId: Schema.optional(Schema.NullOr(BotId)),
+  inheritsBotDefaults: Schema.optional(Schema.Boolean),
   threadId: Schema.NullOr(ThreadId),
   threadMode: Schema.optional(ScheduledTaskThreadMode),
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,

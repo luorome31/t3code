@@ -7,6 +7,8 @@ import {
   BOT_MEMORY_APPEND_MAX_CHARS,
   BOT_SOUL_MAX_CHARS,
   Bot,
+  BotAgentSwitchInput,
+  BotAgentSwitchServiceInput,
   BotError,
   BotHomeFileWriteInput,
   BotItem,
@@ -16,7 +18,9 @@ import {
   BotSendInput,
   BotThreadAssociation,
   BotUpsertInput,
+  botModelSelectionEquals,
 } from "./bot.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
 import { BotId, BotItemId } from "./baseSchemas.ts";
 import { ScheduledTask, ScheduledTaskUpsertInput } from "./scheduledTask.ts";
 
@@ -33,6 +37,8 @@ const decodeBotItem = Schema.decodeSync(BotItem);
 const decodeBotItemUpsertInput = Schema.decodeSync(BotItemUpsertInput);
 const decodeBotItemUpsertInputUnknown = Schema.decodeUnknownSync(BotItemUpsertInput);
 const decodeBotMentionInputUnknown = Schema.decodeUnknownSync(BotMentionInput);
+const decodeBotAgentSwitchInputUnknown = Schema.decodeUnknownSync(BotAgentSwitchInput);
+const decodeBotAgentSwitchServiceInput = Schema.decodeUnknownSync(BotAgentSwitchServiceInput);
 const decodeBot = Schema.decodeUnknownSync(Bot);
 const decodeBotThreadAssociation = Schema.decodeUnknownSync(BotThreadAssociation);
 
@@ -87,6 +93,26 @@ describe("bot contracts", () => {
     expect(decoded).not.toHaveProperty("commandId");
     expect(decoded).not.toHaveProperty("createdBy");
     expect(decoded).not.toHaveProperty("creationSource");
+    const switchRaw: unknown = {
+      botId: "bot-1",
+      modelSelection: { instanceId: "codex", model: "gpt-5" },
+      runtimeMode: "auto",
+      clientRequestId: "retry-switch",
+      commandId: "forged-command",
+      createdBy: "agent",
+      creationSource: "mcp",
+    };
+    expect(decodeBotAgentSwitchInputUnknown(switchRaw)).toEqual({
+      botId: "bot-1",
+      modelSelection: { instanceId: "codex", model: "gpt-5" },
+      runtimeMode: "auto",
+      clientRequestId: "retry-switch",
+    });
+    expect(decodeBotAgentSwitchServiceInput(switchRaw)).toMatchObject({
+      commandId: "forged-command",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
   });
 
   it("lets a person rewrite both home files within their size limits", () => {
@@ -327,6 +353,42 @@ describe("bot contracts", () => {
         updatedAt: "2026-11-01T00:00:00.000Z",
       }).sourceThreadId,
     ).toBe("thread-1");
+  });
+
+  it("compares model selections independently of option order and empty options", () => {
+    const instanceId = ProviderInstanceId.make("codex");
+    expect(
+      botModelSelectionEquals(
+        {
+          instanceId,
+          model: "gpt-5",
+          options: [
+            { id: "effort", value: "high" },
+            { id: "fast", value: true },
+          ],
+        },
+        {
+          instanceId,
+          model: "gpt-5",
+          options: [
+            { id: "fast", value: true },
+            { id: "effort", value: "high" },
+          ],
+        },
+      ),
+    ).toBe(true);
+    expect(
+      botModelSelectionEquals(
+        { instanceId, model: "gpt-5", options: [] },
+        { instanceId, model: "gpt-5" },
+      ),
+    ).toBe(true);
+    expect(
+      botModelSelectionEquals(
+        { instanceId, model: "gpt-5", options: [{ id: "fast", value: true }] },
+        { instanceId, model: "gpt-5", options: [{ id: "fast", value: false }] },
+      ),
+    ).toBe(false);
   });
 
   it("derives a user-facing message for each bot error reason", () => {

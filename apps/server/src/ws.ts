@@ -2408,11 +2408,13 @@ export const layerWsRpc = (
         [WS_METHODS.botHomeFileWrite]: (input) => bots.writeHomeFile(input),
         [WS_METHODS.botHomeFileRevisions]: (input) => bots.homeFileRevisions(input),
         [WS_METHODS.botsSend]: (input) => bots.send(input),
+        [WS_METHODS.botsSwitchAgent]: (input) => bots.switchAgent(input),
         [WS_METHODS.botsItemsSubscribe]: (input) => bots.subscribeItems(input),
         [WS_METHODS.botsItemUpsert]: (input) => bots.upsertItem(input),
         [WS_METHODS.botsItemDelete]: (input) => bots.deleteItem(input),
         [WS_METHODS.botsItemHandoff]: (input) => bots.handoffItem(input),
         [WS_METHODS.botsMention]: (input) => bots.mention(input),
+        [WS_METHODS.botsRunsSubscribe]: (input) => bots.subscribeRuns(input),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),

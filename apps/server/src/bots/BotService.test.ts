@@ -11,11 +11,15 @@ import {
   ThreadId,
   isBotError,
   type BotUpsertInput,
+  type OrchestrationV2ServerCommand,
   type ProviderInteractionMode,
   type RuntimeMode,
 } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -72,6 +76,7 @@ interface ShellRecord {
   readonly projectId: ProjectId;
   readonly deletedAt: string | null;
   readonly archivedAt: string | null;
+  readonly modelSelection: BotUpsertInput["modelSelection"];
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
 }
@@ -81,6 +86,7 @@ const defaultShell = (threadId: ThreadId): ShellRecord => ({
   projectId,
   deletedAt: null,
   archivedAt: null,
+  modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
   runtimeMode: "full-access",
   interactionMode: "default",
 });
@@ -88,12 +94,19 @@ const defaultShell = (threadId: ThreadId): ShellRecord => ({
 const testLayer = (input?: {
   readonly launches?: Array<CapturedLaunch>;
   readonly sends?: Array<CapturedSend>;
+  readonly dispatches?: Array<OrchestrationV2ServerCommand>;
+  readonly dispatchFailure?: { current: unknown };
+  readonly onDispatch?: (command: OrchestrationV2ServerCommand) => Effect.Effect<void>;
   readonly firstThread?: ThreadId;
   readonly nextThread?: ThreadId;
   readonly sourceThreadId?: ThreadId;
   readonly shell?: { current: ShellRecord | null };
   readonly nonGitProject?: boolean;
   readonly scratchProject?: boolean;
+  readonly waitForThread?: (input: {
+    readonly threadId: ThreadId;
+    readonly runId?: RunId;
+  }) => Effect.Effect<unknown>;
 }) => {
   const projects = Layer.mock(ProjectService.ProjectService)({
     getById: (id) =>
@@ -167,6 +180,28 @@ const testLayer = (input?: {
           delivery: "queued",
         } as never;
       }),
+    waitForThread: (waited) => (input?.waitForThread?.(waited) ?? Effect.never) as never,
+    dispatch: (command) => {
+      input?.dispatches?.push(command);
+      const failure = input?.dispatchFailure?.current;
+      if (failure != null) return Effect.fail(failure as never);
+      return Effect.gen(function* () {
+        yield* input?.onDispatch?.(command) ?? Effect.void;
+        const shell = input?.shell;
+        const current = shell?.current ?? null;
+        const targetThreadId = "threadId" in command ? command.threadId : null;
+        if (shell !== undefined && current !== null && current.id === targetThreadId) {
+          if (command.type === "thread.model-selection.set") {
+            shell.current = { ...current, modelSelection: command.modelSelection };
+          } else if (command.type === "thread.runtime-mode.set") {
+            shell.current = { ...current, runtimeMode: command.runtimeMode };
+          } else if (command.type === "thread.interaction-mode.set") {
+            shell.current = { ...current, interactionMode: command.interactionMode };
+          }
+        }
+        return {} as never;
+      });
+    },
   });
   const store = BotStore.layer.pipe(
     Layer.provideMerge(SqlitePersistence.layerMemory),
@@ -220,6 +255,13 @@ it.effect("starts the home thread with bot context, then injects only changed co
     assert.equal(association?.botId, botId);
     assert.equal(association?.kind, "home");
     assert.equal(association?.contextHash, firstSnapshot.hash);
+    const recordedRuns = yield* store.listRuns({ botId });
+    assert.lengthOf(recordedRuns.runs, 1);
+    assert.equal(recordedRuns.runs[0]?.sourceKind, "manual");
+    assert.equal(recordedRuns.runs[0]?.sourceMessageId, first.messageId);
+    assert.equal(recordedRuns.runs[0]?.threadId, homeThreadId);
+    assert.equal(recordedRuns.runs[0]?.status, "queued");
+    assert.equal(recordedRuns.runs[0]?.contextHash, firstSnapshot.hash);
 
     const second = yield* service.send({ botId, text: "Follow up." });
     assert.equal(second.threadId, homeThreadId);
@@ -560,6 +602,14 @@ it.effect(
       assert.equal(association?.contextHash, snapshot.hash);
       assert.equal(association?.sourceThreadId, sourceThreadId);
       assert.isNull((yield* store.find(botId))?.homeThreadId);
+      const recorded = yield* store.listRuns({ botId });
+      assert.lengthOf(recorded.runs, 1);
+      assert.equal(recorded.runs[0]?.sourceKind, "mention");
+      assert.equal(recorded.runs[0]?.sourceMessageId, mentioned.messageId);
+      assert.equal(recorded.runs[0]?.sourceThreadId, sourceThreadId);
+      assert.equal(recorded.runs[0]?.threadId, workerThreadId);
+      assert.equal(recorded.runs[0]?.status, "queued");
+      assert.equal(recorded.runs[0]?.contextHash, snapshot.hash);
 
       const replay = yield* service.mention(
         {
@@ -724,3 +774,309 @@ it.effect("associates worker threads spawned from a bot thread", () =>
     assert.isNull(yield* store.findThreadAssociation(unrelated));
   }).pipe(Effect.provide(testLayer())),
 );
+
+it.effect(
+  "switches defaults and dispatches only changed commands to the active home thread",
+  () => {
+    const dispatches: Array<OrchestrationV2ServerCommand> = [];
+    const shell = { current: defaultShell(homeThreadId) as ShellRecord | null };
+    return Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      const store = yield* BotStore.BotStore;
+      yield* service.upsert(botInput);
+      yield* store.setHomeThread({ botId, threadId: homeThreadId, contextHash: "hash" });
+
+      const switched = yield* service.switchAgent({
+        botId,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.1" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      });
+      assert.equal(switched.threadId, homeThreadId);
+      assert.isTrue(switched.appliedToThread);
+      assert.equal(switched.bot.modelSelection.model, "gpt-5.1");
+      assert.deepEqual(
+        dispatches.map((command) => command.type),
+        ["thread.model-selection.set"],
+      );
+      const modelCommand = dispatches[0];
+      if (modelCommand?.type === "thread.model-selection.set") {
+        assert.equal(modelCommand.threadId, homeThreadId);
+        assert.equal(modelCommand.modelSelection.model, "gpt-5.1");
+      }
+
+      const unchanged = yield* service.switchAgent({
+        botId,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.1" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      });
+      assert.equal(unchanged.threadId, homeThreadId);
+      assert.isTrue(unchanged.appliedToThread);
+      assert.lengthOf(dispatches, 1);
+
+      shell.current = { ...defaultShell(homeThreadId), runtimeMode: "auto" };
+      const lowered = yield* service.switchAgent(
+        {
+          botId,
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.2" },
+          runtimeMode: "approval-required",
+          interactionMode: "plan",
+          clientRequestId: "switch-lower",
+        },
+        { modeCeiling: { runtimeMode: "auto", interactionMode: "default" } },
+      );
+      assert.equal(lowered.bot.modelSelection.model, "gpt-5.2");
+      assert.equal(lowered.bot.runtimeMode, "approval-required");
+      assert.equal(lowered.bot.interactionMode, "plan");
+      assert.deepEqual(
+        dispatches.slice(1).map((command) => command.type),
+        ["thread.model-selection.set", "thread.runtime-mode.set", "thread.interaction-mode.set"],
+      );
+      const runtimeCommand = dispatches[2];
+      if (runtimeCommand?.type === "thread.runtime-mode.set") {
+        assert.equal(runtimeCommand.runtimeMode, "approval-required");
+      }
+      const interactionCommand = dispatches[3];
+      if (interactionCommand?.type === "thread.interaction-mode.set") {
+        assert.equal(interactionCommand.interactionMode, "plan");
+      }
+      const loweredCommandIds = dispatches.slice(1).map((command) => command.commandId);
+      assert.deepEqual(
+        loweredCommandIds.map((commandId) => commandId.split(":")[2]),
+        ["model", "runtime", "interaction"],
+      );
+
+      shell.current = { ...defaultShell(homeThreadId), runtimeMode: "auto" };
+      yield* service.switchAgent(
+        {
+          botId,
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.2" },
+          runtimeMode: "approval-required",
+          interactionMode: "plan",
+          clientRequestId: "switch-lower",
+        },
+        { modeCeiling: { runtimeMode: "auto", interactionMode: "default" } },
+      );
+      assert.deepEqual(
+        dispatches.slice(4).map((command) => command.commandId),
+        loweredCommandIds,
+      );
+    }).pipe(Effect.provide(testLayer({ dispatches, shell })));
+  },
+);
+
+it.effect("updates only bot defaults when the home thread is archived, deleted, or missing", () => {
+  const dispatches: Array<OrchestrationV2ServerCommand> = [];
+  const shell = { current: defaultShell(homeThreadId) as ShellRecord | null };
+  const noHomeBotId = BotId.make("bot-service-no-home");
+  return Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const store = yield* BotStore.BotStore;
+    yield* service.upsert(botInput);
+    yield* store.setHomeThread({ botId, threadId: homeThreadId, contextHash: "hash" });
+    shell.current = {
+      ...defaultShell(homeThreadId),
+      archivedAt: "2026-11-01T00:00:00.000Z",
+    };
+    const archived = yield* service.switchAgent({
+      botId,
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.1" },
+    });
+    assert.isNull(archived.threadId);
+    assert.isFalse(archived.appliedToThread);
+    assert.equal(archived.bot.modelSelection.model, "gpt-5.1");
+    assert.lengthOf(dispatches, 0);
+
+    shell.current = {
+      ...defaultShell(homeThreadId),
+      deletedAt: "2026-11-01T00:00:00.000Z",
+    };
+    const deleted = yield* service.switchAgent({
+      botId,
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.2" },
+    });
+    assert.isNull(deleted.threadId);
+    assert.isFalse(deleted.appliedToThread);
+    assert.equal(deleted.bot.modelSelection.model, "gpt-5.2");
+    assert.lengthOf(dispatches, 0);
+
+    yield* service.upsert({ ...botInput, id: noHomeBotId });
+    const noHome = yield* service.switchAgent({
+      botId: noHomeBotId,
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.3" },
+    });
+    assert.isNull(noHome.threadId);
+    assert.isFalse(noHome.appliedToThread);
+    assert.equal(noHome.bot.modelSelection.model, "gpt-5.3");
+    assert.lengthOf(dispatches, 0);
+  }).pipe(Effect.provide(testLayer({ dispatches, shell })));
+});
+
+it.effect("reports agent_switch_failed and keeps bot defaults when dispatch fails", () => {
+  const dispatches: Array<OrchestrationV2ServerCommand> = [];
+  const dispatchFailure: { current: unknown } = { current: null };
+  const shell = { current: defaultShell(homeThreadId) as ShellRecord | null };
+  return Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const store = yield* BotStore.BotStore;
+    yield* service.upsert(botInput);
+    yield* store.setHomeThread({ botId, threadId: homeThreadId, contextHash: "hash" });
+    dispatchFailure.current = new Error("dispatch failed");
+    const failed = yield* service
+      .switchAgent({
+        botId,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.1" },
+        runtimeMode: "auto",
+      })
+      .pipe(Effect.flip);
+    assert.isTrue(isBotError(failed));
+    if (isBotError(failed)) assert.equal(failed.reason, "agent_switch_failed");
+    assert.lengthOf(dispatches, 1);
+    const bot = yield* store.find(botId);
+    assert.equal(bot?.modelSelection.model, "gpt-5");
+    assert.equal(bot?.runtimeMode, "full-access");
+  }).pipe(Effect.provide(testLayer({ dispatches, dispatchFailure, shell })));
+});
+
+it.effect("finishes a manual bot run when its thread run completes", () => {
+  const launches: Array<CapturedLaunch> = [];
+  const sends: Array<CapturedSend> = [];
+  return Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const store = yield* BotStore.BotStore;
+    yield* service.upsert(botInput);
+    const completed = yield* Deferred.make<void>();
+    const subscriber = yield* store.subscribeRuns({ botId }).pipe(
+      Stream.runForEach(({ runs }) =>
+        runs.some((run) => run.status === "succeeded")
+          ? Deferred.succeed(completed, undefined)
+          : Effect.void,
+      ),
+      Effect.forkChild({ startImmediately: true }),
+    );
+    const sent = yield* service.send({ botId, text: "Run this." });
+    yield* Deferred.await(completed);
+    yield* Fiber.interrupt(subscriber);
+    const run = (yield* store.listRuns({ botId })).runs.find(
+      (candidate) => candidate.sourceMessageId === sent.messageId,
+    );
+    assert.equal(run?.status, "succeeded");
+    assert.isNotNull(run?.finishedAt);
+  }).pipe(
+    Effect.provide(
+      testLayer({
+        launches,
+        sends,
+        waitForThread: (waited) =>
+          Effect.succeed({
+            threadId: waited.threadId,
+            run: { id: waited.runId, status: "completed", userMessageId: "" },
+            timedOut: false,
+          }),
+      }),
+    ),
+  );
+});
+
+it.effect("preserves concurrent bot edits when switching the home thread agent", () => {
+  const dispatches: Array<OrchestrationV2ServerCommand> = [];
+  const shell = { current: defaultShell(homeThreadId) as ShellRecord | null };
+  const concurrent: { upsert?: () => Effect.Effect<void> } = {};
+  return Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const store = yield* BotStore.BotStore;
+    yield* service.upsert(botInput);
+    yield* store.setHomeThread({ botId, threadId: homeThreadId, contextHash: "hash" });
+    concurrent.upsert = () =>
+      store
+        .upsert({
+          ...botInput,
+          id: botId,
+          name: "Renamed while switching",
+          purpose: "Updated purpose",
+          settings: { note: "kept" },
+        })
+        .pipe(Effect.asVoid, Effect.orDie);
+    const switched = yield* service.switchAgent({
+      botId,
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.1" },
+    });
+    assert.equal(switched.bot.name, "Renamed while switching");
+    assert.equal(switched.bot.purpose, "Updated purpose");
+    assert.deepEqual(switched.bot.settings, { note: "kept" });
+    assert.equal(switched.bot.modelSelection.model, "gpt-5.1");
+    const stored = yield* store.find(botId);
+    assert.equal(stored?.name, "Renamed while switching");
+    assert.deepEqual(stored?.settings, { note: "kept" });
+  }).pipe(
+    Effect.provide(
+      testLayer({
+        dispatches,
+        shell,
+        onDispatch: () => concurrent.upsert?.() ?? Effect.void,
+      }),
+    ),
+  );
+});
+
+it.effect("enforces caller mode ceilings without downgrading omitted bot defaults", () => {
+  const dispatches: Array<OrchestrationV2ServerCommand> = [];
+  const shell = {
+    current: {
+      ...defaultShell(homeThreadId),
+      runtimeMode: "auto" as const,
+      interactionMode: "plan" as const,
+    } as ShellRecord | null,
+  };
+  return Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const store = yield* BotStore.BotStore;
+    yield* service.upsert(botInput);
+    yield* store.setHomeThread({ botId, threadId: homeThreadId, contextHash: "hash" });
+    const switched = yield* service.switchAgent(
+      {
+        botId,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.1" },
+      },
+      { modeCeiling: { runtimeMode: "auto", interactionMode: "plan" } },
+    );
+    assert.equal(switched.bot.modelSelection.model, "gpt-5.1");
+    assert.equal(switched.bot.runtimeMode, "full-access");
+    assert.equal(switched.bot.interactionMode, "default");
+    assert.deepEqual(
+      dispatches.map((command) => command.type),
+      ["thread.model-selection.set"],
+    );
+
+    const raised = yield* service
+      .switchAgent(
+        {
+          botId,
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.2" },
+          runtimeMode: "full-access",
+        },
+        { modeCeiling: { runtimeMode: "auto", interactionMode: "plan" } },
+      )
+      .pipe(Effect.flip);
+    assert.isTrue(isBotError(raised));
+    if (isBotError(raised)) assert.equal(raised.reason, "mode_ceiling");
+    assert.equal((yield* store.find(botId))?.modelSelection.model, "gpt-5.1");
+    assert.lengthOf(dispatches, 1);
+
+    shell.current = defaultShell(homeThreadId);
+    const aboveThread = yield* service
+      .switchAgent(
+        {
+          botId,
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.2" },
+        },
+        { modeCeiling: { runtimeMode: "auto", interactionMode: "plan" } },
+      )
+      .pipe(Effect.flip);
+    assert.isTrue(isBotError(aboveThread));
+    if (isBotError(aboveThread)) assert.equal(aboveThread.reason, "mode_ceiling");
+    assert.equal((yield* store.find(botId))?.modelSelection.model, "gpt-5.1");
+    assert.lengthOf(dispatches, 1);
+  }).pipe(Effect.provide(testLayer({ dispatches, shell })));
+});

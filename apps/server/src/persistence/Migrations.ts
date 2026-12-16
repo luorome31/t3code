@@ -118,6 +118,7 @@ import Migration0102 from "./Migrations/102_ThreadItemCounts.ts";
 import Migration0103 from "./Migrations/103_CleanMessageSearchIndex.ts";
 import Migration0104 from "./Migrations/104_Bots.ts";
 import Migration0105 from "./Migrations/105_BotItemsAndMentions.ts";
+import Migration0106 from "./Migrations/106_BotRunsAndAutomationDefaults.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -226,6 +227,7 @@ const migrationEntries = [
   [103, "CleanMessageSearchIndex", Migration0103],
   [104, "Bots", Migration0104],
   [105, "BotItemsAndMentions", Migration0105],
+  [106, "BotRunsAndAutomationDefaults", Migration0106],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

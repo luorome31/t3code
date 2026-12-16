@@ -4,11 +4,15 @@ import {
   BotHandoffId,
   BotId,
   BotItemId,
+  BotRunId,
+  CommandId,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
   type Bot,
+  type BotAgentSwitchResult,
+  type BotAgentSwitchServiceInput,
   type BotHandoff,
   type BotHomeFile,
   type BotItem,
@@ -17,6 +21,8 @@ import {
   type BotItemUpsertServiceInput,
   type BotMentionResult,
   type BotMentionServiceInput,
+  type BotRun,
+  type BotRunListInput,
   type BotSendResult,
   type BotSendServiceInput,
   type BotThreadAssociation,
@@ -102,6 +108,25 @@ const mentionResult: BotMentionResult = {
   status: "running",
   delivery: "started",
   sourceThreadId,
+};
+const switchResult: BotAgentSwitchResult = {
+  bot: {
+    ...bot,
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6" },
+  },
+  threadId,
+  appliedToThread: true,
+};
+const run: BotRun = {
+  id: BotRunId.make("run-bot-toolkit"),
+  botId,
+  sourceKind: "manual",
+  commandId: CommandId.make("command-bot-toolkit"),
+  threadId,
+  modelSelection: bot.modelSelection,
+  contextHash: "hash:1",
+  status: "succeeded",
+  startedAt: "2026-11-01T00:00:00.000Z",
 };
 
 const clientScope: McpInvocationContext.McpInvocationScope = {
@@ -399,5 +424,61 @@ it.effect("bot_memory_append acts for the calling thread", () =>
       memory: { content: "Prod is fragile.\nRemember the release." },
     });
     expect(appended).toEqual([{ text: "Remember the release.", threadId }]);
+  }),
+);
+
+it.effect("bot_switch_agent stamps provenance with caller limits and bot_run_list lists runs", () =>
+  Effect.gen(function* () {
+    const switched: Array<{
+      input: BotAgentSwitchServiceInput;
+      options: BotService.BotSendOptions | undefined;
+    }> = [];
+    const listed: Array<BotRunListInput> = [];
+    const dependencies = Layer.mergeAll(
+      Layer.succeed(McpInvocationContext.McpInvocationContext, clientScope),
+      Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+      Layer.mock(BotService.BotService)({
+        switchAgent: (input, options) => {
+          switched.push({ input, options });
+          return Effect.succeed(switchResult);
+        },
+        listRuns: (input) => {
+          listed.push(input);
+          return Effect.succeed({ runs: [run] });
+        },
+      }),
+    );
+    const toolkit = yield* BotsToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const call = (name: "bot_switch_agent" | "bot_run_list", params: unknown) =>
+      toolkit.handle(name, params as never).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.provide(dependencies),
+        Effect.map((results) => results.at(-1)?.result),
+      );
+
+    expect(
+      yield* call("bot_switch_agent", {
+        botId,
+        modelSelection: { instanceId: "codex", model: "gpt-5.6" },
+        runtimeMode: "auto",
+      }),
+    ).toEqual(switchResult);
+    expect(switched[0]).toMatchObject({
+      input: {
+        botId,
+        createdBy: "agent",
+        creationSource: "mcp",
+        runtimeMode: "auto",
+      },
+      options: { modeCeiling: { runtimeMode: "auto-accept-edits", interactionMode: "default" } },
+    });
+
+    expect(yield* call("bot_run_list", { botId, limit: 5 })).toEqual({ runs: [run] });
+    expect(listed).toEqual([{ botId, limit: 5 }]);
   }),
 );

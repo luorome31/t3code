@@ -1,8 +1,16 @@
-import { BotGetResult, BotId, BotListResult, BotSendResult } from "@t3tools/contracts";
+import {
+  BotAgentSwitchResult,
+  BotGetResult,
+  BotId,
+  BotListResult,
+  BotRunListResult,
+  BotSendResult,
+} from "@t3tools/contracts";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Argument, Command } from "effect/cli";
+import { Argument, Command, Flag } from "effect/cli";
 
 import { projectLocationFlags } from "./config.ts";
 import {
@@ -107,7 +115,84 @@ const botSendCommand = Command.make("send", {
   ),
 );
 
+const botSwitchCommand = Command.make("switch", {
+  ...projectLocationFlags,
+  bot: botArgument,
+  instance: Flag.String("instance").pipe(Flag.withDescription("Provider instance id.")),
+  model: Flag.String("model").pipe(Flag.withDescription("Model slug.")),
+  runtime: Flag.String("runtime").pipe(Flag.withDescription("Runtime mode."), Flag.optional),
+  interaction: Flag.String("interaction").pipe(
+    Flag.withDescription("Interaction mode."),
+    Flag.optional,
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Switch a bot's agent model and modes."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const botId = yield* decodeBotId(flags.bot);
+      const runtimeMode = Option.getOrUndefined(flags.runtime);
+      const interactionMode = Option.getOrUndefined(flags.interaction);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.switch")(function* (tools) {
+          const result = yield* tools.call(
+            "bot_switch_agent",
+            {
+              botId,
+              modelSelection: { instanceId: flags.instance, model: flags.model },
+              ...(runtimeMode === undefined ? {} : { runtimeMode }),
+              ...(interactionMode === undefined ? {} : { interactionMode }),
+            },
+            BotAgentSwitchResult,
+          );
+          if (flags.json) return yield* printJson(result);
+          const target = result.appliedToThread
+            ? `Applied to ${result.threadId}`
+            : "Defaults updated";
+          yield* Console.log(
+            `${target}: ${result.bot.modelSelection.instanceId}/${result.bot.modelSelection.model} ${result.bot.runtimeMode}/${result.bot.interactionMode}.`,
+          );
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const botRunsCommand = Command.make("runs", {
+  ...projectLocationFlags,
+  bot: botArgument,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("List recent runs for a bot."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const botId = yield* decodeBotId(flags.bot);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.runs")(function* (tools) {
+          const result = yield* tools.call("bot_run_list", { botId }, BotRunListResult);
+          if (flags.json) return yield* printJson(result);
+          for (const run of result.runs) {
+            const thread = run.threadId === undefined ? "" : `  ${run.threadId}`;
+            const detail = run.error === undefined ? "" : `  ${run.error}`;
+            yield* Console.log(
+              `${run.id}  ${run.sourceKind}  ${run.startedAt}  ${run.status}${thread}${detail}`,
+            );
+          }
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
 export const botCommand = Command.make("bot").pipe(
-  Command.withDescription("List, inspect, and message local bots."),
-  Command.withSubcommands([botListCommand, botShowCommand, botSendCommand]),
+  Command.withDescription("List, inspect, message, and switch local bots."),
+  Command.withSubcommands([
+    botListCommand,
+    botShowCommand,
+    botSendCommand,
+    botSwitchCommand,
+    botRunsCommand,
+  ]),
 );

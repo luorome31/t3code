@@ -3,6 +3,7 @@ import {
   MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type ProjectId,
+  type BotId,
   BotContextSnapshot,
   BotError,
   ScheduledTask,
@@ -27,6 +28,7 @@ import {
   type ScheduledTaskThreadMode,
   type ScheduledTaskUpsertInput,
   managedPolicyDeniedMessage,
+  botModelSelectionEquals,
   scheduledTaskThreadMode,
   managedRuntimeModeDenial,
 } from "@t3tools/contracts";
@@ -222,6 +224,7 @@ interface ScheduledTaskRow {
   readonly schedule_json: string;
   readonly project_id: string;
   readonly bot_id: string | null;
+  readonly inherits_bot_defaults: number;
   readonly thread_id: string | null;
   readonly thread_mode: string;
   readonly workspace_strategy_json: string;
@@ -414,6 +417,7 @@ const decodeRow = Effect.fnUntraced(
       schedule,
       projectId: row.project_id,
       botId: row.bot_id ?? null,
+      inheritsBotDefaults: row.inherits_bot_defaults === 1,
       threadId: row.thread_id,
       threadMode: row.thread_mode,
       workspaceStrategy,
@@ -540,6 +544,7 @@ export const layer = Layer.effect(
         schedule_json,
         project_id,
         bot_id,
+        inherits_bot_defaults,
         thread_id,
         thread_mode,
         workspace_strategy_json,
@@ -583,6 +588,7 @@ export const layer = Layer.effect(
         schedule_json,
         project_id,
         bot_id,
+        inherits_bot_defaults,
         thread_id,
         thread_mode,
         workspace_strategy_json,
@@ -662,6 +668,7 @@ export const layer = Layer.effect(
           schedule_json,
           project_id,
           bot_id,
+          inherits_bot_defaults,
           thread_id,
           thread_mode,
           workspace_strategy_json,
@@ -688,6 +695,7 @@ export const layer = Layer.effect(
           ${JSON.stringify(task.schedule)},
           ${task.projectId},
           ${task.botId ?? null},
+          ${task.inheritsBotDefaults === true ? 1 : 0},
           ${task.threadId},
           ${scheduledTaskThreadMode(task)},
           ${JSON.stringify(task.workspaceStrategy)},
@@ -715,6 +723,7 @@ export const layer = Layer.effect(
           schedule_json = excluded.schedule_json,
           project_id = excluded.project_id,
           bot_id = excluded.bot_id,
+          inherits_bot_defaults = excluded.inherits_bot_defaults,
           -- A first run may bind the thread while this save is in flight; only a
           -- switch to new threads unbinds.
           thread_id = CASE
@@ -961,20 +970,77 @@ export const layer = Layer.effect(
       startedAtIso: string,
       threadId: ThreadId,
       messageId: MessageId,
+      botRun: { readonly botId: BotId; readonly commandId: CommandId } | null,
     ) {
-      const shell = yield* threadManagement.getThreadShell(threadId);
-      if (shell === null) return;
-      const thread = { projectId: shell.projectId, threadId };
-      const { runs } = yield* threadManagement.getProjectThreadRecords(thread, ["runs"]);
-      const dispatched = runs.find((run) => run.userMessageId === messageId);
-      if (dispatched === undefined) return;
-      const { run } = yield* threadManagement.waitForThread({
-        ...thread,
-        runId: dispatched.id,
-        timeoutMs: RUN_OUTCOME_WAIT_MS,
-      });
-      if (run === null || !ThreadManagementService.isTerminalRunStatus(run.status)) return;
+      const finishBotRun = (status: BotStore.BotRunFinishInput["status"], error?: string) =>
+        botRun === null
+          ? Effect.void
+          : Effect.gen(function* () {
+              const finishedAt = iso(yield* localNow);
+              yield* botStore
+                .finishRun({
+                  botId: botRun.botId,
+                  commandId: botRun.commandId,
+                  status,
+                  finishedAt,
+                  ...(error === undefined ? {} : { error }),
+                })
+                .pipe(
+                  Effect.catchCause((cause) =>
+                    Effect.logWarning("Could not finish a scheduled bot run.", {
+                      taskId,
+                      cause,
+                    }),
+                  ),
+                );
+            });
+      const observed = yield* Effect.exit(
+        Effect.gen(function* () {
+          const shell = yield* threadManagement.getThreadShell(threadId);
+          if (shell === null) {
+            return yield* taskError("The bot thread no longer exists.", { taskId });
+          }
+          const thread = { projectId: shell.projectId, threadId };
+          const { runs } = yield* threadManagement.getProjectThreadRecords(thread, ["runs"]);
+          const dispatched = runs.find((run) => run.userMessageId === messageId);
+          if (dispatched === undefined) {
+            return yield* taskError("The scheduled message was not found in its thread.", {
+              taskId,
+            });
+          }
+          const waited = yield* threadManagement.waitForThread({
+            ...thread,
+            runId: dispatched.id,
+            timeoutMs: RUN_OUTCOME_WAIT_MS,
+          });
+          if (
+            waited.timedOut ||
+            waited.run === null ||
+            !ThreadManagementService.isTerminalRunStatus(waited.run.status)
+          ) {
+            return yield* taskError("Timed out waiting for the bot run to finish.", { taskId });
+          }
+          return { thread, run: waited.run };
+        }),
+      );
+      if (Exit.isFailure(observed)) {
+        const failure = Cause.squash(observed.cause);
+        yield* Effect.logWarning("Could not track a scheduled bot run outcome.", {
+          taskId,
+          threadId,
+          cause: observed.cause,
+        });
+        yield* finishBotRun(
+          "failed",
+          isScheduledTaskError(failure)
+            ? failure.message
+            : "Could not track the scheduled bot run.",
+        );
+        return;
+      }
+      const { thread, run } = observed.value;
       if (run.status === "completed") {
+        yield* finishBotRun("succeeded");
         const removed = yield* sql`
           DELETE FROM scheduled_tasks
           WHERE task_id = ${taskId} AND last_run_at = ${startedAtIso}
@@ -988,24 +1054,48 @@ export const layer = Layer.effect(
       }
       // Only the run's failed errors feed latestRootProviderFailure; a long-lived task
       // thread holds tens of thousands of items.
-      const { turnItems, messages } = yield* threadManagement.getProjectThreadRecords(
-        thread,
-        ["turnItems", "messages"],
-        {
+      const details = yield* Effect.exit(
+        threadManagement.getProjectThreadRecords(thread, ["turnItems", "messages"], {
           messageIds: [messageId],
           turnItemRunId: run.id,
           turnItemTypes: ["error"],
           turnItemStatuses: ["failed"],
-        },
+        }),
       );
+      if (Exit.isFailure(details)) {
+        yield* Effect.logWarning("Could not read a scheduled bot run failure.", {
+          taskId,
+          threadId,
+          cause: details.cause,
+        });
+      }
       // A queued message promoted to a steer cancels its run and joins the active one.
       if (
         run.status === "cancelled" &&
-        messages.find((message) => message.id === messageId)?.runId !== run.id
-      )
+        Exit.isSuccess(details) &&
+        details.value.messages.find((message) => message.id === messageId)?.runId !== run.id
+      ) {
+        yield* finishBotRun("cancelled");
         return;
+      }
+      const defaultError =
+        run.status === "failed"
+          ? UNSUCCESSFUL_RUN_ERRORS.failed
+          : run.status === "cancelled"
+            ? UNSUCCESSFUL_RUN_ERRORS.cancelled
+            : run.status === "interrupted"
+              ? UNSUCCESSFUL_RUN_ERRORS.interrupted
+              : run.status === "rolled_back"
+                ? UNSUCCESSFUL_RUN_ERRORS.rolled_back
+                : "The run ended without completing.";
       const error =
-        latestRootProviderFailure(run, turnItems)?.message ?? UNSUCCESSFUL_RUN_ERRORS[run.status];
+        (Exit.isSuccess(details)
+          ? latestRootProviderFailure(run, details.value.turnItems)?.message
+          : undefined) ?? defaultError;
+      yield* finishBotRun(
+        run.status === "failed" ? "failed" : "cancelled",
+        run.status === "failed" ? error : undefined,
+      );
       const updated = yield* sql`
         UPDATE scheduled_tasks
         SET last_run_status = 'failed', last_run_error = ${error}
@@ -1167,6 +1257,7 @@ export const layer = Layer.effect(
             );
 
         // Capture defects and interrupts too so dispatch failures still reach markCompleted.
+        let runContextHash: string | null = null;
         const result =
           active.threadId === null
             ? yield* Effect.exit(
@@ -1187,6 +1278,7 @@ export const layer = Layer.effect(
                     const snapshot = yield* botSnapshotForTask(active.id, botId);
                     launchPrompt = yield* botTextForTask(active.id, botId, snapshot, basePrompt);
                     contextHash = snapshot.hash;
+                    runContextHash = contextHash;
                   }
                   const launched = yield* threadLaunch.launch({
                     commandId,
@@ -1229,6 +1321,7 @@ export const layer = Layer.effect(
                   if (botId !== null) {
                     const snapshot = yield* botSnapshotForTask(active.id, botId);
                     contextHash = snapshot.hash;
+                    runContextHash = contextHash;
                     const association = yield* botStore
                       .findThreadAssociation(boundThreadId)
                       .pipe(
@@ -1343,8 +1436,43 @@ export const layer = Layer.effect(
             ),
           );
         if (written) yield* notifyChanged;
-        if (written && threadId !== null) {
-          yield* recordRunOutcome(active.id, startedAtIso, threadId, messageId).pipe(
+        if (botId !== null) {
+          yield* botStore
+            .recordRun({
+              botId,
+              sourceKind: "automation",
+              sourceTaskId: active.id,
+              sourceMessageId: messageId,
+              commandId,
+              ...(threadId === null ? {} : { threadId }),
+              modelSelection: active.modelSelection,
+              contextHash: runContextHash,
+              status: runSucceeded ? "running" : "failed",
+              startedAt: startedAtIso,
+              ...(runSucceeded
+                ? {}
+                : {
+                    finishedAt: iso(completedAt),
+                    ...(lastRunError === null ? {} : { error: lastRunError }),
+                  }),
+            })
+            .pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Could not record a scheduled bot run.", {
+                  taskId: active.id,
+                  cause,
+                }),
+              ),
+            );
+        }
+        if (threadId !== null && (written || botId !== null)) {
+          yield* recordRunOutcome(
+            active.id,
+            startedAtIso,
+            threadId,
+            messageId,
+            botId === null ? null : { botId, commandId },
+          ).pipe(
             Effect.catchCause((cause) =>
               Effect.logWarning("Could not record scheduled run outcome", {
                 taskId: active.id,
@@ -1547,9 +1675,18 @@ export const layer = Layer.effect(
         Effect.gen(function* () {
           // Subscribe before reading to buffer concurrent changes.
           const subscription = yield* PubSub.subscribe(changesPubSub);
+          const taskChanges = Stream.fromSubscription(subscription).pipe(
+            Stream.map(() => undefined),
+          );
+          // Bot default changes update inheriting tasks inside BotStore.
+          const botChanges = botStore.subscribe().pipe(
+            Stream.drop(1),
+            Stream.map(() => undefined),
+            Stream.mapError((error) => taskError(error.message, { cause: error })),
+          );
           return Stream.concat(
             Stream.fromEffect(list()),
-            Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => list())),
+            Stream.merge(taskChanges, botChanges).pipe(Stream.mapEffect(() => list())),
           );
         }),
       );
@@ -1649,14 +1786,41 @@ export const layer = Layer.effect(
           { taskId: id },
         );
       }
+      const botIdChanged = botId !== (existingTask?.botId ?? null);
+      const defaultsSource =
+        bot !== null &&
+        (existingTask === null || botIdChanged || existingTask.inheritsBotDefaults === true)
+          ? bot
+          : null;
       const modelSelection =
-        input.modelSelection ?? existingTask?.modelSelection ?? bot?.modelSelection ?? null;
+        input.modelSelection ??
+        defaultsSource?.modelSelection ??
+        existingTask?.modelSelection ??
+        bot?.modelSelection ??
+        null;
       const runtimeMode =
-        input.runtimeMode ?? existingTask?.runtimeMode ?? bot?.runtimeMode ?? null;
+        input.runtimeMode ??
+        defaultsSource?.runtimeMode ??
+        existingTask?.runtimeMode ??
+        bot?.runtimeMode ??
+        null;
       const interactionMode =
-        input.interactionMode ?? existingTask?.interactionMode ?? bot?.interactionMode ?? null;
+        input.interactionMode ??
+        defaultsSource?.interactionMode ??
+        existingTask?.interactionMode ??
+        bot?.interactionMode ??
+        null;
+      const inheritsBotDefaults =
+        bot !== null &&
+        modelSelection !== null &&
+        runtimeMode !== null &&
+        interactionMode !== null &&
+        botModelSelectionEquals(modelSelection, bot.modelSelection) &&
+        runtimeMode === bot.runtimeMode &&
+        interactionMode === bot.interactionMode;
       const requestedWorkspaceStrategy =
         input.workspaceStrategy ??
+        (botIdChanged ? bot?.workspaceStrategy : undefined) ??
         existingTask?.workspaceStrategy ??
         bot?.workspaceStrategy ??
         null;
@@ -1791,6 +1955,7 @@ export const layer = Layer.effect(
         schedule,
         projectId,
         botId,
+        inheritsBotDefaults,
         threadId,
         threadMode,
         workspaceStrategy,

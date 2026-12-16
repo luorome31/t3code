@@ -5,10 +5,13 @@ import {
   CommandId,
   MessageId,
   botItemValidationMessage,
+  botModelSelectionEquals,
   isBotError,
   type BotDeleteInput,
   type BotDeleteResult,
   type Bot,
+  type BotAgentSwitchResult,
+  type BotAgentSwitchServiceInput,
   type BotGetResult,
   type BotHomeFile,
   type BotHomeFileReadInput,
@@ -29,18 +32,29 @@ import {
   type BotMentionResult,
   type BotMentionServiceInput,
   type BotMutationResult,
+  type BotRunListInput,
+  type BotRunListResult,
+  type BotRunStatus,
   type BotSendResult,
   type BotSendServiceInput,
   type BotUpsertServiceInput,
+  type OrchestrationV2RunStatus,
+  type OrchestrationV2ServerCommand,
   type ProviderInteractionMode,
+  type ProjectId,
+  type RunId,
   type RuntimeMode,
   type ThreadId,
 } from "@t3tools/contracts";
+import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -71,6 +85,28 @@ const runtimeRank = (mode: RuntimeMode): number => {
 };
 
 const interactionRank = (mode: ProviderInteractionMode): number => (mode === "plan" ? 0 : 1);
+const BOT_RUN_OUTCOME_WAIT_MS = 24 * 60 * 60 * 1_000;
+
+const mapRunStatus = (status: OrchestrationV2RunStatus): BotRunStatus => {
+  switch (status) {
+    case "completed":
+      return "succeeded";
+    case "failed":
+      return "failed";
+    case "cancelled":
+    case "interrupted":
+    case "rolled_back":
+      return "cancelled";
+    case "waiting":
+      return "waiting";
+    case "queued":
+      return "queued";
+    case "preparing":
+    case "starting":
+    case "running":
+      return "running";
+  }
+};
 
 export interface BotSendOptions {
   readonly modeCeiling?: {
@@ -97,6 +133,12 @@ export class BotService extends Context.Service<
       input: BotSendServiceInput,
       options?: BotSendOptions,
     ) => Effect.Effect<BotSendResult, BotError>;
+    readonly switchAgent: (
+      input: BotAgentSwitchServiceInput,
+      options?: BotSendOptions,
+    ) => Effect.Effect<BotAgentSwitchResult, BotError>;
+    readonly listRuns: (input: BotRunListInput) => Effect.Effect<BotRunListResult, BotError>;
+    readonly subscribeRuns: (input: BotRunListInput) => Stream.Stream<BotRunListResult, BotError>;
     readonly appendMemoryForThread: (
       input: BotMemoryAppendInput & { readonly threadId: ThreadId },
     ) => Effect.Effect<BotMemoryAppendResult, BotError>;
@@ -133,12 +175,148 @@ const make = Effect.gen(function* () {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
+  const serviceScope = yield* Effect.scope;
   const sendLocks = yield* KeyedLock.make<BotId>();
 
   const hashKey = (value: string) =>
     digest
       .digestHex(Digest.sha256, new TextEncoder().encode(value))
       .pipe(Effect.mapError((cause) => new BotError({ reason: "storage", cause })));
+
+  const nowIso = DateTime.now.pipe(Effect.map((now) => DateTime.formatIso(DateTime.toUtc(now))));
+
+  const recordRunBestEffort = Effect.fnUntraced(function* (input: BotStore.BotRunRecordInput) {
+    yield* store
+      .recordRun(input)
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not record a bot run.", { botId: input.botId, cause }),
+        ),
+      );
+  });
+
+  const trackRunOutcome = Effect.fn("BotService.trackRunOutcome")(function* (input: {
+    readonly botId: BotId;
+    readonly commandId: CommandId;
+    readonly projectId: ProjectId;
+    readonly threadId: ThreadId;
+    readonly messageId: MessageId;
+    readonly runId: RunId;
+  }) {
+    const finishRun = Effect.fn("BotService.finishRun")(function* (
+      status: BotRunStatus,
+      options?: { readonly error?: string; readonly finishedAt?: string },
+    ) {
+      const finishedAt = options?.finishedAt ?? (yield* nowIso);
+      yield* store
+        .finishRun({
+          botId: input.botId,
+          commandId: input.commandId,
+          status,
+          finishedAt,
+          ...(options?.error === undefined ? {} : { error: options.error }),
+        })
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not finish a bot run.", {
+              botId: input.botId,
+              cause,
+            }),
+          ),
+        );
+    });
+    const outcome = yield* Effect.exit(
+      Effect.gen(function* () {
+        const waited = yield* threadManagement.waitForThread({
+          projectId: input.projectId,
+          threadId: input.threadId,
+          runId: input.runId,
+          timeoutMs: BOT_RUN_OUTCOME_WAIT_MS,
+        });
+        if (
+          waited.timedOut ||
+          waited.run === null ||
+          !ThreadManagementService.isTerminalRunStatus(waited.run.status)
+        ) {
+          return yield* Effect.fail("Timed out waiting for the bot run to finish.");
+        }
+        return waited.run;
+      }),
+    );
+    if (Exit.isFailure(outcome)) {
+      const failure = Cause.squash(outcome.cause);
+      yield* Effect.logWarning("Could not track a bot run outcome.", {
+        botId: input.botId,
+        threadId: input.threadId,
+        cause: outcome.cause,
+      });
+      yield* finishRun("failed", {
+        error: typeof failure === "string" ? failure : "Could not track the bot run.",
+      });
+      return;
+    }
+    const run = outcome.value;
+    let error: string | undefined;
+    if (run.status === "failed") {
+      const details = yield* Effect.exit(
+        threadManagement.getProjectThreadRecords(
+          { projectId: input.projectId, threadId: input.threadId },
+          ["turnItems"],
+          {
+            messageIds: [input.messageId],
+            turnItemRunId: run.id,
+            turnItemTypes: ["error"],
+            turnItemStatuses: ["failed"],
+          },
+        ),
+      );
+      error = Exit.isSuccess(details)
+        ? (latestRootProviderFailure(run, details.value.turnItems)?.message ?? "The run failed.")
+        : "The run failed.";
+    }
+    yield* finishRun(mapRunStatus(run.status), error === undefined ? undefined : { error });
+  });
+
+  const trackRunOutcomeBestEffort = (input: {
+    readonly botId: BotId;
+    readonly commandId: CommandId;
+    readonly projectId: ProjectId;
+    readonly threadId: ThreadId;
+    readonly messageId: MessageId;
+    readonly runId: RunId;
+  }) =>
+    trackRunOutcome(input).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not track a bot run outcome.", {
+          botId: input.botId,
+          cause,
+        }),
+      ),
+      Effect.forkIn(serviceScope),
+      Effect.asVoid,
+    );
+
+  const finishMissingRun = Effect.fn("BotService.finishMissingRun")(function* (input: {
+    readonly botId: BotId;
+    readonly commandId: CommandId;
+  }) {
+    yield* store
+      .finishRun({
+        botId: input.botId,
+        commandId: input.commandId,
+        status: "failed",
+        finishedAt: yield* nowIso,
+        error: "The bot run was not found.",
+      })
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not finish a missing bot run.", {
+            botId: input.botId,
+            cause,
+          }),
+        ),
+      );
+  });
 
   const requireProject = Effect.fn("BotService.requireProject")(function* (
     botId: BotId,
@@ -340,6 +518,25 @@ const make = Effect.gen(function* () {
                 contextHash: snapshot.hash,
               });
             }
+            yield* recordRunBestEffort({
+              botId: bot.id,
+              sourceKind: "manual",
+              sourceMessageId: messageId,
+              commandId,
+              threadId: existingHomeThreadId,
+              modelSelection: bot.modelSelection,
+              contextHash: snapshot.hash,
+              status: mapRunStatus(sent.run.status),
+              startedAt: yield* nowIso,
+            });
+            yield* trackRunOutcomeBestEffort({
+              botId: bot.id,
+              commandId,
+              projectId: bot.homeProjectId,
+              threadId: existingHomeThreadId,
+              messageId,
+              runId: sent.run.id,
+            });
             return {
               botId: bot.id,
               threadId: existingHomeThreadId,
@@ -394,6 +591,29 @@ const make = Effect.gen(function* () {
         const run = launched.projection.runs.toSorted(
           (left, right) => right.ordinal - left.ordinal,
         )[0];
+        yield* recordRunBestEffort({
+          botId: bot.id,
+          sourceKind: "manual",
+          sourceMessageId: messageId,
+          commandId,
+          threadId: launched.threadId,
+          modelSelection: bot.modelSelection,
+          contextHash: snapshot.hash,
+          status: mapRunStatus(run?.status ?? "queued"),
+          startedAt: yield* nowIso,
+        });
+        if (run === undefined) {
+          yield* finishMissingRun({ botId: bot.id, commandId });
+        } else {
+          yield* trackRunOutcomeBestEffort({
+            botId: bot.id,
+            commandId,
+            projectId: bot.homeProjectId,
+            threadId: launched.threadId,
+            messageId,
+            runId: run.id,
+          });
+        }
         return {
           botId: bot.id,
           threadId: launched.threadId,
@@ -402,6 +622,124 @@ const make = Effect.gen(function* () {
           status: run?.status ?? "queued",
           delivery: "started",
         } satisfies BotSendResult;
+      }),
+    );
+  });
+
+  const switchAgent = Effect.fn("BotService.switchAgent")(function* (
+    input: BotAgentSwitchServiceInput,
+    options?: BotSendOptions,
+  ) {
+    return yield* sendLocks.withLock(
+      input.botId,
+      Effect.gen(function* () {
+        const bot = yield* store.find(input.botId);
+        if (bot === null) {
+          return yield* new BotError({ reason: "not_found", botId: input.botId });
+        }
+        const ceiling = options?.modeCeiling;
+        const rejectCeiling = () => new BotError({ reason: "mode_ceiling", botId: input.botId });
+        if (
+          ceiling !== undefined &&
+          ((input.runtimeMode !== undefined &&
+            runtimeRank(ceiling.runtimeMode) < runtimeRank(input.runtimeMode)) ||
+            (input.interactionMode !== undefined &&
+              interactionRank(ceiling.interactionMode) < interactionRank(input.interactionMode)))
+        ) {
+          return yield* rejectCeiling();
+        }
+        const modelSelection = input.modelSelection;
+        const runtimeMode = input.runtimeMode ?? bot.runtimeMode;
+        const interactionMode = input.interactionMode ?? bot.interactionMode;
+
+        let activeHomeThreadId: ThreadId | null = null;
+        const existingHomeThreadId = bot.homeThreadId ?? null;
+        if (existingHomeThreadId !== null) {
+          const shell = yield* threadManagement
+            .getThreadShell(existingHomeThreadId)
+            .pipe(Effect.orElseSucceed(() => null));
+          const existingAssociation = yield* store.findThreadAssociation(existingHomeThreadId);
+          const ownedByOtherBot =
+            existingAssociation !== null && existingAssociation.botId !== bot.id;
+          if (
+            shell !== null &&
+            shell.deletedAt === null &&
+            shell.archivedAt === null &&
+            shell.projectId === bot.homeProjectId &&
+            !ownedByOtherBot
+          ) {
+            activeHomeThreadId = existingHomeThreadId;
+            const shellRuntimeMode = shell.runtimeMode ?? "approval-required";
+            const shellInteractionMode = shell.interactionMode ?? "plan";
+            if (
+              ceiling !== undefined &&
+              (runtimeRank(ceiling.runtimeMode) < runtimeRank(shellRuntimeMode) ||
+                interactionRank(ceiling.interactionMode) < interactionRank(shellInteractionMode))
+            ) {
+              return yield* rejectCeiling();
+            }
+            const stableKey =
+              input.clientRequestId === undefined
+                ? null
+                : yield* hashKey(`bot-switch:${bot.id}:${input.clientRequestId}`);
+            const dispatch = (command: OrchestrationV2ServerCommand) =>
+              threadManagement
+                .dispatch(command)
+                .pipe(
+                  Effect.mapError((cause) =>
+                    isBotError(cause)
+                      ? cause
+                      : new BotError({ reason: "agent_switch_failed", botId: bot.id, cause }),
+                  ),
+                );
+            const commandIdFor = Effect.fn("BotService.switchAgentCommandId")(function* (
+              suffix: string,
+            ) {
+              if (stableKey !== null) {
+                return CommandId.make(`bot-switch:${stableKey.slice(0, 32)}:${suffix}`);
+              }
+              if (input.commandId !== undefined) {
+                return CommandId.make(`${input.commandId}:${suffix}`);
+              }
+              return CommandId.make(`bot-switch:${suffix}:${yield* random.uuidV4()}`);
+            });
+            if (!botModelSelectionEquals(shell.modelSelection, modelSelection)) {
+              yield* dispatch({
+                type: "thread.model-selection.set",
+                commandId: yield* commandIdFor("model"),
+                threadId: existingHomeThreadId,
+                modelSelection,
+              });
+            }
+            if (input.runtimeMode !== undefined && shellRuntimeMode !== runtimeMode) {
+              yield* dispatch({
+                type: "thread.runtime-mode.set",
+                commandId: yield* commandIdFor("runtime"),
+                threadId: existingHomeThreadId,
+                runtimeMode,
+              });
+            }
+            if (input.interactionMode !== undefined && shellInteractionMode !== interactionMode) {
+              yield* dispatch({
+                type: "thread.interaction-mode.set",
+                commandId: yield* commandIdFor("interaction"),
+                threadId: existingHomeThreadId,
+                interactionMode,
+              });
+            }
+          }
+        }
+        const updated = yield* store.updateDefaults({
+          botId: bot.id,
+          modelSelection,
+          ...(input.runtimeMode === undefined ? {} : { runtimeMode }),
+          ...(input.interactionMode === undefined ? {} : { interactionMode }),
+        });
+        return {
+          bot: updated.bot,
+          threadId: activeHomeThreadId,
+          appliedToThread: activeHomeThreadId !== null,
+        } satisfies BotAgentSwitchResult;
       }),
     );
   });
@@ -524,6 +862,30 @@ const make = Effect.gen(function* () {
       sourceThreadId: input.sourceThreadId,
     });
     const run = launched.projection.runs.toSorted((left, right) => right.ordinal - left.ordinal)[0];
+    yield* recordRunBestEffort({
+      botId: bot.id,
+      sourceKind: "mention",
+      sourceMessageId: messageId,
+      sourceThreadId: input.sourceThreadId,
+      commandId,
+      threadId: launched.threadId,
+      modelSelection: bot.modelSelection,
+      contextHash: snapshot.hash,
+      status: mapRunStatus(run?.status ?? "queued"),
+      startedAt: yield* nowIso,
+    });
+    if (run === undefined) {
+      yield* finishMissingRun({ botId: bot.id, commandId });
+    } else {
+      yield* trackRunOutcomeBestEffort({
+        botId: bot.id,
+        commandId,
+        projectId: bot.homeProjectId,
+        threadId: launched.threadId,
+        messageId,
+        runId: run.id,
+      });
+    }
     return {
       botId: bot.id,
       threadId: launched.threadId,
@@ -572,6 +934,9 @@ const make = Effect.gen(function* () {
     writeHomeFile: store.writeHomeFile,
     homeFileRevisions: store.listRevisions,
     send,
+    switchAgent,
+    listRuns: store.listRuns,
+    subscribeRuns: store.subscribeRuns,
     appendMemoryForThread,
     listItems,
     subscribeItems: store.subscribeItems,

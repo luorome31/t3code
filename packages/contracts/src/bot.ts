@@ -4,6 +4,7 @@ import {
   BotHandoffId,
   BotId,
   BotItemId,
+  BotRunId,
   CommandId,
   ForwardCompatibleArray,
   IsoDateTime,
@@ -12,6 +13,7 @@ import {
   PositiveInt,
   ProjectId,
   RunId,
+  ScheduledTaskId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
@@ -107,6 +109,23 @@ export type BotHomeFileRevision = typeof BotHomeFileRevision.Type;
 
 export const BotListInput = Schema.Struct({});
 export type BotListInput = typeof BotListInput.Type;
+
+const canonicalModelOptions = (options: ModelSelection["options"]): string => {
+  if (options === undefined || options.length === 0) return "[]";
+  return JSON.stringify(
+    options
+      .map((option) => [option.id, option.value] as const)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
+  );
+};
+
+export function botModelSelectionEquals(left: ModelSelection, right: ModelSelection): boolean {
+  return (
+    left.instanceId === right.instanceId &&
+    left.model === right.model &&
+    canonicalModelOptions(left.options) === canonicalModelOptions(right.options)
+  );
+}
 
 export const BotListResult = Schema.Struct({
   bots: ForwardCompatibleArray(Bot),
@@ -222,6 +241,76 @@ export const BotSendResult = Schema.Struct({
   delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
 });
 export type BotSendResult = typeof BotSendResult.Type;
+
+export const BotAgentSwitchInput = Schema.Struct({
+  botId: BotId,
+  modelSelection: ModelSelection,
+  runtimeMode: Schema.optional(RuntimeMode),
+  interactionMode: Schema.optional(ProviderInteractionMode),
+  clientRequestId: Schema.optional(BotClientRequestId),
+});
+export type BotAgentSwitchInput = typeof BotAgentSwitchInput.Type;
+
+/** Server-internal agent switch input carrying trusted provenance and idempotency keys. */
+export const BotAgentSwitchServiceInput = Schema.Struct({
+  ...BotAgentSwitchInput.fields,
+  commandId: Schema.optional(CommandId),
+  createdBy: Schema.optional(OrchestrationV2Actor),
+  creationSource: Schema.optional(OrchestrationV2CreationSource),
+});
+export type BotAgentSwitchServiceInput = typeof BotAgentSwitchServiceInput.Type;
+
+export const BotAgentSwitchResult = Schema.Struct({
+  bot: Bot,
+  threadId: Schema.NullOr(ThreadId),
+  appliedToThread: Schema.Boolean,
+});
+export type BotAgentSwitchResult = typeof BotAgentSwitchResult.Type;
+
+export const BotRunSourceKind = Schema.Literals(["manual", "automation", "mention", "handoff"]);
+export type BotRunSourceKind = typeof BotRunSourceKind.Type;
+
+export const BotRunStatus = Schema.Literals([
+  "queued",
+  "running",
+  "needs_you",
+  "waiting",
+  "succeeded",
+  "failed",
+  "skipped",
+  "cancelled",
+]);
+export type BotRunStatus = typeof BotRunStatus.Type;
+
+export const BotRun = Schema.Struct({
+  id: BotRunId,
+  botId: BotId,
+  itemId: Schema.optional(BotItemId),
+  sourceKind: BotRunSourceKind,
+  sourceTaskId: Schema.optional(ScheduledTaskId),
+  sourceMessageId: Schema.optional(MessageId),
+  sourceThreadId: Schema.optional(ThreadId),
+  commandId: CommandId,
+  threadId: Schema.optional(ThreadId),
+  modelSelection: ModelSelection,
+  contextHash: Schema.optional(Schema.NullOr(Schema.String)),
+  status: BotRunStatus,
+  startedAt: IsoDateTime,
+  finishedAt: Schema.optional(IsoDateTime),
+  error: Schema.optional(Schema.String),
+});
+export type BotRun = typeof BotRun.Type;
+
+export const BotRunListInput = Schema.Struct({
+  botId: Schema.optional(BotId),
+  limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+});
+export type BotRunListInput = typeof BotRunListInput.Type;
+
+export const BotRunListResult = Schema.Struct({
+  runs: ForwardCompatibleArray(BotRun),
+});
+export type BotRunListResult = typeof BotRunListResult.Type;
 
 export const BotMemoryAppendInput = Schema.Struct({
   text: TrimmedNonEmptyString.check(Schema.isMaxCodePoints(BOT_MEMORY_APPEND_MAX_CHARS)),
@@ -413,6 +502,7 @@ export const BotErrorReason = Schema.Literals([
   "mode_ceiling",
   "context_too_large",
   "send_failed",
+  "agent_switch_failed",
   "item_not_found",
   "item_conflict",
   "invalid_item",
@@ -453,6 +543,8 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
         return "The bot context and message exceed the provider input limit.";
       case "send_failed":
         return "Could not send the message to the bot.";
+      case "agent_switch_failed":
+        return "Could not switch the bot's agent.";
       case "item_not_found":
         return "The bot item was not found.";
       case "item_conflict":
