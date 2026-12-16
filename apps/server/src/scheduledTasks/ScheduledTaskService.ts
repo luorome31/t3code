@@ -54,6 +54,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as BotStore from "../bots/BotStore.ts";
 import { formatBotContextWithinLimit } from "../bots/context.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -1154,6 +1155,30 @@ export const layer = Layer.effect(
         ) {
           return { task: active, threadId: null, dispatchFailed: false };
         }
+        const botsEnabled =
+          active.botId === null
+            ? true
+            : yield* Effect.serviceOption(ServerSettings.ServerSettingsService).pipe(
+                Effect.flatMap((settings) =>
+                  Option.isNone(settings)
+                    ? Effect.succeed(true)
+                    : settings.value.getSettings.pipe(
+                        Effect.map((current) => current.botsEnabled),
+                        Effect.orElseSucceed(() => false),
+                      ),
+                ),
+              );
+        if (!botsEnabled && trigger === "scheduled") {
+          yield* rescheduleMissedRun(
+            active,
+            startedAt,
+            "bots disabled",
+            active.schedule.type === "once"
+              ? "Skipped because bots are disabled in Settings."
+              : undefined,
+          );
+          return { task: active, threadId: null, dispatchFailed: false };
+        }
         // A thread that stays busy would otherwise collect one copy of the
         // prompt per interval. A failed read falls through to the normal send.
         if (
@@ -1186,8 +1211,13 @@ export const layer = Layer.effect(
                   ? webhookPolicyBlock
                   : !active.enabled
                     ? "The task was paused before this delivery ran."
-                    : null;
+                    : !botsEnabled
+                      ? "Bots are disabled in Settings."
+                      : null;
           if (reason !== null) return yield* new WebhookDeliverySkipped({ reason });
+        }
+        if (!botsEnabled && trigger === "manual") {
+          return yield* taskError("Bots are disabled in Settings.", { taskId: active.id });
         }
 
         if (webhook === undefined) yield* markRunning(active.id, startedAtIso);

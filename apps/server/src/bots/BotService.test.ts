@@ -27,6 +27,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 
@@ -319,6 +320,35 @@ it.effect("validates the bot's project and rejects memory writes from unrelated 
     assert.isTrue(isBotError(unrelated));
     if (isBotError(unrelated)) assert.equal(unrelated.reason, "not_bot_thread");
   }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect("blocks messages and mentions while bots are disabled and preserves stored data", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    yield* service.upsert(botInput);
+    yield* service.upsertItem({ botId, title: "Keep this item", status: "open" });
+
+    const sendFailure = yield* service.send({ botId, text: "Blocked" }).pipe(Effect.flip);
+    assert.isTrue(isBotError(sendFailure));
+    if (isBotError(sendFailure)) assert.equal(sendFailure.reason, "bots_disabled");
+
+    const mentionFailure = yield* service
+      .mention({ targetBotId: botId, sourceThreadId: ThreadId.make("thread:source"), text: "Hi" })
+      .pipe(Effect.flip);
+    assert.isTrue(isBotError(mentionFailure));
+    if (isBotError(mentionFailure)) assert.equal(mentionFailure.reason, "bots_disabled");
+
+    const switchFailure = yield* service
+      .switchAgent({ botId, modelSelection: botInput.modelSelection })
+      .pipe(Effect.flip);
+    assert.isTrue(isBotError(switchFailure));
+    if (isBotError(switchFailure)) assert.equal(switchFailure.reason, "bots_disabled");
+
+    assert.lengthOf((yield* service.list({})).bots, 1);
+    assert.lengthOf((yield* service.listItems({ botId })).items, 1);
+  }).pipe(
+    Effect.provide(Layer.merge(testLayer(), ServerSettings.layerTest({ botsEnabled: false }))),
+  ),
 );
 
 it.effect(

@@ -1,7 +1,15 @@
 import {
   BOT_MEMORY_MAX_CHARS,
   BotId,
+  BotItemId,
+  BotRunId,
+  CommandId,
+  ProjectId,
+  ProviderInstanceId,
   ThreadId,
+  type BotItem,
+  type BotRun,
+  type BotRunStatus,
   type BotThreadAssociation,
 } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
@@ -10,8 +18,26 @@ import {
   botForThread,
   botHomeFileCharCount,
   botHomeFileMaxChars,
+  botItemHandoffInput,
+  botItemHandoffTargets,
+  botItemReplyPlan,
+  botItemStatusChangeInput,
+  botItemStatusTransitions,
+  botItemSuggestedReplies,
+  botItemsForBot,
+  botUpdateInput,
+  countBotItems,
+  groupBotItems,
+  isActiveBotRunStatus,
   isBotHomeFileOverLimit,
+  isQuietBotThread,
+  isTerminalBotRunStatus,
+  matchBotMentionCandidates,
+  orderBotRuns,
+  quietBotThreadIds,
+  resolveBotFollowUpPolicy,
   selectBotThreads,
+  selectBotThreadsFromSource,
 } from "./bots.ts";
 
 const bot = BotId.make("bot-a");
@@ -74,4 +100,254 @@ it("counts code points and enforces each home file limit", () => {
   expect(isBotHomeFileOverLimit("soul", "a".repeat(64_001))).toBe(true);
   expect(isBotHomeFileOverLimit("memory", "a".repeat(128_000))).toBe(false);
   expect(isBotHomeFileOverLimit("memory", "a".repeat(128_001))).toBe(true);
+});
+
+const item = (overrides: Partial<BotItem>): BotItem => ({
+  id: BotItemId.make("item-a"),
+  botId: bot,
+  title: "Watch CI",
+  body: "Details",
+  status: "open",
+  suggestedReplies: [],
+  assignee: "bot",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  ...overrides,
+});
+
+it("groups home items into sections ordered by recent activity and counts open work", () => {
+  const items = [
+    item({ id: BotItemId.make("planned"), status: "open", updatedAt: "2026-01-01T00:00:00Z" }),
+    item({
+      id: BotItemId.make("needs-old"),
+      status: "needs_you",
+      updatedAt: "2026-01-02T00:00:00Z",
+      waitingReason: "Pick one",
+    }),
+    item({
+      id: BotItemId.make("needs-new"),
+      status: "needs_you",
+      updatedAt: "2026-01-05T00:00:00Z",
+      waitingReason: "Pick one",
+    }),
+    item({
+      id: BotItemId.make("progress"),
+      status: "in_progress",
+      updatedAt: "2026-01-03T00:00:00Z",
+    }),
+    item({
+      id: BotItemId.make("waiting"),
+      status: "waiting",
+      updatedAt: "2026-01-04T00:00:00Z",
+      waitingReason: "CI",
+    }),
+    item({ id: BotItemId.make("done"), status: "done", updatedAt: "2026-01-06T00:00:00Z" }),
+    item({ id: BotItemId.make("closed"), status: "closed", updatedAt: "2026-01-07T00:00:00Z" }),
+  ];
+  const sections = groupBotItems(items);
+  expect(sections.needsYou.map((entry) => entry.id)).toEqual([
+    BotItemId.make("needs-new"),
+    BotItemId.make("needs-old"),
+  ]);
+  expect(sections.inProgress.map((entry) => entry.id)).toEqual([BotItemId.make("progress")]);
+  expect(sections.waiting.map((entry) => entry.id)).toEqual([BotItemId.make("waiting")]);
+  expect(sections.planned.map((entry) => entry.id)).toEqual([BotItemId.make("planned")]);
+  expect(sections.closed.map((entry) => entry.id)).toEqual([
+    BotItemId.make("closed"),
+    BotItemId.make("done"),
+  ]);
+  expect(countBotItems(items)).toEqual({
+    total: 7,
+    open: 5,
+    needsYou: 2,
+    waiting: 1,
+    inProgress: 1,
+    closed: 2,
+  });
+  expect(botItemsForBot(items, otherBot)).toEqual([]);
+});
+
+it("builds status changes that clear waiting fields and keep item details", () => {
+  const waiting = item({
+    status: "needs_you",
+    body: "Body",
+    assignee: "user",
+    waitingReason: "Choose an environment",
+    suggestedReplies: ["staging", "prod"],
+    sourceThreadId: ThreadId.make("source"),
+  });
+  expect(botItemSuggestedReplies(waiting)).toEqual(["staging", "prod"]);
+  expect(botItemStatusChangeInput(waiting, "in_progress")).toEqual({
+    botId: bot,
+    id: BotItemId.make("item-a"),
+    title: "Watch CI",
+    body: "Body",
+    status: "in_progress",
+    sourceThreadId: ThreadId.make("source"),
+  });
+  expect(botItemStatusChangeInput(item({ status: "in_progress" }), "waiting")).toBeNull();
+  expect(
+    botItemStatusChangeInput(
+      item({ status: "in_progress", suggestedReplies: ["stale"] }),
+      "waiting",
+      {
+        waitingReason: " Review ",
+        suggestedReplies: ["approve"],
+      },
+    ),
+  ).toMatchObject({
+    status: "waiting",
+    waitingReason: "Review",
+    suggestedReplies: ["approve"],
+  });
+  expect(
+    botItemStatusChangeInput(
+      item({ status: "waiting", waitingReason: "CI", suggestedReplies: ["old"] }),
+      "waiting",
+      { waitingReason: "CI", suggestedReplies: [] },
+    ),
+  ).toMatchObject({ status: "waiting", suggestedReplies: [] });
+  expect(botItemSuggestedReplies(item({ status: "open", suggestedReplies: ["ignored"] }))).toEqual(
+    [],
+  );
+  expect(botItemStatusTransitions("open")).toEqual(["in_progress"]);
+  expect(botItemStatusTransitions("closed")).toEqual(["open", "in_progress"]);
+});
+
+it("plans suggested replies as a bot message and the right item transition", () => {
+  const botAssigned = item({
+    status: "needs_you",
+    assignee: "bot",
+    waitingReason: "Which environment?",
+    suggestedReplies: ["staging"],
+  });
+  expect(botItemReplyPlan(botAssigned, "staging")).toEqual({
+    text: "staging",
+    send: { botId: bot, text: "staging" },
+    upsert: {
+      botId: bot,
+      id: BotItemId.make("item-a"),
+      title: "Watch CI",
+      body: "Details",
+      status: "in_progress",
+    },
+    handoff: null,
+  });
+  const userAssigned = { ...botAssigned, assignee: "user" as const };
+  expect(botItemReplyPlan(userAssigned, "staging")).toEqual({
+    text: "staging",
+    send: { botId: bot, text: "staging" },
+    upsert: null,
+    handoff: { itemId: BotItemId.make("item-a"), to: "bot", note: "staging" },
+  });
+  expect(botItemReplyPlan(botAssigned, "   ")).toBeNull();
+  expect(botItemReplyPlan({ ...botAssigned, status: "closed" }, "staging")).toBeNull();
+});
+
+it("lists handoff targets and trims empty handoff notes", () => {
+  expect(botItemHandoffTargets(item({ assignee: "bot" }))).toEqual(["user"]);
+  expect(botItemHandoffTargets(item({ assignee: "user" }))).toEqual(["bot"]);
+  expect(botItemHandoffTargets(item({ status: "done" }))).toEqual([]);
+  expect(botItemHandoffInput(BotItemId.make("item-a"), "user", "  ", "req")).toEqual({
+    itemId: BotItemId.make("item-a"),
+    to: "user",
+    clientRequestId: "req",
+  });
+  expect(botItemHandoffInput(BotItemId.make("item-a"), "user", " Please check ")).toEqual({
+    itemId: BotItemId.make("item-a"),
+    to: "user",
+    note: "Please check",
+  });
+});
+
+it("orders bot runs newest first and separates active from terminal runs", () => {
+  const run = (id: string, startedAt: string, status: BotRunStatus): BotRun => ({
+    id: BotRunId.make(id),
+    botId: bot,
+    sourceKind: "automation",
+    commandId: CommandId.make(`command-${id}`),
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt" },
+    status,
+    startedAt,
+  });
+  const runs = [
+    run("older", "2026-01-01T00:00:00Z", "succeeded"),
+    run("newer", "2026-01-03T00:00:00Z", "running"),
+    run("middle", "2026-01-02T00:00:00Z", "failed"),
+  ];
+  expect(orderBotRuns(runs).map((entry) => entry.id)).toEqual([
+    BotRunId.make("newer"),
+    BotRunId.make("middle"),
+    BotRunId.make("older"),
+  ]);
+  expect(isActiveBotRunStatus("running")).toBe(true);
+  expect(isActiveBotRunStatus("needs_you")).toBe(true);
+  expect(isTerminalBotRunStatus("failed")).toBe(true);
+  expect(isTerminalBotRunStatus("queued")).toBe(false);
+});
+
+it("preserves follow-up policy and settings when updating a bot", () => {
+  const existing = {
+    id: bot,
+    name: "Triage",
+    purpose: "Watch issues",
+    homeProjectId: ProjectId.make("project"),
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt" },
+    runtimeMode: "full-access" as const,
+    interactionMode: "default" as const,
+    workspaceStrategy: { type: "root" as const },
+    followUpPolicy: "steer" as const,
+    settings: { tone: "brief" },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-03T00:00:00.000Z",
+  };
+  expect(resolveBotFollowUpPolicy(existing)).toBe("steer");
+  expect(resolveBotFollowUpPolicy({ ...existing, followUpPolicy: undefined })).toBe("queue");
+  expect(botUpdateInput(existing, { followUpPolicy: "queue" })).toMatchObject({
+    id: bot,
+    requireExisting: true,
+    followUpPolicy: "queue",
+    settings: { tone: "brief" },
+    name: "Triage",
+  });
+  expect(botUpdateInput(existing)).toMatchObject({
+    followUpPolicy: "steer",
+    settings: { tone: "brief" },
+  });
+});
+
+it("ranks bot mention candidates and keeps quiet bot threads out of active state", () => {
+  const bots = [
+    { id: BotId.make("triage-2"), name: "Issue Triage" },
+    { id: BotId.make("triage"), name: "Triage" },
+    { id: BotId.make("builder"), name: "Builder" },
+  ];
+  expect(matchBotMentionCandidates(bots, "@tri").map((entry) => entry.id)).toEqual([
+    BotId.make("triage"),
+    BotId.make("triage-2"),
+  ]);
+  expect(matchBotMentionCandidates(bots, "").map((entry) => entry.name)).toEqual([
+    "Builder",
+    "Issue Triage",
+    "Triage",
+  ]);
+  const source = ThreadId.make("source");
+  const homeThread = ThreadId.make("home");
+  const workerThread = ThreadId.make("worker");
+  const scheduleThread = ThreadId.make("scheduled");
+  const associations = [
+    association(bot, "home", "home", "2026-01-01T00:00:00.000Z"),
+    { ...association(bot, "worker", "worker", "2026-01-02T00:00:00.000Z"), sourceThreadId: source },
+    {
+      ...association(bot, "scheduled", "scheduled", "2026-01-03T00:00:00.000Z"),
+      sourceThreadId: source,
+    },
+  ];
+  expect(isQuietBotThread(associations, homeThread)).toBe(false);
+  expect(isQuietBotThread(associations, workerThread)).toBe(true);
+  expect([...quietBotThreadIds(associations)]).toEqual([workerThread, scheduleThread]);
+  expect(selectBotThreadsFromSource(associations, source).map((entry) => entry.threadId)).toEqual([
+    scheduleThread,
+    workerThread,
+  ]);
 });

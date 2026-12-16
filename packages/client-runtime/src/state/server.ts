@@ -1475,6 +1475,14 @@ export function createServerEnvironmentAtoms<R, E>(
     label: "environment-data:server:bots:live",
     tag: WS_METHODS.botsSubscribe,
   });
+  const botItemsLive = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:server:bots:items:live",
+    tag: WS_METHODS.botsItemsSubscribe,
+  });
+  const botRunsLive = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:server:bots:runs:live",
+    tag: WS_METHODS.botsRunsSubscribe,
+  });
   const botsRefreshTrigger = Atom.family((environmentId: EnvironmentId) =>
     Atom.map(botsLive({ environmentId, input: {} }), (result) =>
       AsyncResult.isSuccess(result)
@@ -1656,6 +1664,8 @@ export function createServerEnvironmentAtoms<R, E>(
       refreshTrigger: ({ environmentId }) => botsRefreshTrigger(environmentId),
     }),
     botsLive,
+    botItemsLive,
+    botRunsLive,
     // A cold transcript scan is measured in seconds, so persist settled daily summaries
     // locally and keep results warm across window switches and revisits. Automatic reads
     // allow the server to reuse a recent superset scan; explicit Refresh forces a fresh scan.
@@ -1955,6 +1965,28 @@ export function createServerEnvironmentAtoms<R, E>(
     sendBotMessage: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:bots:send",
       tag: WS_METHODS.botsSend,
+    }),
+    switchBotAgent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:switch-agent",
+      tag: WS_METHODS.botsSwitchAgent,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    mentionBot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:mention",
+      tag: WS_METHODS.botsMention,
+    }),
+    upsertBotItem: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:item:upsert",
+      tag: WS_METHODS.botsItemUpsert,
+    }),
+    deleteBotItem: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:item:delete",
+      tag: WS_METHODS.botsItemDelete,
+    }),
+    handoffBotItem: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:item:handoff",
+      tag: WS_METHODS.botsItemHandoff,
     }),
     upsertScheduledTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:upsert",

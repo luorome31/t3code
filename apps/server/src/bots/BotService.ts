@@ -68,6 +68,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as BotStore from "./BotStore.ts";
 import { formatBotContextWithinLimit } from "./context.ts";
 
@@ -177,6 +178,15 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const serviceScope = yield* Effect.scope;
   const sendLocks = yield* KeyedLock.make<BotId>();
+
+  const botsEnabled = Effect.fn("BotService.botsEnabled")(function* () {
+    const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+    if (Option.isNone(settings)) return true;
+    return yield* settings.value.getSettings.pipe(
+      Effect.map((current) => current.botsEnabled),
+      Effect.orElseSucceed(() => false),
+    );
+  });
 
   const hashKey = (value: string) =>
     digest
@@ -394,6 +404,9 @@ const make = Effect.gen(function* () {
         const bot = yield* store.find(input.botId);
         if (bot === null) {
           return yield* new BotError({ reason: "not_found", botId: input.botId });
+        }
+        if (!(yield* botsEnabled())) {
+          return yield* new BotError({ reason: "bots_disabled", botId: bot.id });
         }
         const ceiling = options?.modeCeiling;
         const { runtimeMode, interactionMode } = resolveModes(bot, options);
@@ -637,6 +650,9 @@ const make = Effect.gen(function* () {
         if (bot === null) {
           return yield* new BotError({ reason: "not_found", botId: input.botId });
         }
+        if (!(yield* botsEnabled())) {
+          return yield* new BotError({ reason: "bots_disabled", botId: bot.id });
+        }
         const ceiling = options?.modeCeiling;
         const rejectCeiling = () => new BotError({ reason: "mode_ceiling", botId: input.botId });
         if (
@@ -797,6 +813,9 @@ const make = Effect.gen(function* () {
     const bot = yield* store.find(input.targetBotId);
     if (bot === null) {
       return yield* new BotError({ reason: "not_found", botId: input.targetBotId });
+    }
+    if (!(yield* botsEnabled())) {
+      return yield* new BotError({ reason: "bots_disabled", botId: bot.id });
     }
     const sourceShell = yield* threadManagement
       .getThreadShell(input.sourceThreadId)

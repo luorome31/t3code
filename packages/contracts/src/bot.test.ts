@@ -404,5 +404,6 @@ describe("bot contracts", () => {
     expect(new BotError({ reason: "invalid_item" }).message).toContain("waiting");
     expect(new BotError({ reason: "invalid_handoff" }).message).toContain("handoff");
     expect(new BotError({ reason: "source_thread_not_found" }).message).toContain("source thread");
+    expect(new BotError({ reason: "bots_disabled" }).message).toContain("disabled");
   });
 });

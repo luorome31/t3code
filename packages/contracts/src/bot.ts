@@ -508,6 +508,7 @@ export const BotErrorReason = Schema.Literals([
   "invalid_item",
   "invalid_handoff",
   "source_thread_not_found",
+  "bots_disabled",
   "storage",
 ]);
 export type BotErrorReason = typeof BotErrorReason.Type;
@@ -555,6 +556,8 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
         return "A handoff must move an open item between the bot and the user.";
       case "source_thread_not_found":
         return "The source thread was not found or has been deleted.";
+      case "bots_disabled":
+        return "Bots are disabled in Settings.";
       case "storage":
         return "Could not store the bot data.";
     }
