@@ -3,12 +3,20 @@ import * as Schema from "effect/Schema";
 
 import {
   MIN_SCHEDULED_TASK_INTERVAL_MS,
+  ScheduledTask,
+  ScheduledTaskListInput,
+  ScheduledTaskPrecheckInput,
   ScheduledTaskSchedule,
+  ScheduledTaskUpsertInput,
   ScheduledTaskUpsertSchedule,
 } from "./scheduledTask.ts";
 
 const decodeSchedule = Schema.decodeUnknownSync(ScheduledTaskSchedule);
 const decodeUpsertSchedule = Schema.decodeUnknownSync(ScheduledTaskUpsertSchedule);
+const decodeListInput = Schema.decodeUnknownSync(ScheduledTaskListInput);
+const decodeTask = Schema.decodeUnknownSync(ScheduledTask);
+const decodeUpsertInput = Schema.decodeUnknownSync(ScheduledTaskUpsertInput);
+const decodePrecheckInput = Schema.decodeUnknownSync(ScheduledTaskPrecheckInput);
 
 describe("ScheduledTaskSchedule", () => {
   it("keeps legacy sub-minute persisted schedules readable", () => {
@@ -72,5 +80,130 @@ describe("webhook filters", () => {
     expect(accepts([{ path: "body.label.name", op: "in", value: ["needs review"] }])).toBe(true);
     expect(accepts([{ path: "body.action", op: "equals" }])).toBe(false);
     expect(accepts([{ path: "body.action", op: "matches", value: "^opened$" }])).toBe(false);
+  });
+});
+
+describe("cron and RRULE schedules", () => {
+  it("accepts valid expressions with optional IANA time zones", () => {
+    expect(
+      decodeUpsertSchedule({
+        type: "cron",
+        expression: "*/15 9-17 * * MON-FRI",
+        timeZone: "America/New_York",
+      }),
+    ).toEqual({
+      type: "cron",
+      expression: "*/15 9-17 * * MON-FRI",
+      timeZone: "America/New_York",
+    });
+    expect(
+      decodeUpsertSchedule({
+        type: "rrule",
+        expression: "RRULE:FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9;BYMINUTE=30",
+        timeZone: "UTC",
+      }),
+    ).toMatchObject({ type: "rrule", timeZone: "UTC" });
+  });
+
+  it("rejects malformed expressions and invalid time zones", () => {
+    for (const schedule of [
+      { type: "cron", expression: "* * * *" },
+      { type: "cron", expression: "61 * * * *" },
+      { type: "cron", expression: "* * * * *", timeZone: "Not/AZone" },
+      { type: "cron", expression: "* * * * *", timeZone: "+02:00" },
+      { type: "rrule", expression: "FREQ=WEEKLY" },
+      { type: "rrule", expression: "FREQ=DAILY;COUNT=2" },
+      { type: "rrule", expression: "FREQ=DAILY;BYHOUR=24" },
+      { type: "rrule", expression: "FREQ=DAILY", timeZone: "Not/AZone" },
+    ]) {
+      expect(() => decodeUpsertSchedule(schedule), JSON.stringify(schedule)).toThrow();
+    }
+  });
+});
+
+describe("precheck configuration", () => {
+  it("accepts a command with optional bounded timeout and output size", () => {
+    expect(decodePrecheckInput({ command: "npm test" })).toEqual({ command: "npm test" });
+    expect(
+      decodePrecheckInput({
+        command: "npm test",
+        timeoutMs: 300_000,
+        maxOutputBytes: 65_536,
+      }),
+    ).toEqual({ command: "npm test", timeoutMs: 300_000, maxOutputBytes: 65_536 });
+    for (const precheck of [
+      { command: "" },
+      { command: "npm test", timeoutMs: 1 },
+      { command: "npm test", timeoutMs: 300_001 },
+      { command: "npm test", maxOutputBytes: 10 },
+      { command: "npm test", maxOutputBytes: 65_537 },
+    ]) {
+      expect(() => decodePrecheckInput(precheck), JSON.stringify(precheck)).toThrow();
+    }
+  });
+});
+
+describe("scheduled task compatibility", () => {
+  const legacyTask = {
+    id: "task-old",
+    title: "Old task",
+    prompt: "Run it",
+    enabled: true,
+    schedule: { type: "fixed_time", timeOfDay: "09:00", weekdays: [1, 2, 3, 4, 5] },
+    projectId: "project-1",
+    botId: null,
+    threadId: null,
+    workspaceStrategy: { type: "root" },
+    modelSelection: { instanceId: "codex", model: "gpt-5" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    createdBy: "user",
+    creationSource: "web",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    nextRunAt: null,
+    lastRunAt: null,
+    lastRunStatus: "never",
+    lastRunError: null,
+    runCount: 0,
+  };
+
+  it("decodes old persisted task records without new fields", () => {
+    expect(decodeTask(legacyTask)).toEqual(legacyTask);
+    expect(decodeTask({ ...legacyTask, lastRunStatus: "skipped" }).lastRunStatus).toBe("skipped");
+  });
+
+  it("keeps old clients able to send an empty list input", () => {
+    expect(decodeListInput({})).toEqual({});
+    expect(decodeListInput({ capabilities: ["cron", "rrule", "precheck"] })).toEqual({
+      capabilities: ["cron", "rrule", "precheck"],
+    });
+    expect(decodeListInput({ capabilities: ["groups"] })).toEqual({ capabilities: ["groups"] });
+  });
+
+  it("keeps precheck optional on upsert so old clients can re-save tasks", () => {
+    const decoded = decodeUpsertInput({
+      title: "Old client save",
+      prompt: "Run it",
+      enabled: true,
+      schedule: { type: "interval", everyMs: 60_000 },
+    });
+    expect(decoded.precheck).toBeUndefined();
+    const configured = decodeUpsertInput({
+      title: "New save",
+      prompt: "Run it",
+      enabled: true,
+      schedule: { type: "cron", expression: "0 9 * * 1-5", timeZone: "UTC" },
+      precheck: { command: "npm test", timeoutMs: 5_000 },
+    });
+    expect(configured.precheck).toEqual({ command: "npm test", timeoutMs: 5_000 });
+    const cleared = decodeUpsertInput({
+      title: "Clear precheck",
+      prompt: "Run it",
+      enabled: true,
+      schedule: { type: "interval", everyMs: 60_000 },
+      precheck: null,
+    });
+    expect(cleared.precheck).toBeNull();
   });
 });

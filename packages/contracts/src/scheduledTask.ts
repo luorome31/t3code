@@ -18,12 +18,23 @@ import {
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
 } from "./orchestrationV2.ts";
 import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
+import {
+  isValidIanaTimeZone,
+  LEGACY_SCHEDULED_TASK_SCHEDULE_TYPES,
+  parseCronExpression,
+  parseRruleExpression,
+  type ScheduledTaskScheduleType,
+} from "./scheduleExpression.ts";
 
 const TimeOfDay = TrimmedNonEmptyString.check(
   Schema.isPattern(/^([01]?\d|2[0-3]):([0-5]\d)$/),
 ).annotate({ description: "Local time as HH:MM, such as 09:30." });
 
 export const MIN_SCHEDULED_TASK_INTERVAL_MS = 60_000;
+
+export function isLegacyScheduledTaskScheduleType(type: ScheduledTaskScheduleType): boolean {
+  return (LEGACY_SCHEDULED_TASK_SCHEDULE_TYPES as ReadonlyArray<string>).includes(type);
+}
 
 const ScheduledTaskIntervalMs = Schema.Int.check(Schema.isGreaterThan(0));
 
@@ -191,12 +202,53 @@ const ScheduledTaskUpsertWebhookSchedule = Schema.Struct({
     "Run per webhook request. Prompt can use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}}, {{request}}.",
 });
 
+const ScheduleTimeZone = TrimmedNonEmptyString.check(
+  Schema.makeFilter(
+    (value) =>
+      isValidIanaTimeZone(value) || "Expected an IANA time zone, such as America/New_York.",
+  ),
+).annotate({
+  description: "IANA time zone. Omit to use the server's local time zone.",
+});
+
+const ScheduledTaskCronSchedule = Schema.Struct({
+  type: Schema.Literal("cron"),
+  expression: TrimmedNonEmptyString.check(
+    Schema.makeFilter(
+      (value) =>
+        parseCronExpression(value) !== null ||
+        "Expected 5 fields (minute hour day-of-month month day-of-week) with ranges, lists, steps, or names.",
+    ),
+  ),
+  timeZone: Schema.optional(ScheduleTimeZone),
+}).annotate({
+  description:
+    "5-field cron expression: minute hour day-of-month month day-of-week. Supports *, lists, ranges, steps, JAN-DEC, SUN-SAT, and Sunday as 0 or 7. If day-of-month and day-of-week both omit a leading *, either may match; otherwise both match.",
+});
+
+const ScheduledTaskRruleSchedule = Schema.Struct({
+  type: Schema.Literal("rrule"),
+  expression: TrimmedNonEmptyString.check(
+    Schema.makeFilter(
+      (value) =>
+        parseRruleExpression(value) !== null ||
+        "Expected RRULE FREQ=DAILY|WEEKLY|MONTHLY|YEARLY with INTERVAL, BYMONTH, BYMONTHDAY, BYDAY, BYHOUR, BYMINUTE, or WKST.",
+    ),
+  ),
+  timeZone: Schema.optional(ScheduleTimeZone),
+}).annotate({
+  description:
+    "RFC 5545 RRULE subset: FREQ (DAILY, WEEKLY, MONTHLY, YEARLY), INTERVAL, BYMONTH, BYMONTHDAY (negative counts from month end), BYDAY (ordinal only for MONTHLY), BYHOUR, BYMINUTE, WKST. WEEKLY needs BYDAY. Intervals count from the 1970 calendar anchor. Optional RRULE: prefix is accepted.",
+});
+
 /** Accept legacy sub-minute schedules so users can still manage them. */
 export const ScheduledTaskSchedule = Schema.Union([
   ScheduledTaskIntervalSchedule,
   ScheduledTaskFixedTimeSchedule,
   ScheduledTaskOnceSchedule,
   ScheduledTaskWebhookSchedule,
+  ScheduledTaskCronSchedule,
+  ScheduledTaskRruleSchedule,
 ]);
 export type ScheduledTaskSchedule = typeof ScheduledTaskSchedule.Type;
 
@@ -212,10 +264,18 @@ export const ScheduledTaskUpsertSchedule = Schema.Union([
   ScheduledTaskFixedTimeSchedule,
   ScheduledTaskOnceSchedule,
   ScheduledTaskUpsertWebhookSchedule,
+  ScheduledTaskCronSchedule,
+  ScheduledTaskRruleSchedule,
 ]);
 export type ScheduledTaskUpsertSchedule = typeof ScheduledTaskUpsertSchedule.Type;
 
-export const ScheduledTaskRunStatus = Schema.Literals(["never", "running", "succeeded", "failed"]);
+export const ScheduledTaskRunStatus = Schema.Literals([
+  "never",
+  "running",
+  "succeeded",
+  "failed",
+  "skipped",
+]);
 export type ScheduledTaskRunStatus = typeof ScheduledTaskRunStatus.Type;
 
 export const ScheduledTaskWebhookEndpoint = Schema.Struct({
@@ -238,6 +298,69 @@ export function scheduledTaskThreadMode(
 ): ScheduledTaskThreadMode {
   return task.threadMode ?? (task.threadId === null ? "new_thread" : "continue");
 }
+
+export const SCHEDULED_TASK_PRECHECK_COMMAND_MAX_CHARS = 4_000;
+export const SCHEDULED_TASK_PRECHECK_DEFAULT_TIMEOUT_MS = 10_000;
+export const SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS = 300_000;
+export const SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS = 100;
+export const SCHEDULED_TASK_PRECHECK_DEFAULT_MAX_OUTPUT_BYTES = 16_384;
+export const SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES = 65_536;
+export const SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES = 256;
+
+const ScheduledTaskPrecheckCommand = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(SCHEDULED_TASK_PRECHECK_COMMAND_MAX_CHARS),
+);
+const ScheduledTaskPrecheckTimeoutMs = Schema.Int.check(
+  Schema.isBetween({
+    minimum: SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS,
+    maximum: SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS,
+  }),
+).annotate({
+  description: `Default ${SCHEDULED_TASK_PRECHECK_DEFAULT_TIMEOUT_MS}ms. Max ${SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS}ms.`,
+});
+const ScheduledTaskPrecheckMaxOutputBytes = Schema.Int.check(
+  Schema.isBetween({
+    minimum: SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES,
+    maximum: SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES,
+  }),
+).annotate({
+  description: `Default ${SCHEDULED_TASK_PRECHECK_DEFAULT_MAX_OUTPUT_BYTES} bytes. Max ${SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES} bytes.`,
+});
+
+/** Precheck configured for saving; omitted timeout and size use defaults. */
+export const ScheduledTaskPrecheckInput = Schema.Struct({
+  command: ScheduledTaskPrecheckCommand,
+  timeoutMs: Schema.optional(ScheduledTaskPrecheckTimeoutMs),
+  maxOutputBytes: Schema.optional(ScheduledTaskPrecheckMaxOutputBytes),
+});
+export type ScheduledTaskPrecheckInput = typeof ScheduledTaskPrecheckInput.Type;
+
+export const ScheduledTaskPrecheck = Schema.Struct({
+  command: ScheduledTaskPrecheckCommand,
+  timeoutMs: ScheduledTaskPrecheckTimeoutMs,
+  maxOutputBytes: ScheduledTaskPrecheckMaxOutputBytes,
+});
+export type ScheduledTaskPrecheck = typeof ScheduledTaskPrecheck.Type;
+
+export const ScheduledTaskPrecheckResultStatus = Schema.Literals([
+  "succeeded",
+  "skipped",
+  "failed",
+]);
+export type ScheduledTaskPrecheckResultStatus = typeof ScheduledTaskPrecheckResultStatus.Type;
+
+export const ScheduledTaskPrecheckResult = Schema.Struct({
+  status: ScheduledTaskPrecheckResultStatus,
+  exitCode: Schema.NullOr(Schema.Int),
+  output: Schema.String.annotate({
+    description:
+      "Bounded stdout text. On success it is framed as untrusted data before the prompt.",
+  }),
+  outputTruncated: Schema.Boolean,
+  error: Schema.NullOr(Schema.String),
+  ranAt: IsoDateTime,
+});
+export type ScheduledTaskPrecheckResult = typeof ScheduledTaskPrecheckResult.Type;
 
 export const ScheduledTask = Schema.Struct({
   id: ScheduledTaskId,
@@ -264,12 +387,33 @@ export const ScheduledTask = Schema.Struct({
   lastRunError: Schema.NullOr(Schema.String),
   runCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   webhook: Schema.optional(ScheduledTaskWebhookEndpoint),
+  precheck: Schema.optional(ScheduledTaskPrecheck),
+  lastPrecheck: Schema.optional(ScheduledTaskPrecheckResult),
   /** Why the task cannot run regardless of `enabled`, such as a managed policy refusing webhooks. */
   blockedByPolicy: Schema.optionalKey(Schema.String),
 });
 export type ScheduledTask = typeof ScheduledTask.Type;
 
-export const ScheduledTaskListInput = Schema.Struct({});
+/**
+ * Optional client capabilities. Older clients send `{}` and receive only
+ * legacy-safe tasks: unknown schedule types are omitted and new run statuses
+ * are adapted. New clients opt in to what they can decode.
+ */
+export const ScheduledTaskListCapability = TrimmedNonEmptyString.annotate({
+  description:
+    "Client capability, such as cron, rrule, or precheck. Unknown capabilities are ignored.",
+});
+export type ScheduledTaskListCapability = typeof ScheduledTaskListCapability.Type;
+
+const ScheduledTaskCapabilities = Schema.optional(
+  Schema.Array(ScheduledTaskListCapability).annotate({
+    description: "Schedule types and fields the client can decode. Omit for legacy compatibility.",
+  }),
+);
+
+export const ScheduledTaskListInput = Schema.Struct({
+  capabilities: ScheduledTaskCapabilities,
+});
 export type ScheduledTaskListInput = typeof ScheduledTaskListInput.Type;
 
 export const ScheduledTaskListResult = Schema.Struct({
@@ -298,6 +442,11 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   modelSelection: Schema.optional(ModelSelection),
   runtimeMode: Schema.optional(RuntimeMode),
   interactionMode: Schema.optional(ProviderInteractionMode),
+  precheck: Schema.optional(Schema.NullOr(ScheduledTaskPrecheckInput)).annotate({
+    description:
+      "Command run in the project root before dispatch. Omit to keep stored; null clears.",
+  }),
+  capabilities: ScheduledTaskCapabilities,
   createdBy: Schema.optional(OrchestrationV2Actor),
   creationSource: Schema.optional(OrchestrationV2CreationSource),
 });
@@ -306,6 +455,7 @@ export type ScheduledTaskUpsertInput = typeof ScheduledTaskUpsertInput.Type;
 export const ScheduledTaskSetEnabledInput = Schema.Struct({
   id: ScheduledTaskId,
   enabled: Schema.Boolean,
+  capabilities: ScheduledTaskCapabilities,
 });
 export type ScheduledTaskSetEnabledInput = typeof ScheduledTaskSetEnabledInput.Type;
 
@@ -316,11 +466,13 @@ export type ScheduledTaskDeleteInput = typeof ScheduledTaskDeleteInput.Type;
 
 export const ScheduledTaskRunNowInput = Schema.Struct({
   id: ScheduledTaskId,
+  capabilities: ScheduledTaskCapabilities,
 });
 export type ScheduledTaskRunNowInput = typeof ScheduledTaskRunNowInput.Type;
 
 export const ScheduledTaskRotateWebhookTokenInput = Schema.Struct({
   id: ScheduledTaskId,
+  capabilities: ScheduledTaskCapabilities,
 });
 export type ScheduledTaskRotateWebhookTokenInput = typeof ScheduledTaskRotateWebhookTokenInput.Type;
 
@@ -332,6 +484,7 @@ export type ScheduledTaskWebhookDeliveryId = typeof ScheduledTaskWebhookDelivery
 export const ScheduledTaskWebhookDeliveryOutcome = Schema.Literals([
   "accepted",
   "dispatch_failed",
+  "skipped",
   "duplicate",
   "coalesced",
   "rejected_signature",

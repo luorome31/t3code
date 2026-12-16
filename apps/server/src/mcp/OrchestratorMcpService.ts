@@ -302,6 +302,8 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     ...(task.webhook === undefined
       ? {}
       : { webhookSignature: task.webhook.hasSecret ? "set" : "none" }),
+    ...(task.precheck === undefined ? {} : { precheck: task.precheck }),
+    ...(task.lastPrecheck === undefined ? {} : { lastPrecheck: task.lastPrecheck }),
     ...(task.blockedByPolicy === undefined ? {} : { blockedByPolicy: task.blockedByPolicy }),
   };
 }
@@ -2452,6 +2454,8 @@ const make = Effect.gen(function* () {
         modelSelection,
         runtimeMode,
         interactionMode,
+        ...(input.precheck === undefined ? {} : { precheck: input.precheck }),
+        capabilities: ["cron", "rrule", "precheck"],
         createdBy: "agent",
         creationSource: "mcp",
         // Scope the idempotency key by provider session so two callers
@@ -2480,7 +2484,7 @@ const make = Effect.gen(function* () {
         const { parent } = yield* loadCaller(scope, []);
         const projectId = input.projectId ?? parent?.thread.projectId;
         const { tasks } = yield* scheduledTasks
-          .list()
+          .list({ capabilities: ["cron", "rrule", "precheck"] })
           .pipe(
             Effect.mapError((error) =>
               failure("orchestration_error", `Could not list scheduled tasks: ${error.message}`),
@@ -2570,6 +2574,8 @@ const make = Effect.gen(function* () {
           modelSelection: existing.modelSelection,
           runtimeMode: existing.runtimeMode,
           interactionMode: existing.interactionMode,
+          ...(input.precheck === undefined ? {} : { precheck: input.precheck }),
+          capabilities: ["cron", "rrule", "precheck"],
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
         };

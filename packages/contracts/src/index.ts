@@ -65,6 +65,7 @@ export * from "./preview.ts";
 export * from "./previewAutomation.ts";
 export * from "./previewCapture.ts";
 export * from "./usage.ts";
+export * from "./scheduleExpression.ts";
 export * from "./scheduledTask.ts";
 export * from "./bot.ts";
 export * from "./worktreeMcp.ts";

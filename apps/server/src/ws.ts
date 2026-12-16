@@ -2439,8 +2439,8 @@ export const layerWsRpc = (
         [WS_METHODS.botsSkillDelete]: (input) => bots.deleteSkill(input),
         [WS_METHODS.botsToolPolicyGet]: (input) => bots.getToolPolicy(input),
         [WS_METHODS.botsToolPolicySet]: (input) => bots.setToolPolicy(input),
-        [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
-          scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
+        [WS_METHODS.scheduledTasksSubscribe]: (input) =>
+          scheduledTasks.subscribeList(input ?? {}).pipe(Stream.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
         [WS_METHODS.scheduledTasksSetEnabled]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(

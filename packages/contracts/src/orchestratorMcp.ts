@@ -22,6 +22,9 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 import {
+  ScheduledTaskPrecheck,
+  ScheduledTaskPrecheckInput,
+  ScheduledTaskPrecheckResult,
   ScheduledTaskRunStatus,
   ScheduledTaskSchedule,
   ScheduledTaskUpsertSchedule,
@@ -70,7 +73,7 @@ const OrchestratorMcpSchedule = Schema.Union([
   OrchestratorMcpScheduleFromJsonString,
 ]).annotate({
   description:
-    "Trigger: {type:'interval',everyMs}, {type:'fixed_time',timeOfDay,weekdays?}, {type:'once',runAt}, or {type:'webhook'}.",
+    "Trigger: {type:'interval',everyMs}, {type:'fixed_time',timeOfDay,weekdays?}, {type:'once',runAt}, {type:'webhook'}, {type:'cron',expression,timeZone?} (5-field cron), or {type:'rrule',expression,timeZone?} (RFC 5545 subset).",
 });
 
 const OrchestratorMcpTargetOptionsFromRecord = Schema.Record(
@@ -733,6 +736,10 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
         "Runs share one thread but each starts a fresh session. Unbound: the first run makes the thread.",
     }),
   ),
+  precheck: Schema.optional(ScheduledTaskPrecheckInput).annotate({
+    description:
+      "Optional shell command run in the project root before dispatch. Non-zero exit skips without starting a provider.",
+  }),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type OrchestratorMcpScheduleTaskInput = typeof OrchestratorMcpScheduleTaskInput.Type;
@@ -743,6 +750,9 @@ export const OrchestratorMcpSaveScheduledTaskInput = Schema.Struct({
   scheduledTaskId: Schema.optional(ScheduledTaskId),
   prompt: Schema.optional(OrchestratorMcpPrompt),
   schedule: Schema.optional(OrchestratorMcpSchedule),
+  precheck: Schema.optional(Schema.NullOr(ScheduledTaskPrecheckInput)).annotate({
+    description: "Omit to keep stored; null clears the precheck.",
+  }),
 });
 export type OrchestratorMcpSaveScheduledTaskInput =
   typeof OrchestratorMcpSaveScheduledTaskInput.Type;
@@ -764,6 +774,8 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
       "Webhook bearer URL, returned only on task creation to callers allowed to run it. Lists and updates omit it; the user can copy it from Settings. Creation may omit it without T3 Connect remote access or run permission.",
   }),
   webhookSignature: Schema.optional(Schema.Literals(["none", "set"])),
+  precheck: Schema.optional(ScheduledTaskPrecheck),
+  lastPrecheck: Schema.optional(ScheduledTaskPrecheckResult),
   blockedByPolicy: Schema.optional(Schema.String).annotate({
     description: "Present when an administrator's policy stops this task from running.",
   }),
@@ -800,6 +812,9 @@ export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean),
   bindToCurrentThread: Schema.optional(Schema.Boolean),
   freshSession: Schema.optional(Schema.Boolean),
+  precheck: Schema.optional(Schema.NullOr(ScheduledTaskPrecheckInput)).annotate({
+    description: "Omit to keep stored; null clears the precheck.",
+  }),
 });
 export type OrchestratorMcpUpdateScheduledTaskInput =
   typeof OrchestratorMcpUpdateScheduledTaskInput.Type;
