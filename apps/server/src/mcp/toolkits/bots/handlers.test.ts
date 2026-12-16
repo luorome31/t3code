@@ -15,17 +15,25 @@ import {
   type BotAgentSwitchServiceInput,
   type BotHandoff,
   type BotHomeFile,
+  type BotImportInspectInput,
   type BotItem,
   type BotItemHandoffInput,
   type BotItemListInput,
   type BotItemUpsertServiceInput,
+  type BotLookAroundRunInput,
   type BotMentionResult,
   type BotMentionServiceInput,
   type BotRun,
   type BotRunListInput,
   type BotSendResult,
   type BotSendServiceInput,
+  type BotSkillListInput,
+  type BotSuggestionCreateInput,
+  type BotSuggestionConvertInput,
+  BotSuggestionId,
   type BotThreadAssociation,
+  type BotToolPolicyGetInput,
+  type BotUpkeepApplyInput,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -174,6 +182,7 @@ it.effect("bot_list and bot_get read bots and bot_send stamps provenance with ca
       Layer.succeed(McpInvocationContext.McpInvocationContext, clientScope),
       Layer.mock(ThreadManagementService.ThreadManagementService)({}),
       Layer.mock(BotService.BotService)({
+        assertToolAllowed: () => Effect.void,
         list: () => Effect.succeed({ bots: [bot], threads: [association] }),
         get: (id) => {
           gets.push(id);
@@ -243,6 +252,8 @@ it.effect("bot item tools and bot_mention stamp provenance and map failures", ()
       Layer.succeed(McpInvocationContext.McpInvocationContext, clientScope),
       Layer.mock(ThreadManagementService.ThreadManagementService)({}),
       Layer.mock(BotService.BotService)({
+        assertToolAllowed: () => Effect.void,
+        findItem: (id) => Effect.succeed(id === item.id ? item : null),
         listItems: (input) => {
           listed.push(input);
           return state.error === null
@@ -350,6 +361,7 @@ it.effect("bot_mention requires the calling thread as its source and applies cal
         getThreadShell: (id) => Effect.succeed(id === threadId ? liveThreadShell(threadId) : null),
       }),
       Layer.mock(BotService.BotService)({
+        assertToolAllowed: () => Effect.void,
         mention: (input, options) => {
           mentioned.push({ input, options });
           return Effect.succeed(mentionResult);
@@ -402,6 +414,7 @@ it.effect("bot_memory_append acts for the calling thread", () =>
         getThreadShell: (id) => Effect.succeed(id === threadId ? liveThreadShell(threadId) : null),
       }),
       Layer.mock(BotService.BotService)({
+        assertToolAllowed: () => Effect.void,
         appendMemoryForThread: (input) => {
           appended.push(input);
           return Effect.succeed({
@@ -438,6 +451,7 @@ it.effect("bot_switch_agent stamps provenance with caller limits and bot_run_lis
       Layer.succeed(McpInvocationContext.McpInvocationContext, clientScope),
       Layer.mock(ThreadManagementService.ThreadManagementService)({}),
       Layer.mock(BotService.BotService)({
+        assertToolAllowed: () => Effect.void,
         switchAgent: (input, options) => {
           switched.push({ input, options });
           return Effect.succeed(switchResult);
@@ -481,4 +495,381 @@ it.effect("bot_switch_agent stamps provenance with caller limits and bot_run_lis
     expect(yield* call("bot_run_list", { botId, limit: 5 })).toEqual({ runs: [run] });
     expect(listed).toEqual([{ botId, limit: 5 }]);
   }),
+);
+
+it("advertises the phase 3 bot tools with object input schemas", () => {
+  for (const name of [
+    "bot_look_around_run",
+    "bot_suggestion_create",
+    "bot_upkeep_apply",
+    "bot_template_create",
+    "bot_import_inspect",
+    "bot_skill_list",
+    "bot_tool_policy_get",
+  ] as const) {
+    const schema = advertisedJsonSchema(BotsToolkit.tools[name]);
+    expect(schema.type).toBe("object");
+    expect(schema).not.toHaveProperty("not");
+  }
+});
+
+it.effect(
+  "phase 3 bot tools forward inputs, default model suggestions, and map policy denials",
+  () =>
+    Effect.gen(function* () {
+      const checks: Array<{
+        readonly botId?: BotId;
+        readonly threadId?: ThreadId;
+        readonly toolName?: string;
+        readonly capability: string;
+        readonly write: boolean;
+      }> = [];
+      const lookAround: Array<BotLookAroundRunInput> = [];
+      const suggestions: Array<BotSuggestionCreateInput> = [];
+      const upkeep: Array<BotUpkeepApplyInput> = [];
+      const skillLists: Array<BotSkillListInput> = [];
+      const policyGets: Array<BotToolPolicyGetInput> = [];
+      const imports: Array<BotImportInspectInput> = [];
+      let denial: BotError | null = null;
+      const dependencies = Layer.mergeAll(
+        Layer.succeed(McpInvocationContext.McpInvocationContext, clientScope),
+        Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+        Layer.mock(BotService.BotService)({
+          assertToolAllowed: (input) => {
+            checks.push(input);
+            return denial === null ? Effect.void : Effect.fail(denial);
+          },
+          runLookAround: (input) => {
+            lookAround.push(input);
+            return Effect.succeed({
+              botId,
+              status: "succeeded",
+              suggestionIds: [],
+              readOnly: {
+                mode: "server-read-only",
+                enforcedBy: "test",
+                constraints: [],
+              },
+            } as never);
+          },
+          createSuggestion: (input) => {
+            suggestions.push(input);
+            return Effect.succeed({
+              suggestion: {
+                id: BotItemId.make("suggestion-1"),
+                botId,
+                title: input.title,
+                summary: input.summary,
+                evidence: input.evidence ?? [],
+                suggestedAction: input.suggestedAction,
+                status: "new",
+                source: input.source,
+                createdAt: "2026-11-01T00:00:00.000Z",
+                updatedAt: "2026-11-01T00:00:00.000Z",
+              },
+            } as never);
+          },
+          applyUpkeepProposal: (input) => {
+            upkeep.push(input);
+            return Effect.succeed({ botId, status: "succeeded", applied: true } as never);
+          },
+          listSkills: (input) => {
+            skillLists.push(input);
+            return Effect.succeed({
+              botId,
+              revision: 1,
+              manifestHash: "hash",
+              skills: [],
+            } as never);
+          },
+          getToolPolicy: (input) => {
+            policyGets.push(input);
+            return Effect.succeed({
+              botId,
+              policy: { mode: "inherit" },
+              effective: {
+                mode: "inherit",
+                readOnly: false,
+                allowedCapabilities: [],
+                deniedCapabilities: [],
+              },
+              enforcement: { enforced: ["handler"], sandboxDependent: ["provider"] },
+            } as never);
+          },
+          inspectImport: (input) => {
+            imports.push(input);
+            return Effect.succeed({
+              sourcePath: input.path,
+              layout: "orca",
+              files: [],
+              tasks: [],
+              skipped: [],
+              warnings: [],
+              planHash: "plan-hash",
+              untrusted: true,
+              requiresConfirmation: true,
+            } as never);
+          },
+        }),
+      );
+      const toolkit = yield* BotsToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(Layer.provide(dependencies)),
+        ),
+      );
+      const call = <
+        Name extends
+          | "bot_look_around_run"
+          | "bot_suggestion_create"
+          | "bot_upkeep_apply"
+          | "bot_skill_list"
+          | "bot_tool_policy_get"
+          | "bot_import_inspect",
+      >(
+        name: Name,
+        params: unknown,
+      ) =>
+        toolkit.handle(name, params as never).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.provide(dependencies),
+          Effect.map((results) => results.at(-1)?.result),
+        );
+
+      expect(yield* call("bot_look_around_run", { botId, trigger: "manual" })).toMatchObject({
+        botId,
+        status: "succeeded",
+        readOnly: { mode: "server-read-only" },
+      });
+      expect(lookAround).toEqual([{ botId, trigger: "manual" }]);
+      expect(checks[0]).toMatchObject({
+        botId,
+        toolName: "bot_look_around_run",
+        capability: "look_around",
+        write: true,
+      });
+
+      expect(
+        yield* call("bot_suggestion_create", {
+          botId,
+          title: "Triage",
+          summary: "Summary",
+          suggestedAction: "Do it",
+        }),
+      ).toMatchObject({ suggestion: { source: "model", title: "Triage" } });
+      expect(suggestions[0]).toMatchObject({
+        botId,
+        title: "Triage",
+        source: "model",
+      });
+      expect(checks[1]).toMatchObject({
+        botId,
+        toolName: "bot_suggestion_create",
+        capability: "suggestions",
+        write: true,
+      });
+
+      expect(yield* call("bot_upkeep_apply", { botId, content: "Memory" })).toEqual({
+        botId,
+        status: "succeeded",
+        applied: true,
+      });
+      expect(upkeep).toEqual([{ botId, content: "Memory" }]);
+      expect(checks[2]).toMatchObject({
+        botId,
+        toolName: "bot_upkeep_apply",
+        capability: "memory_upkeep",
+        write: true,
+      });
+
+      expect(yield* call("bot_skill_list", { botId })).toEqual({
+        botId,
+        revision: 1,
+        manifestHash: "hash",
+        skills: [],
+      });
+      expect(skillLists).toEqual([{ botId }]);
+      expect(checks[3]).toMatchObject({
+        botId,
+        toolName: "bot_skill_list",
+        capability: "skills",
+        write: false,
+      });
+
+      expect(yield* call("bot_tool_policy_get", { botId })).toMatchObject({
+        botId,
+        policy: { mode: "inherit" },
+      });
+      expect(policyGets).toEqual([{ botId }]);
+      expect(checks[4]).toMatchObject({
+        botId,
+        toolName: "bot_tool_policy_get",
+        capability: "tool_policy",
+        write: false,
+      });
+
+      expect(yield* call("bot_import_inspect", { path: "/tmp/bot-folder" })).toMatchObject({
+        layout: "orca",
+        planHash: "plan-hash",
+        untrusted: true,
+      });
+      expect(imports).toEqual([{ path: "/tmp/bot-folder" }]);
+
+      denial = new BotError({ reason: "tool_denied", botId });
+      const denied = yield* call("bot_skill_list", { botId });
+      expect(denied).toMatchObject({
+        code: "capability_denied",
+        message: "The bot's tool policy does not allow this action.",
+      });
+      expect(skillLists).toHaveLength(1);
+    }),
+);
+
+it.effect("bot_suggestion_convert stamps provenance and applies caller mode limits", () =>
+  Effect.gen(function* () {
+    const suggestionId = BotSuggestionId.make("suggestion-convert-test");
+    const suggestion = {
+      id: suggestionId,
+      botId,
+      title: "Convert me",
+      summary: "Summary",
+      evidence: [],
+      suggestedAction: "Act",
+      status: "new",
+      createdAt: "2026-11-01T00:00:00.000Z",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+    } as const;
+    const checks: Array<{
+      readonly botId?: BotId;
+      readonly threadId?: ThreadId;
+      readonly toolName?: string;
+      readonly capability: string;
+      readonly write: boolean;
+    }> = [];
+    const conversions: Array<{
+      input: BotSuggestionConvertInput;
+      options: BotService.BotSendOptions | undefined;
+    }> = [];
+    const dependencies = Layer.mergeAll(
+      Layer.succeed(McpInvocationContext.McpInvocationContext, clientScope),
+      Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+      Layer.mock(BotService.BotService)({
+        assertToolAllowed: (input) => {
+          checks.push(input);
+          return Effect.void;
+        },
+        findSuggestion: () => Effect.succeed(suggestion as never),
+        convertSuggestion: (input, options) => {
+          conversions.push({ input, options });
+          return Effect.succeed({ suggestion } as never);
+        },
+      }),
+    );
+    const toolkit = yield* BotsToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    yield* toolkit
+      .handle("bot_suggestion_convert", { suggestionId, target: "thread" } as never)
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+    expect(conversions).toHaveLength(1);
+    expect(conversions[0]).toMatchObject({
+      input: { suggestionId, target: "thread" },
+      options: {
+        modeCeiling: { runtimeMode: "auto-accept-edits", interactionMode: "default" },
+        createdBy: "agent",
+        creationSource: "mcp",
+      },
+    });
+    expect(checks).toEqual([
+      {
+        botId,
+        toolName: "bot_suggestion_convert",
+        capability: "suggestions",
+        write: true,
+      },
+    ]);
+  }),
+);
+
+it.effect(
+  "bot threads cannot change policy or import folders, and caller policies are enforced",
+  () =>
+    Effect.gen(function* () {
+      const checks: Array<{
+        readonly botId?: BotId;
+        readonly threadId?: ThreadId;
+        readonly toolName?: string;
+        readonly capability: string;
+        readonly write: boolean;
+      }> = [];
+      const policySets: Array<unknown> = [];
+      const imports: Array<unknown> = [];
+      const dependencies = Layer.mergeAll(
+        Layer.succeed(McpInvocationContext.McpInvocationContext, threadScope),
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadShell: (id) =>
+            Effect.succeed(id === threadId ? liveThreadShell(threadId) : null),
+        }),
+        Layer.mock(BotService.BotService)({
+          threadBotId: (id) => Effect.succeed(id === threadId ? botId : null),
+          assertToolAllowed: (input) => {
+            checks.push(input);
+            return Effect.void;
+          },
+          setToolPolicy: (input) => {
+            policySets.push(input);
+            return Effect.succeed({} as never);
+          },
+          inspectImport: (input) => {
+            imports.push(input);
+            return Effect.succeed({} as never);
+          },
+          send: () => Effect.succeed(sendResult),
+        }),
+      );
+      const toolkit = yield* BotsToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(Layer.provide(dependencies)),
+        ),
+      );
+      const call = (
+        name: "bot_tool_policy_set" | "bot_import_inspect" | "bot_send",
+        params: unknown,
+      ) =>
+        toolkit.handle(name, params as never).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.provide(dependencies),
+          Effect.map((results) => results.at(-1)?.result),
+        );
+
+      expect(
+        yield* call("bot_tool_policy_set", { botId, policy: { mode: "inherit" } }),
+      ).toMatchObject({ code: "capability_denied" });
+      expect(yield* call("bot_import_inspect", { path: "/tmp/bot-folder" })).toMatchObject({
+        code: "capability_denied",
+      });
+      expect(policySets).toHaveLength(0);
+      expect(imports).toHaveLength(0);
+
+      yield* call("bot_send", { botId, text: "Hello" });
+      expect(checks).toEqual([
+        {
+          threadId,
+          toolName: "bot_send",
+          capability: "messaging",
+          write: true,
+        },
+        {
+          botId,
+          threadId,
+          toolName: "bot_send",
+          capability: "messaging",
+          write: true,
+        },
+      ]);
+    }),
 );

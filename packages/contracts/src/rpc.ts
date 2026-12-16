@@ -415,6 +415,10 @@ import {
   BotHomeFileRevisionsInput,
   BotHomeFileRevisionsResult,
   BotHomeFileWriteInput,
+  BotImportApplyInput,
+  BotImportApplyResult,
+  BotImportInspectInput,
+  BotImportPlan,
   BotItemDeleteInput,
   BotItemDeleteResult,
   BotItemHandoffInput,
@@ -425,6 +429,11 @@ import {
   BotItemUpsertResult,
   BotListInput,
   BotListResult,
+  BotLookAroundGetInput,
+  BotLookAroundRunInput,
+  BotLookAroundRunResult,
+  BotLookAroundSetInput,
+  BotLookAroundView,
   BotMentionInput,
   BotMentionResult,
   BotMutationResult,
@@ -432,6 +441,41 @@ import {
   BotRunListResult,
   BotSendInput,
   BotSendResult,
+  BotSkillDeleteInput,
+  BotSkillDeleteResult,
+  BotSkillListInput,
+  BotSkillListResult,
+  BotSkillReadInput,
+  BotSkillReadResult,
+  BotSkillWriteInput,
+  BotSkillWriteResult,
+  BotSuggestionConvertInput,
+  BotSuggestionConvertResult,
+  BotSuggestionCreateInput,
+  BotSuggestionCreateResult,
+  BotSuggestionDismissInput,
+  BotSuggestionDismissResult,
+  BotSuggestionListInput,
+  BotSuggestionListResult,
+  BotSuggestionUpdateInput,
+  BotSuggestionUpdateResult,
+  BotTemplateCreateInput,
+  BotTemplateCreateResult,
+  BotTemplateListInput,
+  BotTemplateListResult,
+  BotTemplatePreviewInput,
+  BotTemplatePreviewResult,
+  BotToolPolicyGetInput,
+  BotToolPolicyResult,
+  BotToolPolicySetInput,
+  BotUpkeepApplyInput,
+  BotUpkeepGetInput,
+  BotUpkeepRunInput,
+  BotUpkeepRunResult,
+  BotUpkeepSetInput,
+  BotUpkeepUndoInput,
+  BotUpkeepUndoResult,
+  BotUpkeepView,
   BotUpsertInput,
 } from "./bot.ts";
 import {
@@ -633,6 +677,30 @@ export const WS_METHODS = {
   botsItemHandoff: "bots.item.handoff",
   botsMention: "bots.mention",
   botsRunsSubscribe: "bots.runs.subscribe",
+  botsLookAroundGet: "bots.lookAround.get",
+  botsLookAroundSet: "bots.lookAround.set",
+  botsLookAroundRun: "bots.lookAround.run",
+  botsSuggestionsSubscribe: "bots.suggestions.subscribe",
+  botsSuggestionCreate: "bots.suggestion.create",
+  botsSuggestionUpdate: "bots.suggestion.update",
+  botsSuggestionDismiss: "bots.suggestion.dismiss",
+  botsSuggestionConvert: "bots.suggestion.convert",
+  botsUpkeepGet: "bots.upkeep.get",
+  botsUpkeepSet: "bots.upkeep.set",
+  botsUpkeepRun: "bots.upkeep.run",
+  botsUpkeepApply: "bots.upkeep.apply",
+  botsUpkeepUndo: "bots.upkeep.undo",
+  botsTemplatesList: "bots.templates.list",
+  botsTemplatePreview: "bots.template.preview",
+  botsTemplateCreate: "bots.template.create",
+  botsImportInspect: "bots.import.inspect",
+  botsImportApply: "bots.import.apply",
+  botsSkillsList: "bots.skills.list",
+  botsSkillRead: "bots.skill.read",
+  botsSkillWrite: "bots.skill.write",
+  botsSkillDelete: "bots.skill.delete",
+  botsToolPolicyGet: "bots.toolPolicy.get",
+  botsToolPolicySet: "bots.toolPolicy.set",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
@@ -2324,6 +2392,151 @@ const WsBotsRunsSubscribeRpc = Rpc.make(WS_METHODS.botsRunsSubscribe, {
   stream: true,
 });
 
+const WsBotsLookAroundGetRpc = Rpc.make(WS_METHODS.botsLookAroundGet, {
+  payload: BotLookAroundGetInput,
+  success: BotLookAroundView,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsLookAroundSetRpc = Rpc.make(WS_METHODS.botsLookAroundSet, {
+  payload: BotLookAroundSetInput,
+  success: BotLookAroundView,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsLookAroundRunRpc = Rpc.make(WS_METHODS.botsLookAroundRun, {
+  payload: BotLookAroundRunInput,
+  success: BotLookAroundRunResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsSuggestionsSubscribeRpc = Rpc.make(WS_METHODS.botsSuggestionsSubscribe, {
+  payload: BotSuggestionListInput,
+  success: BotSuggestionListResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBotsSuggestionCreateRpc = Rpc.make(WS_METHODS.botsSuggestionCreate, {
+  payload: BotSuggestionCreateInput,
+  success: BotSuggestionCreateResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsSuggestionUpdateRpc = Rpc.make(WS_METHODS.botsSuggestionUpdate, {
+  payload: BotSuggestionUpdateInput,
+  success: BotSuggestionUpdateResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsSuggestionDismissRpc = Rpc.make(WS_METHODS.botsSuggestionDismiss, {
+  payload: BotSuggestionDismissInput,
+  success: BotSuggestionDismissResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsSuggestionConvertRpc = Rpc.make(WS_METHODS.botsSuggestionConvert, {
+  payload: BotSuggestionConvertInput,
+  success: BotSuggestionConvertResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsUpkeepGetRpc = Rpc.make(WS_METHODS.botsUpkeepGet, {
+  payload: BotUpkeepGetInput,
+  success: BotUpkeepView,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsUpkeepSetRpc = Rpc.make(WS_METHODS.botsUpkeepSet, {
+  payload: BotUpkeepSetInput,
+  success: BotUpkeepView,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsUpkeepRunRpc = Rpc.make(WS_METHODS.botsUpkeepRun, {
+  payload: BotUpkeepRunInput,
+  success: BotUpkeepRunResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsUpkeepApplyRpc = Rpc.make(WS_METHODS.botsUpkeepApply, {
+  payload: BotUpkeepApplyInput,
+  success: BotUpkeepRunResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsUpkeepUndoRpc = Rpc.make(WS_METHODS.botsUpkeepUndo, {
+  payload: BotUpkeepUndoInput,
+  success: BotUpkeepUndoResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsTemplatesListRpc = Rpc.make(WS_METHODS.botsTemplatesList, {
+  payload: BotTemplateListInput,
+  success: BotTemplateListResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsTemplatePreviewRpc = Rpc.make(WS_METHODS.botsTemplatePreview, {
+  payload: BotTemplatePreviewInput,
+  success: BotTemplatePreviewResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsTemplateCreateRpc = Rpc.make(WS_METHODS.botsTemplateCreate, {
+  payload: BotTemplateCreateInput,
+  success: BotTemplateCreateResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsImportInspectRpc = Rpc.make(WS_METHODS.botsImportInspect, {
+  payload: BotImportInspectInput,
+  success: BotImportPlan,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsImportApplyRpc = Rpc.make(WS_METHODS.botsImportApply, {
+  payload: BotImportApplyInput,
+  success: BotImportApplyResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsSkillsListRpc = Rpc.make(WS_METHODS.botsSkillsList, {
+  payload: BotSkillListInput,
+  success: BotSkillListResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsSkillReadRpc = Rpc.make(WS_METHODS.botsSkillRead, {
+  payload: BotSkillReadInput,
+  success: BotSkillReadResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsSkillWriteRpc = Rpc.make(WS_METHODS.botsSkillWrite, {
+  payload: BotSkillWriteInput,
+  success: BotSkillWriteResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsSkillDeleteRpc = Rpc.make(WS_METHODS.botsSkillDelete, {
+  payload: BotSkillDeleteInput,
+  success: BotSkillDeleteResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsToolPolicyGetRpc = Rpc.make(WS_METHODS.botsToolPolicyGet, {
+  payload: BotToolPolicyGetInput,
+  success: BotToolPolicyResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsToolPolicySetRpc = Rpc.make(WS_METHODS.botsToolPolicySet, {
+  payload: BotToolPolicySetInput,
+  success: BotToolPolicyResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2445,6 +2658,30 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsItemHandoffRpc,
   WsBotsMentionRpc,
   WsBotsRunsSubscribeRpc,
+  WsBotsLookAroundGetRpc,
+  WsBotsLookAroundSetRpc,
+  WsBotsLookAroundRunRpc,
+  WsBotsSuggestionsSubscribeRpc,
+  WsBotsSuggestionCreateRpc,
+  WsBotsSuggestionUpdateRpc,
+  WsBotsSuggestionDismissRpc,
+  WsBotsSuggestionConvertRpc,
+  WsBotsUpkeepGetRpc,
+  WsBotsUpkeepSetRpc,
+  WsBotsUpkeepRunRpc,
+  WsBotsUpkeepApplyRpc,
+  WsBotsUpkeepUndoRpc,
+  WsBotsTemplatesListRpc,
+  WsBotsTemplatePreviewRpc,
+  WsBotsTemplateCreateRpc,
+  WsBotsImportInspectRpc,
+  WsBotsImportApplyRpc,
+  WsBotsSkillsListRpc,
+  WsBotsSkillReadRpc,
+  WsBotsSkillWriteRpc,
+  WsBotsSkillDeleteRpc,
+  WsBotsToolPolicyGetRpc,
+  WsBotsToolPolicySetRpc,
   WsSmalltalkSubscribeRpc,
   WsSmalltalkGetRpc,
   WsSmalltalkMutateRpc,
