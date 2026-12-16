@@ -1,6 +1,23 @@
 import {
   BotAgentSwitchResult,
   BotGetResult,
+  BotGroupDeleteResult,
+  BotGroupGetResult,
+  BotGroupId,
+  BotGroupItemDeleteResult,
+  BotGroupItemHandoffResult,
+  BotGroupItemId,
+  BotGroupItemListResult,
+  BotGroupItemUpsertResult,
+  BotGroupListResult,
+  BotGroupMemberMutationResult,
+  BotGroupMessageListResult,
+  BotGroupMessageSendResult,
+  BotGroupMutationResult,
+  BotGroupRoomDeleteResult,
+  BotGroupRoomId,
+  BotGroupRoomListResult,
+  BotGroupRoomMutationResult,
   BotId,
   BotImportApplyResult,
   BotImportPlan,
@@ -45,6 +62,28 @@ const decodeBotId = (value: string) =>
     Effect.mapError(() => new ThreadUsageError({ detail: `'${value}' is not a bot id.` })),
   );
 
+const decodeGroupIdValue = Schema.decodeUnknownEffect(BotGroupId);
+const decodeGroupId = (value: string) =>
+  decodeGroupIdValue(value.trim()).pipe(
+    Effect.mapError(() => new ThreadUsageError({ detail: `'${value}' is not a bot group id.` })),
+  );
+
+const decodeRoomIdValue = Schema.decodeUnknownEffect(BotGroupRoomId);
+const decodeRoomId = (value: string) =>
+  decodeRoomIdValue(value.trim()).pipe(
+    Effect.mapError(
+      () => new ThreadUsageError({ detail: `'${value}' is not a bot group room id.` }),
+    ),
+  );
+
+const decodeItemIdValue = Schema.decodeUnknownEffect(BotGroupItemId);
+const decodeItemId = (value: string) =>
+  decodeItemIdValue(value.trim()).pipe(
+    Effect.mapError(
+      () => new ThreadUsageError({ detail: `'${value}' is not a bot group item id.` }),
+    ),
+  );
+
 const botArgument = Argument.String("bot").pipe(Argument.withDescription("Bot id."));
 const messageArgument = Argument.String("message").pipe(
   Argument.withDescription("Message for the bot's home chat, or - to read it from stdin."),
@@ -70,6 +109,56 @@ const confirmFlag = Flag.Boolean("confirm").pipe(
 );
 const planFlag = Flag.String("plan").pipe(
   Flag.withDescription("Required import plan hash from import-inspect."),
+);
+const groupArgument = Argument.String("group").pipe(Argument.withDescription("Bot group id."));
+const roomArgument = Argument.String("room").pipe(Argument.withDescription("Bot group room id."));
+const itemArgument = Argument.String("item").pipe(Argument.withDescription("Bot group item id."));
+const groupNameFlag = Flag.String("name").pipe(Flag.withDescription("Group or room name."));
+const groupProjectFlag = Flag.String("project").pipe(Flag.withDescription("Home project id."));
+const membersFlag = Flag.String("members").pipe(
+  Flag.withDescription("Comma-separated member bot ids."),
+  Flag.optional,
+);
+const mentionOnlyFlag = Flag.Boolean("mention-only").pipe(
+  Flag.withDescription("Only trigger members mentioned in a room message."),
+  Flag.optional,
+);
+const quietByDefaultFlag = Flag.Boolean("quiet").pipe(
+  Flag.withDescription("Keep group automation threads out of the main thread list."),
+  Flag.optional,
+);
+const followUpFlag = Flag.String("follow-up").pipe(
+  Flag.withDescription("Busy member follow-up policy: queue or steer."),
+  Flag.optional,
+);
+const roomFlag = Flag.String("room").pipe(
+  Flag.withDescription("Bot group room id."),
+  Flag.optional,
+);
+const limitFlag = Flag.String("limit").pipe(
+  Flag.withDescription("Maximum messages to list."),
+  Flag.optional,
+);
+const bodyFlag = Flag.String("body").pipe(Flag.withDescription("Item body."), Flag.optional);
+const statusFlagForItem = Flag.String("status").pipe(
+  Flag.withDescription(
+    "Item status (open, in_progress, waiting, needs_you, done, closed). Updates keep the current status when omitted.",
+  ),
+  Flag.optional,
+);
+const assigneeFlag = Flag.String("assignee").pipe(
+  Flag.withDescription("Assignee: user or a bot id."),
+  Flag.optional,
+);
+const waitingReasonFlag = Flag.String("waiting-reason").pipe(
+  Flag.withDescription("Why the item waits."),
+  Flag.optional,
+);
+const toFlag = Flag.String("to").pipe(Flag.withDescription("Handoff target: user or a bot id."));
+const noteFlag = Flag.String("note").pipe(Flag.withDescription("Handoff note."), Flag.optional);
+const clientRequestFlag = Flag.String("client-request-id").pipe(
+  Flag.withDescription("Idempotency key."),
+  Flag.optional,
 );
 
 const botListCommand = Command.make("list", {
@@ -692,6 +781,604 @@ const botToolPolicyCommand = Command.make("tool-policy", {
   ),
 );
 
+const parseMemberIds = Effect.fn("cli.bot.parseMemberIds")(function* (
+  value: Option.Option<string>,
+) {
+  const raw = Option.getOrUndefined(value);
+  if (raw === undefined || raw.trim().length === 0) return [];
+  return yield* Effect.forEach(
+    raw
+      .split(",")
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0),
+    decodeBotId,
+    { concurrency: 1 },
+  );
+});
+
+const parseAssignee = Effect.fn("cli.bot.parseAssignee")(function* (value: Option.Option<string>) {
+  const raw = Option.getOrUndefined(value);
+  if (raw === undefined) return undefined;
+  if (raw === "user") return { kind: "user" as const };
+  return { kind: "bot" as const, botId: yield* decodeBotId(raw) };
+});
+
+const botGroupListCommand = Command.make("group-list", {
+  ...projectLocationFlags,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("List local bot groups."),
+  Command.withHandler((flags) =>
+    withThreadTools(
+      flags,
+      Effect.fn("cli.bot.groupList")(function* (tools) {
+        const result = yield* tools.call("bot_group_list", {}, BotGroupListResult);
+        if (flags.json) return yield* printJson(result);
+        for (const group of result.groups) {
+          yield* Console.log(
+            `${group.id}  ${group.name}  project ${group.homeProjectId}  members ${group.memberBotIds.length}  mentionOnly=${group.settings.mentionOnly}`,
+          );
+        }
+      }),
+    ).pipe(reportThreadErrors),
+  ),
+);
+
+const botGroupShowCommand = Command.make("group-show", {
+  ...projectLocationFlags,
+  group: groupArgument,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Show a bot group, its members, and rooms."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const groupId = yield* decodeGroupId(flags.group);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.groupShow")(function* (tools) {
+          const result = yield* tools.call("bot_group_get", { groupId }, BotGroupGetResult);
+          if (flags.json) return yield* printJson(result);
+          const { group, members, rooms } = result;
+          yield* Console.log(`${group.id}  ${group.name}`);
+          yield* Console.log(`Project: ${group.homeProjectId}`);
+          yield* Console.log(
+            `Settings: mentionOnly=${group.settings.mentionOnly} quiet=${group.settings.quietByDefault} followUp=${group.settings.followUpPolicy ?? "queue"}`,
+          );
+          for (const member of members) {
+            yield* Console.log(`  member  ${member.botId}  ${member.name}`);
+          }
+          for (const room of rooms) {
+            yield* Console.log(`  room  ${room.id}  ${room.name}`);
+          }
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const botGroupCreateCommand = Command.make("group-create", {
+  ...projectLocationFlags,
+  name: groupNameFlag,
+  project: groupProjectFlag,
+  members: membersFlag,
+  "mention-only": mentionOnlyFlag,
+  quiet: quietByDefaultFlag,
+  "follow-up": followUpFlag,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Create a local bot group."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const memberBotIds = yield* parseMemberIds(flags.members);
+      const mentionOnly = Option.getOrUndefined(flags["mention-only"]);
+      const quietByDefault = Option.getOrUndefined(flags.quiet);
+      const followUpPolicy = Option.getOrUndefined(flags["follow-up"]);
+      const settings = {
+        ...(mentionOnly === undefined ? {} : { mentionOnly }),
+        ...(quietByDefault === undefined ? {} : { quietByDefault }),
+        ...(followUpPolicy === undefined ? {} : { followUpPolicy }),
+      };
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.groupCreate")(function* (tools) {
+          const result = yield* tools.call(
+            "bot_group_create",
+            {
+              name: flags.name,
+              homeProjectId: flags.project,
+              ...(memberBotIds.length === 0 ? {} : { memberBotIds }),
+              ...(Object.keys(settings).length === 0 ? {} : { settings }),
+            },
+            BotGroupMutationResult,
+          );
+          if (flags.json) return yield* printJson(result);
+          yield* Console.log(`Created ${result.group.id}  ${result.group.name}`);
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const botGroupUpdateCommand = Command.make("group-update", {
+  ...projectLocationFlags,
+  group: groupArgument,
+  name: Flag.String("name").pipe(Flag.withDescription("New group name."), Flag.optional),
+  project: Flag.String("project").pipe(Flag.withDescription("New home project id."), Flag.optional),
+  members: membersFlag,
+  "mention-only": mentionOnlyFlag,
+  quiet: quietByDefaultFlag,
+  "follow-up": followUpFlag,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Update a bot group's name, project, settings, or members."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const groupId = yield* decodeGroupId(flags.group);
+      const memberBotIds =
+        flags.members === undefined ? undefined : yield* parseMemberIds(flags.members);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.groupUpdate")(function* (tools) {
+          const current = yield* tools.call("bot_group_get", { groupId }, BotGroupGetResult);
+          const mentionOnly = Option.getOrUndefined(flags["mention-only"]);
+          const quietByDefault = Option.getOrUndefined(flags.quiet);
+          const followUpPolicy = Option.getOrUndefined(flags["follow-up"]);
+          const settings = {
+            mentionOnly: mentionOnly ?? current.group.settings.mentionOnly,
+            quietByDefault: quietByDefault ?? current.group.settings.quietByDefault,
+            ...(followUpPolicy === undefined
+              ? current.group.settings.followUpPolicy === undefined
+                ? {}
+                : { followUpPolicy: current.group.settings.followUpPolicy }
+              : { followUpPolicy }),
+          };
+          const result = yield* tools.call(
+            "bot_group_update",
+            {
+              id: groupId,
+              name: Option.getOrUndefined(flags.name) ?? current.group.name,
+              homeProjectId: Option.getOrUndefined(flags.project) ?? current.group.homeProjectId,
+              ...(memberBotIds === undefined ? {} : { memberBotIds }),
+              settings,
+            },
+            BotGroupMutationResult,
+          );
+          if (flags.json) return yield* printJson(result);
+          yield* Console.log(`Updated ${result.group.id}  ${result.group.name}`);
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const botGroupDeleteCommand = Command.make("group-delete", {
+  ...projectLocationFlags,
+  group: groupArgument,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Delete a bot group, its rooms, messages, items, and automations."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const groupId = yield* decodeGroupId(flags.group);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.groupDelete")(function* (tools) {
+          const result = yield* tools.call("bot_group_delete", { groupId }, BotGroupDeleteResult);
+          if (flags.json) return yield* printJson(result);
+          yield* Console.log(`Deleted ${result.groupId}.`);
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const botGroupMemberAddCommand = Command.make("group-member-add", {
+  ...projectLocationFlags,
+  group: groupArgument,
+  bot: botArgument,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Add a bot to a bot group."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const groupId = yield* decodeGroupId(flags.group);
+      const botId = yield* decodeBotId(flags.bot);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.groupMemberAdd")(function* (tools) {
+          const result = yield* tools.call(
+            "bot_group_member_add",
+            { groupId, botId },
+            BotGroupMemberMutationResult,
+          );
+          if (flags.json) return yield* printJson(result);
+          yield* Console.log(`Added ${botId} to ${result.group.id}.`);
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const botGroupMemberRemoveCommand = Command.make("group-member-remove", {
+  ...projectLocationFlags,
+  group: groupArgument,
+  bot: botArgument,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "Remove a bot from a group, cancelling its unfinished group runs and disabling its group automations.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const groupId = yield* decodeGroupId(flags.group);
+      const botId = yield* decodeBotId(flags.bot);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.groupMemberRemove")(function* (tools) {
+          const result = yield* tools.call(
+            "bot_group_member_remove",
+            { groupId, botId },
+            BotGroupMemberMutationResult,
+          );
+          if (flags.json) return yield* printJson(result);
+          yield* Console.log(`Removed ${botId} from ${result.group.id}.`);
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const botGroupRoomListCommand = Command.make("group-room-list", {
+  ...projectLocationFlags,
+  group: Flag.String("group").pipe(Flag.withDescription("Bot group id."), Flag.optional),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("List bot group rooms with member states and group items."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const groupId =
+        Option.getOrUndefined(flags.group) === undefined
+          ? undefined
+          : yield* decodeGroupId(Option.getOrUndefined(flags.group)!);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.groupRoomList")(function* (tools) {
+          const result = yield* tools.call(
+            "bot_group_room_list",
+            groupId === undefined ? {} : { groupId },
+            BotGroupRoomListResult,
+          );
+          if (flags.json) return yield* printJson(result);
+          for (const view of result.rooms) {
+            yield* Console.log(`${view.room.id}  ${view.room.name}  (${view.room.groupId})`);
+            for (const state of view.memberStates) {
+              yield* Console.log(`  ${state.botId}  ${state.status}`);
+            }
+          }
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const botGroupRoomCreateCommand = Command.make("group-room-create", {
+  ...projectLocationFlags,
+  group: groupArgument,
+  name: Flag.String("name").pipe(Flag.withDescription("Room name."), Flag.optional),
+  "follow-up": followUpFlag,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Create a room in a bot group."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const groupId = yield* decodeGroupId(flags.group);
+      const name = Option.getOrUndefined(flags.name);
+      const followUpPolicy = Option.getOrUndefined(flags["follow-up"]);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.groupRoomCreate")(function* (tools) {
+          const result = yield* tools.call(
+            "bot_group_room_create",
+            {
+              groupId,
+              ...(name === undefined ? {} : { name }),
+              ...(followUpPolicy === undefined ? {} : { settings: { followUpPolicy } }),
+            },
+            BotGroupRoomMutationResult,
+          );
+          if (flags.json) return yield* printJson(result);
+          yield* Console.log(`Room ${result.room.id}  ${result.room.name}`);
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const botGroupRoomDeleteCommand = Command.make("group-room-delete", {
+  ...projectLocationFlags,
+  room: roomArgument,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "Delete a bot group room, its messages, and its room-scoped automations.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const roomId = yield* decodeRoomId(flags.room);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.groupRoomDelete")(function* (tools) {
+          const result = yield* tools.call(
+            "bot_group_room_delete",
+            { roomId },
+            BotGroupRoomDeleteResult,
+          );
+          if (flags.json) return yield* printJson(result);
+          yield* Console.log(`Deleted room ${result.roomId}.`);
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const botGroupSendCommand = Command.make("group-send", {
+  ...projectLocationFlags,
+  room: roomArgument,
+  message: messageArgument,
+  mentions: Flag.String("mentions").pipe(
+    Flag.withDescription("Comma-separated member bot ids to mention."),
+    Flag.optional,
+  ),
+  "client-request-id": clientRequestFlag,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Send a message to a bot group room."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const roomId = yield* decodeRoomId(flags.room);
+      const text = yield* readMessageArgument(flags.message);
+      const mentionBotIds = yield* parseMemberIds(flags.mentions);
+      const clientRequestId = Option.getOrUndefined(flags["client-request-id"]);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.groupSend")(function* (tools) {
+          const result = yield* tools.call(
+            "bot_group_message_send",
+            {
+              roomId,
+              text,
+              ...(mentionBotIds.length === 0 ? {} : { mentionBotIds }),
+              ...(clientRequestId === undefined ? {} : { clientRequestId }),
+            },
+            BotGroupMessageSendResult,
+          );
+          if (flags.json) return yield* printJson(result);
+          yield* Console.log(
+            `Message ${result.message.id}  ${result.deliveries.length} delivery(s)`,
+          );
+          for (const delivery of result.deliveries) {
+            yield* Console.log(
+              `  ${delivery.botId}  ${delivery.status}${delivery.threadId ? `  ${delivery.threadId}` : ""}`,
+            );
+          }
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const botGroupMessagesCommand = Command.make("group-messages", {
+  ...projectLocationFlags,
+  room: roomArgument,
+  limit: limitFlag,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("List messages in a bot group room."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const roomId = yield* decodeRoomId(flags.room);
+      const rawLimit = Option.getOrUndefined(flags.limit);
+      const limit = rawLimit === undefined ? undefined : Number(rawLimit);
+      if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 200)) {
+        return yield* new ThreadUsageError({ detail: "limit must be an integer from 1 to 200." });
+      }
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.groupMessages")(function* (tools) {
+          const result = yield* tools.call(
+            "bot_group_messages",
+            { roomId, ...(limit === undefined ? {} : { limit }) },
+            BotGroupMessageListResult,
+          );
+          if (flags.json) return yield* printJson(result);
+          for (const message of result.messages) {
+            const sender = message.senderBotId ?? message.senderKind;
+            yield* Console.log(`${message.id}  ${sender}  ${message.createdAt}  ${message.text}`);
+          }
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const botGroupItemListCommand = Command.make("group-item-list", {
+  ...projectLocationFlags,
+  group: Flag.String("group").pipe(Flag.withDescription("Bot group id."), Flag.optional),
+  room: roomFlag,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("List shared bot group items and handoffs."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const groupId =
+        Option.getOrUndefined(flags.group) === undefined
+          ? undefined
+          : yield* decodeGroupId(Option.getOrUndefined(flags.group)!);
+      const roomId =
+        Option.getOrUndefined(flags.room) === undefined
+          ? undefined
+          : yield* decodeRoomId(Option.getOrUndefined(flags.room)!);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.groupItemList")(function* (tools) {
+          const result = yield* tools.call(
+            "bot_group_item_list",
+            {
+              ...(groupId === undefined ? {} : { groupId }),
+              ...(roomId === undefined ? {} : { roomId }),
+            },
+            BotGroupItemListResult,
+          );
+          if (flags.json) return yield* printJson(result);
+          for (const item of result.items) {
+            const assignee =
+              item.assignee.kind === "bot" ? item.assignee.botId : item.assignee.kind;
+            yield* Console.log(`${item.id}  ${item.status}  ${assignee}  ${item.title}`);
+          }
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const botGroupItemUpsertCommand = Command.make("group-item-upsert", {
+  ...projectLocationFlags,
+  group: groupArgument,
+  room: roomFlag,
+  item: Flag.String("item").pipe(Flag.withDescription("Existing item id."), Flag.optional),
+  title: Flag.String("title").pipe(Flag.withDescription("Item title.")),
+  body: bodyFlag,
+  status: statusFlagForItem,
+  assignee: assigneeFlag,
+  "waiting-reason": waitingReasonFlag,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "Create or update a shared bot group item. Updates keep the item's status unless --status is given; new items default to open.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const groupId = yield* decodeGroupId(flags.group);
+      const roomId =
+        Option.getOrUndefined(flags.room) === undefined
+          ? undefined
+          : yield* decodeRoomId(Option.getOrUndefined(flags.room)!);
+      const itemId =
+        Option.getOrUndefined(flags.item) === undefined
+          ? undefined
+          : yield* decodeItemId(Option.getOrUndefined(flags.item)!);
+      const assignee = yield* parseAssignee(flags.assignee);
+      const body = Option.getOrUndefined(flags.body);
+      let waitingReason = Option.getOrUndefined(flags["waiting-reason"]);
+      const statusFlag = Option.getOrUndefined(flags.status);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.groupItemUpsert")(function* (tools) {
+          let status = statusFlag ?? "open";
+          if (statusFlag === undefined && itemId !== undefined) {
+            const existing = yield* tools.call(
+              "bot_group_item_list",
+              { groupId },
+              BotGroupItemListResult,
+            );
+            const found = existing.items.find((item) => item.id === itemId);
+            if (found !== undefined) {
+              status = found.status;
+              if (
+                waitingReason === undefined &&
+                (found.status === "waiting" || found.status === "needs_you") &&
+                found.waitingReason !== undefined
+              ) {
+                waitingReason = found.waitingReason;
+              }
+            }
+          }
+          const result = yield* tools.call(
+            "bot_group_item_upsert",
+            {
+              groupId,
+              ...(roomId === undefined ? {} : { roomId }),
+              ...(itemId === undefined ? {} : { id: itemId }),
+              title: flags.title,
+              ...(body === undefined ? {} : { body }),
+              status,
+              ...(assignee === undefined ? {} : { assignee }),
+              ...(waitingReason === undefined ? {} : { waitingReason }),
+            },
+            BotGroupItemUpsertResult,
+          );
+          if (flags.json) return yield* printJson(result);
+          yield* Console.log(`${result.item.id}  ${result.item.status}  ${result.item.title}`);
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const botGroupItemDeleteCommand = Command.make("group-item-delete", {
+  ...projectLocationFlags,
+  item: itemArgument,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Delete a shared bot group item."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const itemId = yield* decodeItemId(flags.item);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.groupItemDelete")(function* (tools) {
+          const result = yield* tools.call(
+            "bot_group_item_delete",
+            { itemId },
+            BotGroupItemDeleteResult,
+          );
+          if (flags.json) return yield* printJson(result);
+          yield* Console.log(`Deleted ${result.itemId}.`);
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const botGroupItemHandoffCommand = Command.make("group-item-handoff", {
+  ...projectLocationFlags,
+  item: itemArgument,
+  to: toFlag,
+  note: noteFlag,
+  "client-request-id": clientRequestFlag,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Hand off a shared bot group item to the user or a member bot."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const itemId = yield* decodeItemId(flags.item);
+      const target =
+        flags.to === "user"
+          ? { kind: "user" as const }
+          : { kind: "bot" as const, botId: yield* decodeBotId(flags.to) };
+      const note = Option.getOrUndefined(flags.note);
+      const clientRequestId = Option.getOrUndefined(flags["client-request-id"]);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.bot.groupItemHandoff")(function* (tools) {
+          const result = yield* tools.call(
+            "bot_group_item_handoff",
+            {
+              itemId,
+              to: target,
+              ...(note === undefined ? {} : { note }),
+              ...(clientRequestId === undefined ? {} : { clientRequestId }),
+            },
+            BotGroupItemHandoffResult,
+          );
+          if (flags.json) return yield* printJson(result);
+          yield* Console.log(`${result.handoff.id}  ${result.item.status}  ${result.item.title}`);
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
 export const botCommand = Command.make("bot").pipe(
   Command.withDescription("List, inspect, message, and switch local bots."),
   Command.withSubcommands([
@@ -717,5 +1404,21 @@ export const botCommand = Command.make("bot").pipe(
     botSkillWriteCommand,
     botSkillDeleteCommand,
     botToolPolicyCommand,
+    botGroupListCommand,
+    botGroupShowCommand,
+    botGroupCreateCommand,
+    botGroupUpdateCommand,
+    botGroupDeleteCommand,
+    botGroupMemberAddCommand,
+    botGroupMemberRemoveCommand,
+    botGroupRoomListCommand,
+    botGroupRoomCreateCommand,
+    botGroupRoomDeleteCommand,
+    botGroupSendCommand,
+    botGroupMessagesCommand,
+    botGroupItemListCommand,
+    botGroupItemUpsertCommand,
+    botGroupItemDeleteCommand,
+    botGroupItemHandoffCommand,
   ]),
 );

@@ -1,6 +1,10 @@
 import { expect, it } from "@effect/vitest";
 import {
   BotError,
+  BotGroupId,
+  BotGroupItemId,
+  BotGroupMessageId,
+  BotGroupRoomId,
   BotHandoffId,
   BotId,
   BotItemId,
@@ -13,6 +17,13 @@ import {
   type Bot,
   type BotAgentSwitchResult,
   type BotAgentSwitchServiceInput,
+  type BotGroup,
+  type BotGroupItem,
+  type BotGroupMentionResult,
+  type BotGroupMentionServiceInput,
+  type BotGroupMessage,
+  type BotGroupMessageSendResult,
+  type BotGroupUpsertServiceInput,
   type BotHandoff,
   type BotHomeFile,
   type BotImportInspectInput,
@@ -35,11 +46,14 @@ import {
   type BotToolPolicyGetInput,
   type BotUpkeepApplyInput,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import { McpSchema } from "effect/ai";
 
 import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
+import * as BotGroupService from "../../../bots/BotGroupService.ts";
 import * as BotService from "../../../bots/BotService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -871,5 +885,429 @@ it.effect(
           write: true,
         },
       ]);
+    }),
+);
+
+const groupNow = "2026-11-01T00:00:00.000Z";
+const groupIdA = BotGroupId.make("group-toolkit-a");
+const groupIdB = BotGroupId.make("group-toolkit-b");
+const roomId = BotGroupRoomId.make("room-toolkit");
+const groupA: BotGroup = {
+  id: groupIdA,
+  name: "Crew A",
+  homeProjectId: projectId,
+  memberBotIds: [botId],
+  settings: { mentionOnly: true, quietByDefault: true },
+  createdAt: groupNow,
+  updatedAt: groupNow,
+};
+const groupB: BotGroup = {
+  id: groupIdB,
+  name: "Crew B",
+  homeProjectId: projectId,
+  memberBotIds: [],
+  settings: { mentionOnly: true, quietByDefault: true },
+  createdAt: groupNow,
+  updatedAt: groupNow,
+};
+const groupItem: BotGroupItem = {
+  id: BotGroupItemId.make("group-item-toolkit"),
+  groupId: groupIdA,
+  title: "Shared item",
+  body: "",
+  status: "open",
+  suggestedReplies: [],
+  assignee: { kind: "user" },
+  createdAt: groupNow,
+  updatedAt: groupNow,
+};
+const groupMessage: BotGroupMessage = {
+  id: BotGroupMessageId.make("group-message-toolkit"),
+  groupId: groupIdA,
+  roomId,
+  senderKind: "bot",
+  senderBotId: botId,
+  text: "Hello room",
+  mentionBotIds: [botId],
+  targetBotIds: [botId],
+  rootMessageId: BotGroupMessageId.make("group-message-toolkit"),
+  chainDepth: 1,
+  createdAt: groupNow,
+};
+const groupMessageSendResult: BotGroupMessageSendResult = {
+  message: groupMessage,
+  deliveries: [],
+};
+const groupMentionResult: BotGroupMentionResult = groupMessageSendResult;
+
+it("advertises group tools with object input schemas and keeps group mention hidden from outside clients", () => {
+  for (const name of [
+    "bot_group_list",
+    "bot_group_get",
+    "bot_group_create",
+    "bot_group_update",
+    "bot_group_delete",
+    "bot_group_member_add",
+    "bot_group_member_remove",
+    "bot_group_room_list",
+    "bot_group_room_create",
+    "bot_group_room_delete",
+    "bot_group_message_send",
+    "bot_group_messages",
+    "bot_group_mention",
+    "bot_group_item_list",
+    "bot_group_item_upsert",
+    "bot_group_item_delete",
+    "bot_group_item_handoff",
+  ] as const) {
+    const schema = advertisedJsonSchema(BotsToolkit.tools[name]);
+    expect(schema.type).toBe("object");
+    expect(schema).not.toHaveProperty("not");
+  }
+  expect(
+    Context.getOrUndefined(BotsToolkit.tools.bot_group_mention.annotations, McpSchema.EnabledWhen),
+  ).toBe(McpInvocationContext.hiddenFromOutsideClients);
+});
+
+it.effect("group tools scope bot callers to membership and deny human-only mutations", () =>
+  Effect.gen(function* () {
+    const gets: Array<BotGroupId> = [];
+    const itemUpserts: Array<unknown> = [];
+    const itemLists: Array<unknown> = [];
+    const messagesLists: Array<unknown> = [];
+    const humanOnlyCalls: Array<string> = [];
+    const dependencies = Layer.mergeAll(
+      Layer.succeed(McpInvocationContext.McpInvocationContext, threadScope),
+      Layer.mock(ThreadManagementService.ThreadManagementService)({
+        getThreadShell: (id) => Effect.succeed(id === threadId ? liveThreadShell(threadId) : null),
+      }),
+      Layer.mock(BotService.BotService)({
+        threadBotId: (id) => Effect.succeed(id === threadId ? botId : null),
+        assertToolAllowed: () => Effect.void,
+      }),
+      Layer.mock(BotGroupService.BotGroupService)({
+        list: () => Effect.succeed({ groups: [groupA, groupB] }),
+        get: (input) => {
+          gets.push(input.groupId);
+          if (input.groupId === groupIdA) {
+            return Effect.succeed({ group: groupA, members: [], rooms: [] });
+          }
+          if (input.groupId === groupIdB) {
+            return Effect.succeed({ group: groupB, members: [], rooms: [] });
+          }
+          return Effect.fail(new BotError({ reason: "group_not_found" }));
+        },
+        roomsList: () =>
+          Effect.succeed({
+            rooms: [
+              {
+                room: {
+                  id: roomId,
+                  groupId: groupIdB,
+                  name: "Other room",
+                  settings: {},
+                  createdAt: groupNow,
+                  updatedAt: groupNow,
+                },
+                memberStates: [],
+                items: [],
+                handoffs: [],
+                automations: [],
+              },
+            ],
+          }),
+        itemUpsert: (input) => {
+          itemUpserts.push(input);
+          return Effect.succeed({ item: groupItem });
+        },
+        itemsList: (input) => {
+          itemLists.push(input);
+          return Effect.succeed({ items: [groupItem], handoffs: [] });
+        },
+        messagesList: (input) => {
+          messagesLists.push(input);
+          return Effect.succeed({ messages: [groupMessage] });
+        },
+        upsert: () => {
+          humanOnlyCalls.push("upsert");
+          return Effect.succeed({ group: groupA });
+        },
+        delete: () => {
+          humanOnlyCalls.push("delete");
+          return Effect.succeed({ groupId: groupIdA });
+        },
+        roomDelete: () => {
+          humanOnlyCalls.push("roomDelete");
+          return Effect.succeed({ roomId });
+        },
+        sendMessage: () => {
+          humanOnlyCalls.push("sendMessage");
+          return Effect.succeed(groupMessageSendResult);
+        },
+      }),
+    );
+    const toolkit = yield* BotsToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const call = (
+      name:
+        | "bot_group_list"
+        | "bot_group_get"
+        | "bot_group_create"
+        | "bot_group_delete"
+        | "bot_group_room_delete"
+        | "bot_group_message_send"
+        | "bot_group_room_list"
+        | "bot_group_messages"
+        | "bot_group_item_list"
+        | "bot_group_item_upsert",
+      params: unknown,
+    ) =>
+      toolkit.handle(name, params as never).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.provide(dependencies),
+        Effect.map((results) => results.at(-1)?.result),
+      );
+
+    expect(yield* call("bot_group_list", {})).toEqual({ groups: [groupA] });
+    expect(yield* call("bot_group_get", { groupId: groupIdA })).toMatchObject({
+      group: { id: groupIdA },
+    });
+    expect(yield* call("bot_group_get", { groupId: groupIdB })).toMatchObject({
+      code: "capability_denied",
+    });
+    expect(
+      yield* call("bot_group_get", { groupId: BotGroupId.make("group-missing") }),
+    ).toMatchObject({
+      code: "invalid_request",
+    });
+
+    const createDenied = yield* call("bot_group_create", {
+      name: "New group",
+      homeProjectId: projectId,
+      memberBotIds: [],
+    });
+    expect(createDenied).toMatchObject({ code: "capability_denied" });
+    expect(yield* call("bot_group_delete", { groupId: groupIdA })).toMatchObject({
+      code: "capability_denied",
+    });
+    expect(yield* call("bot_group_room_delete", { roomId })).toMatchObject({
+      code: "capability_denied",
+    });
+    expect(yield* call("bot_group_message_send", { roomId, text: "Hi" })).toMatchObject({
+      code: "capability_denied",
+    });
+    expect(humanOnlyCalls).toEqual([]);
+
+    expect(yield* call("bot_group_room_list", { groupId: groupIdB })).toMatchObject({
+      code: "capability_denied",
+    });
+    expect(yield* call("bot_group_item_list", { groupId: groupIdB })).toMatchObject({
+      code: "capability_denied",
+    });
+    expect(itemLists).toEqual([]);
+    expect(yield* call("bot_group_item_list", { groupId: groupIdA })).toEqual({
+      items: [groupItem],
+      handoffs: [],
+    });
+    expect(itemLists).toEqual([{ groupId: groupIdA }]);
+    expect(yield* call("bot_group_room_list", { groupId: groupIdA })).toEqual({
+      rooms: [
+        {
+          room: {
+            id: roomId,
+            groupId: groupIdB,
+            name: "Other room",
+            settings: {},
+            createdAt: groupNow,
+            updatedAt: groupNow,
+          },
+          memberStates: [],
+          items: [],
+          handoffs: [],
+          automations: [],
+        },
+      ],
+    });
+    expect(yield* call("bot_group_messages", { roomId })).toMatchObject({
+      code: "capability_denied",
+    });
+    expect(messagesLists).toEqual([]);
+    expect(
+      yield* call("bot_group_item_upsert", {
+        groupId: groupIdA,
+        title: "Shared item",
+        status: "open",
+      }),
+    ).toEqual({ item: groupItem });
+    expect(itemUpserts[0]).toMatchObject({
+      groupId: groupIdA,
+      title: "Shared item",
+      status: "open",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+  }),
+);
+
+it.effect("bot_group_mention acts for the calling thread with provenance and caller limits", () =>
+  Effect.gen(function* () {
+    const mentioned: Array<{
+      input: BotGroupMentionServiceInput;
+      options: BotService.BotSendOptions | undefined;
+    }> = [];
+    const state = { error: null as BotError | null };
+    const dependencies = Layer.mergeAll(
+      Layer.succeed(McpInvocationContext.McpInvocationContext, threadScope),
+      Layer.mock(ThreadManagementService.ThreadManagementService)({
+        getThreadShell: (id) => Effect.succeed(id === threadId ? liveThreadShell(threadId) : null),
+      }),
+      Layer.mock(BotService.BotService)({
+        threadBotId: (id) => Effect.succeed(id === threadId ? botId : null),
+        assertToolAllowed: () => Effect.void,
+      }),
+      Layer.mock(BotGroupService.BotGroupService)({
+        mentionFromBot: (input, options) => {
+          mentioned.push({ input, options });
+          return state.error === null
+            ? Effect.succeed(groupMentionResult)
+            : Effect.fail(state.error);
+        },
+      }),
+    );
+    const toolkit = yield* BotsToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const call = (params: unknown) =>
+      toolkit.handle("bot_group_mention", params as never).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.provide(dependencies),
+        Effect.map((results) => results.at(-1)?.result),
+      );
+
+    expect(
+      yield* call({
+        roomId,
+        text: "Hello room",
+        mentionBotIds: [botId],
+        clientRequestId: "mention-1",
+      }),
+    ).toEqual(groupMentionResult);
+    expect(mentioned[0]).toMatchObject({
+      input: {
+        roomId,
+        text: "Hello room",
+        mentionBotIds: [botId],
+        clientRequestId: "mention-1",
+        callerThreadId: threadId,
+        createdBy: "agent",
+        creationSource: "mcp",
+      },
+      options: { modeCeiling: { runtimeMode: "full-access", interactionMode: "default" } },
+    });
+
+    state.error = new BotError({ reason: "run_cancelled", botId });
+    expect(yield* call({ roomId, text: "Again", mentionBotIds: [botId] })).toMatchObject({
+      code: "capability_denied",
+      message: "The bot run was cancelled.",
+    });
+    state.error = new BotError({ reason: "mention_budget_exceeded", botId });
+    expect(yield* call({ roomId, text: "Budget", mentionBotIds: [botId] })).toMatchObject({
+      code: "invalid_request",
+      message: "The group mention turn budget for this message is exhausted.",
+    });
+  }),
+);
+
+it.effect(
+  "human callers list all groups and reach human-only group actions with MCP provenance",
+  () =>
+    Effect.gen(function* () {
+      const upserts: Array<BotGroupUpsertServiceInput> = [];
+      const sends: Array<unknown> = [];
+      const state = { error: null as BotError | null };
+      const dependencies = Layer.mergeAll(
+        Layer.succeed(McpInvocationContext.McpInvocationContext, clientScope),
+        Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+        Layer.mock(BotService.BotService)({
+          threadBotId: () => Effect.succeed(null),
+          assertToolAllowed: () => Effect.void,
+        }),
+        Layer.mock(BotGroupService.BotGroupService)({
+          list: () => Effect.succeed({ groups: [groupA, groupB] }),
+          get: () =>
+            state.error === null
+              ? Effect.succeed({ group: groupA, members: [], rooms: [] })
+              : Effect.fail(state.error),
+          upsert: (input) => {
+            upserts.push(input);
+            return Effect.succeed({ group: groupA });
+          },
+          sendMessage: (input) => {
+            sends.push(input);
+            return Effect.succeed(groupMessageSendResult);
+          },
+          delete: () =>
+            state.error === null ? Effect.succeed({ groupId: groupIdA }) : Effect.fail(state.error),
+        }),
+      );
+      const toolkit = yield* BotsToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(Layer.provide(dependencies)),
+        ),
+      );
+      const call = (
+        name:
+          | "bot_group_list"
+          | "bot_group_create"
+          | "bot_group_message_send"
+          | "bot_group_get"
+          | "bot_group_delete",
+        params: unknown,
+      ) =>
+        toolkit.handle(name, params as never).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.provide(dependencies),
+          Effect.map((results) => results.at(-1)?.result),
+        );
+
+      expect(yield* call("bot_group_list", {})).toEqual({ groups: [groupA, groupB] });
+      expect(
+        yield* call("bot_group_create", {
+          name: "Crew A",
+          homeProjectId: projectId,
+          memberBotIds: [botId],
+        }),
+      ).toEqual({ group: groupA });
+      expect(upserts[0]).toMatchObject({
+        name: "Crew A",
+        homeProjectId: projectId,
+        memberBotIds: [botId],
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      expect(yield* call("bot_group_message_send", { roomId, text: "Hello room" })).toEqual(
+        groupMessageSendResult,
+      );
+      expect(sends).toEqual([{ roomId, text: "Hello room" }]);
+
+      expect(yield* call("bot_group_get", { groupId: groupIdA })).toMatchObject({
+        group: { id: groupIdA },
+      });
+      state.error = new BotError({ reason: "group_not_found" });
+      expect(yield* call("bot_group_get", { groupId: groupIdA })).toMatchObject({
+        code: "invalid_request",
+      });
+      state.error = new BotError({ reason: "storage", cause: "boom" });
+      expect(yield* call("bot_group_delete", { groupId: groupIdA })).toMatchObject({
+        code: "orchestration_error",
+      });
     }),
 );

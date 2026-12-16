@@ -1,12 +1,15 @@
 import {
   OrchestratorMcpFailure,
   type BotError,
+  type BotGroupId,
   type BotId,
   type BotToolCapability,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
+import * as BotGroupService from "../../../bots/BotGroupService.ts";
 import * as BotService from "../../../bots/BotService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -27,7 +30,10 @@ const botFailure = (error: BotError) =>
         : error.reason === "not_bot_thread" ||
             error.reason === "mode_ceiling" ||
             error.reason === "tool_denied" ||
-            error.reason === "bots_disabled"
+            error.reason === "bots_disabled" ||
+            error.reason === "member_removed" ||
+            error.reason === "not_group_member" ||
+            error.reason === "run_cancelled"
           ? "capability_denied"
           : "invalid_request",
     message: error.message,
@@ -102,6 +108,69 @@ const scopedBotFilter = Effect.fn("botsMcp.scopedBotFilter")(function* (requeste
   const caller = yield* callerBotId();
   const botId = requested ?? caller ?? undefined;
   return { callerBotId: caller, botId };
+});
+
+const groupService = Effect.fn("botsMcp.groupService")(function* () {
+  const option = yield* Effect.serviceOption(BotGroupService.BotGroupService);
+  if (Option.isNone(option)) {
+    return yield* new OrchestratorMcpFailure({
+      code: "orchestration_error",
+      message: "Bot groups are unavailable in this environment.",
+    });
+  }
+  return option.value;
+});
+
+const assertGroupMembership = Effect.fn("botsMcp.assertGroupMembership")(function* (
+  groupId: BotGroupId | undefined,
+  toolName: string,
+  capability: BotToolCapability,
+  write: boolean,
+) {
+  yield* assertBotTool({}, toolName, capability, write);
+  const caller = yield* callerBotId();
+  if (caller === null) return;
+  if (groupId === undefined) {
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "A bot caller must specify the groupId of a group it belongs to.",
+    });
+  }
+  const groups = yield* groupService();
+  const result = yield* groups.get({ groupId }).pipe(Effect.mapError(botFailure));
+  if (!result.group.memberBotIds.includes(caller)) {
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "The calling bot is not a member of this group.",
+    });
+  }
+});
+
+const assertRoomMembershipForBot = Effect.fn("botsMcp.assertRoomMembershipForBot")(function* (
+  roomId: string,
+  toolName: string,
+  capability: BotToolCapability,
+  write: boolean,
+) {
+  yield* assertBotTool({}, toolName, capability, write);
+  const caller = yield* callerBotId();
+  if (caller === null) return;
+  const groups = yield* groupService();
+  const views = yield* groups.roomsList({}).pipe(Effect.mapError(botFailure));
+  const view = views.rooms.find((room) => room.room.id === roomId);
+  if (view === undefined) {
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: "The bot group room was not found.",
+    });
+  }
+  const group = yield* groups.get({ groupId: view.room.groupId }).pipe(Effect.mapError(botFailure));
+  if (!group.group.memberBotIds.includes(caller)) {
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "The calling bot is not a member of this group.",
+    });
+  }
 });
 
 const handlers = {
@@ -449,6 +518,186 @@ const handlers = {
       yield* assertBotTool({ botId: input.botId }, "bot_tool_policy_set", "tool_policy", true);
       const bots = yield* BotService.BotService;
       return yield* bots.setToolPolicy(input).pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_group_list: McpToolAccess.reads(() =>
+    Effect.gen(function* () {
+      yield* assertBotTool({}, "bot_group_list", "messaging", false);
+      const caller = yield* callerBotId();
+      const groups = yield* groupService();
+      const result = yield* groups.list().pipe(Effect.mapError(botFailure));
+      if (caller === null) return result;
+      return {
+        groups: result.groups.filter((group) => group.memberBotIds.includes(caller)),
+      };
+    }),
+  ),
+  bot_group_get: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      yield* assertGroupMembership(input.groupId, "bot_group_get", "messaging", false);
+      const groups = yield* groupService();
+      return yield* groups.get(input).pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_group_create: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      yield* assertHumanCaller("Creating a bot group");
+      yield* assertBotTool({}, "bot_group_create", "messaging", true);
+      const groups = yield* groupService();
+      return yield* groups
+        .upsert({ ...input, createdBy: "agent", creationSource: "mcp" })
+        .pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_group_update: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      yield* assertHumanCaller("Updating a bot group");
+      yield* assertBotTool({}, "bot_group_update", "messaging", true);
+      const groups = yield* groupService();
+      return yield* groups
+        .upsert({ ...input, createdBy: "agent", creationSource: "mcp" })
+        .pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_group_delete: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      yield* assertHumanCaller("Deleting a bot group");
+      yield* assertBotTool({}, "bot_group_delete", "messaging", true);
+      const groups = yield* groupService();
+      return yield* groups.delete(input).pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_group_member_add: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      yield* assertHumanCaller("Adding a bot group member");
+      yield* assertBotTool({}, "bot_group_member_add", "messaging", true);
+      const groups = yield* groupService();
+      return yield* groups.addMember(input).pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_group_member_remove: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      yield* assertHumanCaller("Removing a bot group member");
+      yield* assertBotTool({}, "bot_group_member_remove", "messaging", true);
+      const groups = yield* groupService();
+      return yield* groups.removeMember(input).pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_group_room_list: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      yield* assertGroupMembership(input.groupId, "bot_group_room_list", "messaging", false);
+      const groups = yield* groupService();
+      return yield* groups.roomsList(input).pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_group_room_create: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      yield* assertHumanCaller("Creating a bot group room");
+      yield* assertBotTool({}, "bot_group_room_create", "messaging", true);
+      const groups = yield* groupService();
+      return yield* groups.roomUpsert(input).pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_group_room_delete: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      yield* assertHumanCaller("Deleting a bot group room");
+      yield* assertBotTool({}, "bot_group_room_delete", "messaging", true);
+      const groups = yield* groupService();
+      return yield* groups.roomDelete(input).pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_group_message_send: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      yield* assertHumanCaller("Sending a bot group room message");
+      yield* assertBotTool({}, "bot_group_message_send", "messaging", true);
+      const groups = yield* groupService();
+      return yield* groups.sendMessage(input).pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_group_messages: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      yield* assertRoomMembershipForBot(input.roomId, "bot_group_messages", "messaging", false);
+      const groups = yield* groupService();
+      return yield* groups.messagesList(input).pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_group_mention: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const caller = yield* McpInvocationContext.requireThreadScope(scope, "bot_group_mention");
+      yield* assertBotTool(
+        { threadId: caller.thread.threadId },
+        "bot_group_mention",
+        "messaging",
+        true,
+      );
+      const invocation = yield* readCaller();
+      const groups = yield* groupService();
+      return yield* groups
+        .mentionFromBot(
+          {
+            ...input,
+            callerThreadId: caller.thread.threadId,
+            createdBy: "agent",
+            creationSource: "mcp",
+          },
+          { modeCeiling: invocation.limits },
+        )
+        .pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_group_item_list: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      yield* assertGroupMembership(input.groupId, "bot_group_item_list", "items", false);
+      const groups = yield* groupService();
+      return yield* groups.itemsList(input).pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_group_item_upsert: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      yield* assertGroupMembership(input.groupId, "bot_group_item_upsert", "items", true);
+      const groups = yield* groupService();
+      return yield* groups
+        .itemUpsert({ ...input, createdBy: "agent", creationSource: "mcp" })
+        .pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_group_item_delete: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      const caller = yield* callerBotId();
+      const groups = yield* groupService();
+      if (caller !== null) {
+        const item = yield* groups.itemFind(input.itemId).pipe(Effect.mapError(botFailure));
+        if (item === null) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "The bot group item was not found.",
+          });
+        }
+        yield* assertGroupMembership(item.groupId, "bot_group_item_delete", "items", true);
+      } else {
+        yield* assertBotTool({}, "bot_group_item_delete", "items", true);
+      }
+      return yield* groups.itemDelete(input).pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_group_item_handoff: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      const caller = yield* callerBotId();
+      const groups = yield* groupService();
+      if (caller !== null) {
+        const item = yield* groups.itemFind(input.itemId).pipe(Effect.mapError(botFailure));
+        if (item === null) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "The bot group item was not found.",
+          });
+        }
+        yield* assertGroupMembership(item.groupId, "bot_group_item_handoff", "items", true);
+      } else {
+        yield* assertBotTool({}, "bot_group_item_handoff", "items", true);
+      }
+      return yield* groups.itemHandoff(input).pipe(Effect.mapError(botFailure));
     }),
   ),
 } satisfies McpToolAccess.Handlers<typeof BotsToolkit.tools>;

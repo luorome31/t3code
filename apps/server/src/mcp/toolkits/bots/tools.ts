@@ -3,6 +3,37 @@ import {
   BotAgentSwitchResult,
   BotGetInput,
   BotGetResult,
+  BotGroupCreateInput,
+  BotGroupDeleteInput,
+  BotGroupDeleteResult,
+  BotGroupGetInput,
+  BotGroupGetResult,
+  BotGroupItemDeleteInput,
+  BotGroupItemDeleteResult,
+  BotGroupItemHandoffInput,
+  BotGroupItemHandoffResult,
+  BotGroupItemListInput,
+  BotGroupItemListResult,
+  BotGroupItemUpsertInput,
+  BotGroupItemUpsertResult,
+  BotGroupListResult,
+  BotGroupMemberAddInput,
+  BotGroupMemberMutationResult,
+  BotGroupMemberRemoveInput,
+  BotGroupMessageListInput,
+  BotGroupMessageListResult,
+  BotGroupMessageSendInput,
+  BotGroupMessageSendResult,
+  BotGroupMentionInput,
+  BotGroupMentionResult,
+  BotGroupMutationResult,
+  BotGroupRoomDeleteInput,
+  BotGroupRoomDeleteResult,
+  BotGroupRoomListInput,
+  BotGroupRoomListResult,
+  BotGroupRoomMutationResult,
+  BotGroupRoomUpsertInput,
+  BotGroupUpdateInput,
   BotImportApplyInput,
   BotImportApplyResult,
   BotImportInspectInput,
@@ -509,6 +540,216 @@ const BotToolPolicySetTool = Tool.make("bot_tool_policy_set", {
   .annotate(Tool.Title, "Set bot tool policy")
   .annotate(Tool.Destructive, false);
 
+const BotGroupListTool = Tool.make("bot_group_list", {
+  description: "List local bot groups with their project, members, and settings.",
+  // Empty parameter schemas must stay implicit; see BotListTool.
+  success: BotGroupListResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "List bot groups")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+const BotGroupGetTool = Tool.make("bot_group_get", {
+  description: "Read one bot group with its members and rooms.",
+  parameters: BotGroupGetInput,
+  success: BotGroupGetResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Get a bot group")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+const BotGroupCreateTool = Tool.make("bot_group_create", {
+  description:
+    "Create a local bot group. Member bot names must be unique (case-insensitive, trimmed) and every bot and project must exist.",
+  parameters: BotGroupCreateInput,
+  success: BotGroupMutationResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Create a bot group")
+  .annotate(Tool.Destructive, false);
+
+const BotGroupUpdateTool = Tool.make("bot_group_update", {
+  description:
+    "Update a bot group's name, home project, settings, or member list. Removing a member cancels its unfinished group runs, returns its open items to the user, and disables its group automations.",
+  parameters: BotGroupUpdateInput,
+  success: BotGroupMutationResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Update a bot group")
+  .annotate(Tool.Destructive, true);
+
+const BotGroupDeleteTool = Tool.make("bot_group_delete", {
+  description: "Delete a bot group, its rooms, messages, items, and group-scoped automations.",
+  parameters: BotGroupDeleteInput,
+  success: BotGroupDeleteResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Delete a bot group")
+  .annotate(Tool.Destructive, true);
+
+const BotGroupMemberAddTool = Tool.make("bot_group_member_add", {
+  description: "Add a local bot to a bot group. Member names must be unique in the group.",
+  parameters: BotGroupMemberAddInput,
+  success: BotGroupMemberMutationResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Add a bot group member")
+  .annotate(Tool.Destructive, false);
+
+const BotGroupMemberRemoveTool = Tool.make("bot_group_member_remove", {
+  description:
+    "Remove a bot from a bot group. Cancels unfinished group runs, moves open items back to the user, and disables group automations run by that bot.",
+  parameters: BotGroupMemberRemoveInput,
+  success: BotGroupMemberMutationResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Remove a bot group member")
+  .annotate(Tool.Destructive, true);
+
+const BotGroupRoomListTool = Tool.make("bot_group_room_list", {
+  description:
+    "List bot group rooms with member execution states, items, handoffs, and group automations.",
+  parameters: BotGroupRoomListInput,
+  success: BotGroupRoomListResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "List bot group rooms")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+const BotGroupRoomCreateTool = Tool.make("bot_group_room_create", {
+  description:
+    "Create or update a shared room in a bot group. Room settings can override the busy follow-up policy.",
+  parameters: BotGroupRoomUpsertInput,
+  success: BotGroupRoomMutationResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Create a bot group room")
+  .annotate(Tool.Destructive, false);
+
+const BotGroupRoomDeleteTool = Tool.make("bot_group_room_delete", {
+  description: "Delete a bot group room, its messages, and its room-scoped automations.",
+  parameters: BotGroupRoomDeleteInput,
+  success: BotGroupRoomDeleteResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Delete a bot group room")
+  .annotate(Tool.Destructive, true);
+
+const BotGroupMessageSendTool = Tool.make("bot_group_message_send", {
+  description:
+    "Send a message to a bot group room. Mention members with @name or mentionBotIds to trigger them; when the group is not mention-only, an unaddressed message fans out to members up to the cap.",
+  parameters: BotGroupMessageSendInput,
+  success: BotGroupMessageSendResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Send a bot group room message")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true);
+
+const BotGroupMessagesTool = Tool.make("bot_group_messages", {
+  description: "List recent messages in a bot group room, oldest first.",
+  parameters: BotGroupMessageListInput,
+  success: BotGroupMessageListResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "List bot group messages")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+const BotGroupMentionTool = Tool.make("bot_group_mention", {
+  description:
+    "Mention another member of the calling bot's room. Only usable by a bot in a group room context. The server enforces membership, depth and turn budgets, loop detection, and an explicit target list.",
+  parameters: BotGroupMentionInput,
+  success: BotGroupMentionResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Mention a bot group member")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const BotGroupItemListTool = Tool.make("bot_group_item_list", {
+  description:
+    "List shared bot group items and their handoff history. Filter by groupId or roomId.",
+  parameters: BotGroupItemListInput,
+  success: BotGroupItemListResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "List bot group items")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+const BotGroupItemUpsertTool = Tool.make("bot_group_item_upsert", {
+  description:
+    "Create or update a shared bot group item. Waiting statuses need a waiting reason; suggested replies only apply while waiting. A bot assignee must be a current group member.",
+  parameters: BotGroupItemUpsertInput,
+  success: BotGroupItemUpsertResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Upsert a bot group item")
+  .annotate(Tool.Destructive, false);
+
+const BotGroupItemDeleteTool = Tool.make("bot_group_item_delete", {
+  description: "Delete a shared bot group item and its handoff history.",
+  parameters: BotGroupItemDeleteInput,
+  success: BotGroupItemDeleteResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Delete a bot group item")
+  .annotate(Tool.Destructive, true);
+
+const BotGroupItemHandoffTool = Tool.make("bot_group_item_handoff", {
+  description:
+    "Hand a shared bot group item between the user and current group members or between members. Terminal items cannot be handed off; reuse clientRequestId to retry idempotently.",
+  parameters: BotGroupItemHandoffInput,
+  success: BotGroupItemHandoffResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Hand off a bot group item")
+  .annotate(Tool.Destructive, false);
+
 export const BotsToolkit = Toolkit.make(
   BotListTool,
   BotGetTool,
@@ -544,4 +785,21 @@ export const BotsToolkit = Toolkit.make(
   BotSkillDeleteTool,
   BotToolPolicyGetTool,
   BotToolPolicySetTool,
+  BotGroupListTool,
+  BotGroupGetTool,
+  BotGroupCreateTool,
+  BotGroupUpdateTool,
+  BotGroupDeleteTool,
+  BotGroupMemberAddTool,
+  BotGroupMemberRemoveTool,
+  BotGroupRoomListTool,
+  BotGroupRoomCreateTool,
+  BotGroupRoomDeleteTool,
+  BotGroupMessageSendTool,
+  BotGroupMessagesTool,
+  BotGroupMentionTool,
+  BotGroupItemListTool,
+  BotGroupItemUpsertTool,
+  BotGroupItemDeleteTool,
+  BotGroupItemHandoffTool,
 );

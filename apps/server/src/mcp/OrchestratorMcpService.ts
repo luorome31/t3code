@@ -291,6 +291,8 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     enabled: task.enabled,
     projectId: task.projectId,
     ...(task.botId == null ? {} : { botId: task.botId }),
+    ...(task.groupId == null ? {} : { groupId: task.groupId }),
+    ...(task.roomId == null ? {} : { roomId: task.roomId }),
     boundThreadId: task.threadId,
     freshSession: scheduledTaskThreadMode(task) === "fresh_session",
     schedule: task.schedule,
@@ -2444,6 +2446,8 @@ const make = Effect.gen(function* () {
         schedule: input.schedule,
         projectId,
         ...(input.botId === undefined ? {} : { botId: input.botId }),
+        ...(input.groupId === undefined ? {} : { groupId: input.groupId }),
+        ...(input.roomId === undefined ? {} : { roomId: input.roomId }),
         threadId: bindToCurrentThread && parent !== undefined ? parent.thread.id : null,
         threadMode: input.freshSession
           ? "fresh_session"
@@ -2550,6 +2554,12 @@ const make = Effect.gen(function* () {
               : existingBot !== null
                 ? existingBot.workspaceStrategy
                 : yield* scheduledTaskWorkspaceStrategy(false, existing.projectId);
+        const nextGroupId =
+          input.groupId === undefined ? existing.groupId : (input.groupId ?? null);
+        const groupChanged =
+          input.groupId !== undefined && (input.groupId ?? null) !== (existing.groupId ?? null);
+        const nextRoomId =
+          input.roomId === undefined ? (groupChanged ? null : existing.roomId) : input.roomId;
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           title: input.title ?? existing.title,
@@ -2557,6 +2567,8 @@ const make = Effect.gen(function* () {
           enabled: input.enabled ?? existing.enabled,
           schedule: input.schedule ?? existing.schedule,
           projectId: existing.projectId,
+          ...(nextGroupId === undefined ? {} : { groupId: nextGroupId }),
+          ...(nextRoomId === undefined ? {} : { roomId: nextRoomId }),
           threadId,
           threadMode:
             input.freshSession === undefined && input.bindToCurrentThread === undefined

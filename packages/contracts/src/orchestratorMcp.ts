@@ -4,6 +4,8 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
+  BotGroupId,
+  BotGroupRoomId,
   BotId,
   ContextTransferId,
   EnvironmentId,
@@ -720,6 +722,17 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
         "Run on behalf of a local bot. Uses the bot's home project unless `projectId` is given; its purpose, soul, and memory join new runs.",
     }),
   ),
+  groupId: Schema.optional(
+    BotGroupId.annotate({
+      description:
+        "Run as a member of this local bot group. Requires botId to be a current member; disabled if the member is removed.",
+    }),
+  ),
+  roomId: Schema.optional(
+    BotGroupRoomId.annotate({
+      description: "Room in the bot group; adds room context to the run. Must belong to groupId.",
+    }),
+  ),
   prompt: OrchestratorMcpPrompt,
   schedule: OrchestratorMcpSchedule,
   title: Schema.optional(OrchestratorMcpTitle),
@@ -764,6 +777,8 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   enabled: Schema.Boolean,
   projectId: ProjectId,
   botId: Schema.optional(BotId),
+  groupId: Schema.optional(BotGroupId),
+  roomId: Schema.optional(BotGroupRoomId),
   boundThreadId: Schema.NullOr(ThreadId),
   freshSession: Schema.Boolean,
   schedule: ScheduledTaskSchedule,
@@ -812,6 +827,12 @@ export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean),
   bindToCurrentThread: Schema.optional(Schema.Boolean),
   freshSession: Schema.optional(Schema.Boolean),
+  groupId: Schema.optional(Schema.NullOr(BotGroupId)).annotate({
+    description: "Optional bot group scope. Null clears the group and room.",
+  }),
+  roomId: Schema.optional(Schema.NullOr(BotGroupRoomId)).annotate({
+    description: "Optional room in the group. Null clears the room.",
+  }),
   precheck: Schema.optional(Schema.NullOr(ScheduledTaskPrecheckInput)).annotate({
     description: "Omit to keep stored; null clears the precheck.",
   }),
