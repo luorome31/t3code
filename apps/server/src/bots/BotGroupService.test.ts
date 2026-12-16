@@ -14,6 +14,7 @@ import {
   RunId,
   ThreadId,
   isBotError,
+  type BotGroupListResult,
   type BotUpsertInput,
   type ProviderInteractionMode,
   type RuntimeMode,
@@ -21,8 +22,11 @@ import {
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -1589,6 +1593,52 @@ it.effect("keeps group member worker threads quiet even when quietByDefault is f
       assert.lengthOf(sent.deliveries, 1);
       const workerThread = captures.launches[0]!.threadId;
       assert.isTrue(yield* store.isThreadQuiet(workerThread));
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("republishes group lists when membership or rooms change", () =>
+  Effect.gen(function* () {
+    const { layer } = makeLayer();
+    return yield* Effect.gen(function* () {
+      const groups = yield* BotGroupService.BotGroupService;
+      const store = yield* BotStore.BotStore;
+      const sql = yield* SqlClient.SqlClient;
+      const alpha = BotId.make("bot-a");
+      const beta = BotId.make("bot-b");
+      yield* createBot(store, alpha, "Alpha");
+      yield* createBot(store, beta, "Beta");
+      const groupId = BotGroupId.make("group-cache");
+      yield* createGroup(groups, { id: groupId, memberBotIds: [alpha] });
+      const snapshots = yield* Queue.unbounded<BotGroupListResult>();
+      const subscriber = yield* groups.subscribe().pipe(
+        Stream.runForEach((snapshot) => Queue.offer(snapshots, snapshot).pipe(Effect.asVoid)),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      const initial = yield* Queue.take(snapshots);
+      assert.deepEqual(initial.groups[0]?.memberBotIds, [alpha]);
+      yield* Effect.yieldNow;
+      const old = "2000-01-01T00:00:00.000Z";
+      const reset = sql`UPDATE bot_groups SET updated_at = ${old} WHERE group_id = ${groupId}`;
+
+      yield* reset;
+      yield* groups.addMember({ groupId, botId: beta });
+      const afterAdd = yield* Queue.take(snapshots);
+      assert.notEqual(afterAdd.groups[0]?.updatedAt, old);
+      assert.deepEqual(afterAdd.groups[0]?.memberBotIds, [alpha, beta]);
+
+      yield* reset;
+      yield* groups.removeMember({ groupId, botId: beta });
+      assert.notEqual((yield* Queue.take(snapshots)).groups[0]?.updatedAt, old);
+
+      yield* reset;
+      const { room } = yield* groups.roomUpsert({ groupId, name: "Room" });
+      assert.notEqual((yield* Queue.take(snapshots)).groups[0]?.updatedAt, old);
+
+      yield* reset;
+      yield* groups.roomDelete({ roomId: room.id });
+      assert.notEqual((yield* Queue.take(snapshots)).groups[0]?.updatedAt, old);
+      yield* Fiber.interrupt(subscriber);
     }).pipe(Effect.provide(layer));
   }),
 );

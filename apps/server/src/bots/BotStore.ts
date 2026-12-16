@@ -2228,6 +2228,10 @@ const make = Effect.gen(function* () {
           if (skill === undefined) {
             return yield* new BotError({ reason: "invalid_skill", botId: bot.id });
           }
+          const now = iso(yield* DateTime.now);
+          yield* sql`
+            UPDATE bots SET updated_at = ${now} WHERE bot_id = ${bot.id}
+          `.pipe(Effect.mapError((cause) => storageError(cause, bot.id)));
           yield* notifyChanged;
           return {
             botId: bot.id,
@@ -2270,6 +2274,10 @@ const make = Effect.gen(function* () {
             .remove(skillDir, { recursive: true, force: true })
             .pipe(Effect.mapError(mapBotError(bot.id)));
           const synced = yield* syncSkillsLocked(bot);
+          const now = iso(yield* DateTime.now);
+          yield* sql`
+            UPDATE bots SET updated_at = ${now} WHERE bot_id = ${bot.id}
+          `.pipe(Effect.mapError((cause) => storageError(cause, bot.id)));
           yield* notifyChanged;
           return {
             botId: bot.id,
@@ -2395,6 +2403,10 @@ const make = Effect.gen(function* () {
           config_json = excluded.config_json,
           updated_at = excluded.updated_at
       `.pipe(Effect.mapError((cause) => storageError(cause, input.botId)));
+      yield* sql`
+        UPDATE bots SET updated_at = ${now} WHERE bot_id = ${input.botId}
+      `.pipe(Effect.mapError((cause) => storageError(cause, input.botId)));
+      yield* notifyChanged;
       const rows = yield* selectAutomationRow(input.botId, input.kind);
       const row = rows[0];
       if (row === undefined)
@@ -2434,6 +2446,10 @@ const make = Effect.gen(function* () {
         Effect.asVoid,
         Effect.mapError((cause) => storageError(cause, input.botId)),
       );
+      yield* sql`
+        UPDATE bots SET updated_at = ${input.at} WHERE bot_id = ${input.botId}
+      `.pipe(Effect.mapError((cause) => storageError(cause, input.botId)));
+      yield* notifyChanged;
     },
     (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
   );
@@ -2748,6 +2764,9 @@ const make = Effect.gen(function* () {
         ON CONFLICT (bot_id) DO UPDATE SET
           policy_json = excluded.policy_json,
           updated_at = excluded.updated_at
+      `.pipe(Effect.mapError((cause) => storageError(cause, input.botId)));
+      yield* sql`
+        UPDATE bots SET updated_at = ${now} WHERE bot_id = ${input.botId}
       `.pipe(Effect.mapError((cause) => storageError(cause, input.botId)));
       yield* notifyChanged;
       return input.policy;

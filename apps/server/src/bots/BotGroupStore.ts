@@ -614,6 +614,9 @@ const make = Effect.gen(function* () {
             INSERT INTO bot_group_members (group_id, bot_id, member_name, sort_order, created_at)
             VALUES (${input.groupId}, ${input.botId}, ${name}, ${sortOrder}, ${now})
           `.pipe(Effect.mapError(mapBotError));
+          yield* sql`
+            UPDATE bot_groups SET updated_at = ${now} WHERE group_id = ${input.groupId}
+          `.pipe(Effect.mapError(mapBotError));
           yield* notifyChanged;
           return { group: yield* readGroup(input.groupId) };
         }).pipe(Effect.mapError(mapBotError)),
@@ -639,6 +642,9 @@ const make = Effect.gen(function* () {
               DELETE FROM bot_group_members
               WHERE group_id = ${input.groupId} AND bot_id = ${input.botId}
             `;
+              yield* sql`
+                UPDATE bot_groups SET updated_at = ${now} WHERE group_id = ${input.groupId}
+              `;
               return yield* cleanupRemovedMembers({
                 groupId: input.groupId,
                 removedBotIds: [input.botId],
@@ -825,6 +831,9 @@ const make = Effect.gen(function* () {
               settings_json = excluded.settings_json,
               updated_at = excluded.updated_at
           `.pipe(Effect.mapError(mapBotError));
+          yield* sql`
+            UPDATE bot_groups SET updated_at = ${now} WHERE group_id = ${input.groupId}
+          `.pipe(Effect.mapError(mapBotError));
           yield* notifyChanged;
           return { room: yield* requireRoom(input.id) } satisfies BotGroupRoomMutationResult;
         }).pipe(Effect.mapError(mapBotError)),
@@ -889,6 +898,9 @@ const make = Effect.gen(function* () {
                 yield* sql`
                 UPDATE bot_group_items SET room_id = NULL, updated_at = ${now}
                 WHERE room_id = ${input.roomId}
+              `;
+                yield* sql`
+                UPDATE bot_groups SET updated_at = ${now} WHERE group_id = ${room.groupId}
               `;
                 yield* sql`DELETE FROM bot_group_rooms WHERE room_id = ${input.roomId}`;
                 return effects;

@@ -8,12 +8,17 @@ import {
   ProjectId,
   ProviderInstanceId,
   isBotError,
+  type BotListResult,
   type BotUpsertInput,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Cause from "effect/Cause";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -284,5 +289,55 @@ it.effect("stores automation state, memory revisions, tool policies, and import 
       planHash: "hash-1",
     });
     assert.equal(importedAgain.importId, imported.importId);
+  }).pipe(Effect.provide(layerStore)),
+);
+
+it.effect("republishes bot list changes when automation, skills, or tool policy change", () =>
+  Effect.gen(function* () {
+    const store = yield* BotStore.BotStore;
+    const sql = yield* SqlClient.SqlClient;
+    yield* createBot(store);
+    const snapshots = yield* Queue.unbounded<BotListResult>();
+    const subscriber = yield* store.subscribe().pipe(
+      Stream.runForEach((snapshot) => Queue.offer(snapshots, snapshot).pipe(Effect.asVoid)),
+      Effect.forkChild({ startImmediately: true }),
+    );
+    const initial = yield* Queue.take(snapshots);
+    assert.lengthOf(initial.bots, 1);
+    const old = "2000-01-01T00:00:00.000Z";
+    const reset = sql`UPDATE bots SET updated_at = ${old} WHERE bot_id = ${botId}`;
+
+    yield* reset;
+    yield* store.saveAutomationConfig({
+      botId,
+      kind: "look_around",
+      configJson: '{"enabled":true}',
+    });
+    assert.notEqual((yield* Queue.take(snapshots)).bots[0]?.updatedAt, old);
+
+    yield* reset;
+    yield* store.recordAutomationRun({
+      botId,
+      kind: "look_around",
+      status: "succeeded",
+      at: "2026-11-02T10:00:00.000Z",
+    });
+    assert.equal((yield* Queue.take(snapshots)).bots[0]?.updatedAt, "2026-11-02T10:00:00.000Z");
+
+    yield* reset;
+    yield* store.writeSkill({ botId, name: "checklist", content: "# Checklist" });
+    assert.notEqual((yield* Queue.take(snapshots)).bots[0]?.updatedAt, old);
+
+    yield* reset;
+    yield* store.deleteSkill({ botId, name: "checklist" });
+    assert.notEqual((yield* Queue.take(snapshots)).bots[0]?.updatedAt, old);
+
+    yield* reset;
+    yield* store.setToolPolicy({
+      botId,
+      policy: { mode: "override", readOnly: true, allowedCapabilities: ["items"] },
+    });
+    assert.notEqual((yield* Queue.take(snapshots)).bots[0]?.updatedAt, old);
+    yield* Fiber.interrupt(subscriber);
   }).pipe(Effect.provide(layerStore)),
 );
