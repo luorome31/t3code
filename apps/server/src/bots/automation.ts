@@ -1,7 +1,13 @@
 import * as DateTime from "effect/DateTime";
 import type {
+  BotAutomationRunStatus,
+  BotAutomationRunTrigger,
+  BotId,
   BotLookAroundCadence,
   BotLookAroundConfig,
+  BotRunAutomationKind,
+  BotRunId,
+  BotSuggestionId,
   BotToolCapability,
   BotToolPolicy,
   BotUpkeepConfig,
@@ -319,4 +325,20 @@ export function botToolDeniedReason(
     return `Tool policy does not allow the ${input.toolName} tool.`;
   }
   return null;
+}
+
+export interface BotAutomationSweepOutcome {
+  readonly botId: BotId;
+  readonly kind: BotRunAutomationKind;
+  readonly status: BotAutomationRunStatus;
+  readonly trigger: BotAutomationRunTrigger;
+  readonly reason?: string;
+  readonly runId?: BotRunId;
+  readonly suggestionIds?: ReadonlyArray<BotSuggestionId>;
+  readonly applied?: boolean;
+}
+
+export interface BotAutomationSweepResult {
+  readonly botsEnabled: boolean;
+  readonly outcomes: ReadonlyArray<BotAutomationSweepOutcome>;
 }

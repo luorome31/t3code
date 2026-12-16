@@ -133,6 +133,7 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   botToolDeniedReason,
@@ -145,6 +146,8 @@ import {
   nextUpkeepRunAt,
   resolveEffectiveToolPolicy,
   upkeepDue,
+  type BotAutomationSweepOutcome,
+  type BotAutomationSweepResult,
 } from "./automation.ts";
 import * as BotStore from "./BotStore.ts";
 import { formatBotContextWithinLimit } from "./context.ts";
@@ -277,6 +280,8 @@ export class BotService extends Context.Service<
     readonly getUpkeep: (input: BotUpkeepGetInput) => Effect.Effect<BotUpkeepView, BotError>;
     readonly setUpkeep: (input: BotUpkeepSetInput) => Effect.Effect<BotUpkeepView, BotError>;
     readonly runUpkeep: (input: BotUpkeepRunInput) => Effect.Effect<BotUpkeepRunResult, BotError>;
+    /** Runs due look-around and memory upkeep for all bots; registered on the scheduler. */
+    readonly runDueBotAutomations: () => Effect.Effect<BotAutomationSweepResult, BotError>;
     readonly applyUpkeepProposal: (
       input: BotUpkeepApplyInput,
     ) => Effect.Effect<BotUpkeepRunResult, BotError>;
@@ -339,7 +344,9 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const serviceScope = yield* Effect.scope;
+  const scheduler = yield* Scheduler.Scheduler;
   const sendLocks = yield* KeyedLock.make<BotId>();
+  const sweepRunning = yield* Ref.make(false);
   const scheduledTasks = yield* Effect.serviceOption(ScheduledTaskService.ScheduledTaskService);
   const encodeLookAroundConfig = Schema.encodeEffect(Schema.fromJsonString(BotLookAroundConfig));
   const decodeLookAroundConfig = Schema.decodeUnknownEffect(
@@ -2045,6 +2052,114 @@ const make = Effect.gen(function* () {
     return yield* upkeepSkip(bot, at, "proposal_required", trigger);
   });
 
+  const sweepErrorReason = (cause: Cause.Cause<unknown>) => {
+    const error = Cause.squash(cause);
+    return error instanceof Error ? error.message : "Bot automation failed.";
+  };
+
+  const runDueBotAutomations = Effect.fn("BotService.runDueBotAutomations")(function* () {
+    if (!(yield* botsEnabled())) {
+      return { botsEnabled: false, outcomes: [] } satisfies BotAutomationSweepResult;
+    }
+    const acquired = yield* Ref.modify(sweepRunning, (running) =>
+      running ? ([false, running] as const) : ([true, true] as const),
+    );
+    if (!acquired) {
+      return { botsEnabled: true, outcomes: [] } satisfies BotAutomationSweepResult;
+    }
+    return yield* Effect.gen(function* () {
+      const bots = (yield* store.list()).bots;
+      const local = yield* nowLocal;
+      const outcomes: Array<BotAutomationSweepOutcome> = [];
+      for (const bot of bots) {
+        const lookAround = yield* Effect.gen(function* () {
+          const { config, state } = yield* readLookAroundState(bot.id);
+          if (!config.enabled) return null;
+          const due = lookAroundDue(
+            config.cadence,
+            state.lastRunAt ?? undefined,
+            state.lastAttemptAt ?? undefined,
+            local,
+          );
+          if (!due.due) return null;
+          const trigger = due.missedSlots > 1 ? ("catch_up" as const) : ("scheduled" as const);
+          const result = yield* runLookAround({ botId: bot.id, trigger });
+          const reason = "reason" in result ? result.reason : undefined;
+          const runId = "runId" in result ? result.runId : undefined;
+          return {
+            botId: bot.id,
+            kind: "look_around" as const,
+            status: result.status,
+            trigger,
+            ...(reason === undefined ? {} : { reason }),
+            ...(runId === undefined ? {} : { runId }),
+            suggestionIds: result.suggestionIds,
+          } satisfies BotAutomationSweepOutcome;
+        }).pipe(
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterruptsOnly(cause),
+            (cause) =>
+              Effect.logWarning("Bot look-around sweep failed", { botId: bot.id, cause }).pipe(
+                Effect.as({
+                  botId: bot.id,
+                  kind: "look_around" as const,
+                  status: "failed" as const,
+                  trigger: "scheduled" as const,
+                  reason: sweepErrorReason(cause),
+                } satisfies BotAutomationSweepOutcome),
+              ),
+          ),
+        );
+        if (lookAround !== null) outcomes.push(lookAround);
+
+        const upkeep = yield* Effect.gen(function* () {
+          const { config, state } = yield* readUpkeepState(bot.id);
+          if (!config.enabled || config.frequency === "off") return null;
+          const due = upkeepDue(
+            config,
+            state.lastRunAt ?? undefined,
+            state.lastAttemptAt ?? undefined,
+            local,
+          );
+          if (!due.due) return null;
+          const result = yield* runUpkeep({ botId: bot.id, trigger: due.trigger });
+          const reason = "reason" in result ? result.reason : undefined;
+          const runId = "runId" in result ? result.runId : undefined;
+          return {
+            botId: bot.id,
+            kind: "memory_upkeep" as const,
+            status: result.status,
+            trigger: due.trigger,
+            ...(reason === undefined ? {} : { reason }),
+            ...(runId === undefined ? {} : { runId }),
+            applied: result.applied,
+          } satisfies BotAutomationSweepOutcome;
+        }).pipe(
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterruptsOnly(cause),
+            (cause) =>
+              Effect.logWarning("Bot memory upkeep sweep failed", {
+                botId: bot.id,
+                cause,
+              }).pipe(
+                Effect.as({
+                  botId: bot.id,
+                  kind: "memory_upkeep" as const,
+                  status: "failed" as const,
+                  trigger: "scheduled" as const,
+                  reason: sweepErrorReason(cause),
+                } satisfies BotAutomationSweepOutcome),
+              ),
+          ),
+        );
+        if (upkeep !== null) outcomes.push(upkeep);
+      }
+      return { botsEnabled: true, outcomes } satisfies BotAutomationSweepResult;
+    }).pipe(Effect.ensuring(Ref.set(sweepRunning, false)));
+  });
+
+  yield* scheduler.register("bot-automations", runDueBotAutomations().pipe(Effect.asVoid));
+
   const undoUpkeep = Effect.fn("BotService.undoUpkeep")(function* (input: BotUpkeepUndoInput) {
     const bot = yield* store.find(input.botId);
     if (bot === null) return yield* new BotError({ reason: "not_found", botId: input.botId });
@@ -2448,6 +2563,7 @@ const make = Effect.gen(function* () {
     getUpkeep,
     setUpkeep,
     runUpkeep,
+    runDueBotAutomations,
     applyUpkeepProposal,
     undoUpkeep,
     listTemplates,

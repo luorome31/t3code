@@ -25,6 +25,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
@@ -117,7 +118,16 @@ const testLayer = (input?: {
   );
   return BotService.layer.pipe(
     Layer.provideMerge(store),
-    Layer.provide(Layer.mergeAll(projects, managedFolders, launch, management, scheduled)),
+    Layer.provide(
+      Layer.mergeAll(
+        projects,
+        managedFolders,
+        launch,
+        management,
+        scheduled,
+        Layer.mock(Scheduler.Scheduler)({ register: () => Effect.void }),
+      ),
+    ),
   );
 };
 
