@@ -12,7 +12,8 @@ import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3too
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
-import type { AtomRegistry } from "effect/reactivity";
+import { AsyncResult, type AtomRegistry } from "effect/reactivity";
+import { quietBotThreadIds } from "@t3tools/client-runtime/bots";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -24,6 +25,7 @@ import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings
 import { isWindowsPlatform } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
+import { serverEnvironment } from "../state/server";
 import { environmentThreadShells } from "../state/threads";
 import {
   hasDesktopNotifications,
@@ -48,6 +50,7 @@ interface NotificationState extends ThreadNotificationObservation {
   readonly subagentRequest: PendingSubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
   readonly status: SidebarThreadStatus;
+  readonly quietBot: boolean;
 }
 
 type ToastId = ReturnType<typeof toastManager.add>;
@@ -72,6 +75,7 @@ export function startThreadNotifications(
     { environmentId: EnvironmentId; threadId: ThreadId; notification: Notification }
   >();
   const watched = new Map<EnvironmentId, WatchedEnvironment>();
+  const quietBotThreadIdsByEnvironment = new Map<EnvironmentId, ReadonlySet<ThreadId>>();
 
   const trackNotification = (
     environmentId: EnvironmentId,
@@ -244,6 +248,8 @@ export function startThreadNotifications(
       environmentThreadShells.pendingSubagentRequestsAtom(environmentId),
     );
     const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
+    const quietBotThreadIdsForEnvironment = quietBotThreadIdsByEnvironment.get(environmentId);
+    if (quietBotThreadIdsForEnvironment === undefined) return;
     const changed: Array<[NotificationState | undefined, NotificationState]> = [];
     for (const rawThread of threads) {
       if (
@@ -257,10 +263,12 @@ export function startThreadNotifications(
       }
       const prior = previous.get(rawThread.id);
       const subagentRequest = subagentRequests.get(rawThread.id) ?? null;
+      const quietBot = quietBotThreadIdsForEnvironment.has(rawThread.id);
       if (
         !entry.reconnecting &&
         prior?.raw === rawThread &&
-        prior.subagentRequest === subagentRequest
+        prior.subagentRequest === subagentRequest &&
+        prior.quietBot === quietBot
       ) {
         next.set(rawThread.id, prior);
         continue;
@@ -296,6 +304,7 @@ export function startThreadNotifications(
         settled,
         completedAt: settled ? completedAt : null,
         backgroundWake: rawThread.latestRunBackgroundWake === true,
+        quietBot,
       };
       next.set(thread.id, state);
       changed.push([prior, state]);
@@ -308,6 +317,7 @@ export function startThreadNotifications(
       entry.gate.observe(state.thread.id, prior, state, {
         archived: state.thread.archivedAt !== null,
         quiet: state.raw.latestRunStopRequested === true,
+        quietCompletion: state.quietBot,
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });
     }
@@ -351,10 +361,27 @@ export function startThreadNotifications(
       environmentThreadShells.delegatedUnderParentAtom,
       reobserve,
     );
+    const unsubscribeBots = registry.subscribe(
+      serverEnvironment.botsLive({ environmentId, input: {} }),
+      (result) => {
+        if (AsyncResult.isSuccess(result)) {
+          quietBotThreadIdsByEnvironment.set(
+            environmentId,
+            quietBotThreadIds(result.value.threads),
+          );
+        } else if (result._tag !== "Initial" && !result.waiting) {
+          quietBotThreadIdsByEnvironment.set(environmentId, new Set());
+        }
+        reobserve();
+      },
+      { immediate: true },
+    );
     entry.unsubscribe = () => {
       unsubscribeShell();
       unsubscribeRequests();
       unsubscribeDelegated();
+      unsubscribeBots();
+      quietBotThreadIdsByEnvironment.delete(environmentId);
       entry.gate.clear();
     };
     return entry;

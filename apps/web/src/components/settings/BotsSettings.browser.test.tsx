@@ -113,6 +113,8 @@ const state = vi.hoisted(() => ({
   remove: vi.fn(),
   write: vi.fn(),
   send: vi.fn(),
+  updateSettings: vi.fn(),
+  botsEnabled: true,
 }));
 
 const providersAtom = Atom.make([
@@ -149,6 +151,8 @@ function setup() {
   state.remove.mockReset().mockReturnValue(Effect.succeed({ botId }));
   state.write.mockReset().mockReturnValue(Effect.succeed(state.soul));
   state.send.mockReset().mockReturnValue(Effect.succeed(sendResult));
+  state.updateSettings.mockReset();
+  state.botsEnabled = true;
   permissions.clear();
   permissions.set(environmentId, Atom.make(true));
 }
@@ -187,6 +191,7 @@ vi.mock("@tanstack/react-router", async (original) => {
 vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),
   readEnvironmentScope: () => true,
+  useEnvironmentScope: () => true,
 }));
 
 vi.mock(import("./SettingsScopeContext"), async (original) => {
@@ -227,6 +232,10 @@ vi.mock(import("../../state/server"), async (original) => {
       botGet: marker("botGet") as never,
       botHomeFile: marker("botHomeFile") as never,
       botHomeFileRevisions: marker("botHomeFileRevisions") as never,
+      updateSettings: {
+        ...actual.serverEnvironment.updateSettings,
+        permissionAtom: (id: string | null) => permissions.get(id ?? "")!,
+      },
       upsertBot: {
         ...actual.serverEnvironment.upsertBot,
         permissionAtom: (id: string | null) => permissions.get(id ?? "")!,
@@ -336,7 +345,14 @@ vi.mock(import("../../state/entities"), async (original) => ({
 
 vi.mock(import("../../hooks/useSettings"), async (original) => ({
   ...(await original()),
-  useEnvironmentSettings: (() => DEFAULT_UNIFIED_SETTINGS) as never,
+  useEnvironmentSettings: ((
+    _: unknown,
+    selector?: (settings: typeof DEFAULT_UNIFIED_SETTINGS) => unknown,
+  ) => {
+    const settings = { ...DEFAULT_UNIFIED_SETTINGS, botsEnabled: state.botsEnabled };
+    return selector ? selector(settings) : settings;
+  }) as never,
+  useUpdateEnvironmentSettings: (() => state.updateSettings) as never,
 }));
 
 describe("BotsSettings", () => {
@@ -476,6 +492,25 @@ describe("BotsSettings", () => {
     await expect
       .element(soulSection.getByRole("button", { name: "Save", exact: true }))
       .toBeDisabled();
+  });
+
+  it("toggles bots for an environment and hides the bot list while disabled", async () => {
+    setup();
+    await using screen = await render(<BotsSettings />);
+    await userEvent.click(screen.getByRole("switch", { name: "Enable bots" }));
+    await vi.waitFor(() =>
+      expect(state.updateSettings).toHaveBeenCalledWith({ botsEnabled: false }),
+    );
+    expect(state.updateSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the disabled notice instead of bots when an environment disables them", async () => {
+    setup();
+    state.botsEnabled = false;
+    await using screen = await render(<BotsSettings />);
+    await expect.element(screen.getByText("Bots are disabled")).toBeVisible();
+    await expect.element(screen.getByRole("switch", { name: "Enable bots" })).not.toBeChecked();
+    await expect.element(screen.getByText("Triage")).not.toBeInTheDocument();
   });
 
   it("only deletes a bot after confirmation", async () => {

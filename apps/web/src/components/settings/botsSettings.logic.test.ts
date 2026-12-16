@@ -148,6 +148,7 @@ describe("bot editor drafts", () => {
       runtimeMode: "auto",
       interactionMode: "plan",
       workspaceStrategy: { type: "worktree", baseRef: "release", startFromOrigin: true },
+      followUpPolicy: "queue",
     });
   });
 
@@ -167,6 +168,7 @@ describe("bot editor drafts", () => {
       runtimeMode: "full-access",
       interactionMode: "default",
       workspaceStrategy: { type: "root" },
+      followUpPolicy: "queue",
     });
     expect(botDraftToUpsertInput(draft, selection, "")).not.toHaveProperty("clientRequestId");
     expect(botDraftToUpsertInput({ ...draft, name: " " }, selection, "")).toBeNull();
@@ -185,6 +187,20 @@ describe("bot editor drafts", () => {
       type: "worktree",
       baseRef: "main",
       startFromOrigin: true,
+    });
+  });
+
+  it("keeps an existing follow-up policy and settings when editing", () => {
+    const configured: Bot = {
+      ...bot,
+      followUpPolicy: "steer",
+      settings: { tone: "brief" },
+    };
+    const draft = botToDraft(configured);
+    expect(draft).toMatchObject({ followUpPolicy: "steer", settings: { tone: "brief" } });
+    expect(botDraftToUpsertInput(draft, configured.modelSelection, "release")).toMatchObject({
+      followUpPolicy: "steer",
+      settings: { tone: "brief" },
     });
   });
 

@@ -1,6 +1,7 @@
 import {
   ProviderInstanceId,
   type Bot,
+  type BotFollowUpPolicy,
   type BotId,
   type BotUpsertInput,
   type EnvironmentId,
@@ -11,6 +12,7 @@ import {
   type RuntimeMode,
   type ServerSettings,
 } from "@t3tools/contracts";
+import { resolveBotFollowUpPolicy } from "@t3tools/client-runtime/bots";
 import {
   resolveProjectSettings,
   type LegacyProjectSettingsFields,
@@ -33,6 +35,8 @@ export interface BotDraftState {
   readonly baseRef: string;
   readonly startFromOrigin: boolean;
   readonly existingWorktreePath: string;
+  readonly followUpPolicy: BotFollowUpPolicy;
+  readonly settings: Bot["settings"] | undefined;
   /** Retain the source selection's provider options when the picker leaves instanceId:model unchanged. */
   readonly baseModelSelection: ModelSelection | null;
 }
@@ -95,6 +99,8 @@ export function emptyBotDraft(projectId: ProjectId | ""): BotDraftState {
     baseRef: "",
     startFromOrigin: true,
     existingWorktreePath: "",
+    followUpPolicy: "queue",
+    settings: undefined,
     baseModelSelection: null,
   };
 }
@@ -113,6 +119,8 @@ export function botToDraft(bot: Bot): BotDraftState {
     baseRef: workspace.type === "worktree" ? workspace.baseRef : "",
     startFromOrigin: workspace.type === "worktree" ? (workspace.startFromOrigin ?? false) : true,
     existingWorktreePath: workspace.type === "existing_worktree" ? workspace.worktreePath : "",
+    followUpPolicy: resolveBotFollowUpPolicy(bot),
+    settings: bot.settings,
     baseModelSelection: bot.modelSelection,
   };
 }
@@ -156,6 +164,8 @@ export function botDraftToUpsertInput(
     runtimeMode: draft.runtimeMode,
     interactionMode: draft.interactionMode,
     workspaceStrategy: botWorkspaceStrategy(draft, baseRef),
+    followUpPolicy: draft.followUpPolicy,
+    ...(draft.settings === undefined ? {} : { settings: draft.settings }),
   };
 }
 

@@ -1,6 +1,7 @@
 import {
   botHomeFileCharCount,
   botHomeFileMaxChars,
+  countBotItems,
   isBotHomeFileOverLimit,
   selectBotThreads,
 } from "@t3tools/client-runtime/bots";
@@ -14,10 +15,12 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
   clampManagedRuntimeMode,
   isBotError,
   resolveEnvironmentMachineKind,
   type Bot,
+  type BotFollowUpPolicy,
   type BotHomeFile,
   type BotHomeFileKind,
   type BotHomeFileRevision,
@@ -44,7 +47,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { requestConfirmDialog } from "../../confirmDialog";
-import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { m } from "../../i18n/messages";
 import { randomUUID } from "../../lib/utils";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
@@ -55,10 +58,14 @@ import { useProjects, useThreadShells } from "../../state/entities";
 import { usePaginatedBranches } from "../../state/queries";
 import { useEnvironmentQuery } from "../../state/query";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
-import { readEnvironmentScope } from "../../state/session";
+import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { BotAgentControls } from "../bots/BotAgentControls";
+import { BotAutomationsPanel } from "../bots/BotAutomationsPanel";
+import { BotItemsPanel } from "../bots/BotItemsPanel";
+import { BotRunHistoryPanel } from "../bots/BotRunHistoryPanel";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import {
   runtimeModeConfig,
@@ -82,6 +89,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
@@ -142,6 +150,16 @@ const INTERACTION_MODE_LABELS: Record<ProviderInteractionMode, string> = {
 const INTERACTION_MODE_DESCRIPTIONS: Record<ProviderInteractionMode, string> = {
   default: msg("Let the bot act on requests directly."),
   plan: msg("Have the bot plan before making changes."),
+};
+
+const FOLLOW_UP_POLICY_LABELS: Record<BotFollowUpPolicy, string> = {
+  queue: msg("Queue", { $context: "bot busy follow-up policy" }),
+  steer: msg("Steer", { $context: "bot busy follow-up policy" }),
+};
+
+const FOLLOW_UP_POLICY_DESCRIPTIONS: Record<BotFollowUpPolicy, string> = {
+  queue: msg("Wait for the current turn to finish before handling a new message."),
+  steer: msg("Send a new message into the turn the bot is already running."),
 };
 
 const FILE_TITLES: Record<BotHomeFileKind, string> = {
@@ -291,12 +309,14 @@ function BotEnvironmentSection({
   const messages = useMessages();
   const gt = useGT();
   const { scope } = useSettingsScope();
+  const environmentId = environment.environmentId;
+  const botsEnabled = useEnvironmentSettings(environmentId, (settings) => settings.botsEnabled);
+  const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  const canUpdateSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const connected =
     environment.connection.phase === "connected" && environment.serverConfig !== null;
   const botsQuery = useEnvironmentQuery(
-    connected
-      ? serverEnvironment.botsLive({ environmentId: environment.environmentId, input: {} })
-      : null,
+    connected && botsEnabled ? serverEnvironment.botsLive({ environmentId, input: {} }) : null,
     messages,
   );
   const allProjects = useProjects();
@@ -314,12 +334,34 @@ function BotEnvironmentSection({
         />
       }
     >
+      <SettingsRow
+        title={gt("Enable bots")}
+        description={gt("Let bots in this environment receive messages and run automations.")}
+        control={
+          <Switch
+            checked={botsEnabled}
+            disabled={!canUpdateSettings}
+            onCheckedChange={(checked) => {
+              if (!canUpdateSettings) return;
+              void updateSettings({ botsEnabled: Boolean(checked) });
+            }}
+            aria-label={gt("Enable bots")}
+          />
+        }
+      />
       {!connected ? (
         <SettingsRow
           title={gt("Environment disconnected")}
           description={gt("Reconnect {label} to view its bots.", {
             label: environment.label,
           })}
+        />
+      ) : !botsEnabled ? (
+        <SettingsRow
+          title={gt("Bots are disabled")}
+          description={gt(
+            "Turn on Enable bots to show and run them. Existing files, memory, chats, and items are kept.",
+          )}
         />
       ) : botsQuery.error ? (
         <SettingsRow title={gt("Could not load bots")} description={botsQuery.error} />
@@ -334,12 +376,11 @@ function BotEnvironmentSection({
         bots.map((bot) => (
           <BotRow
             key={bot.id}
-            environmentId={environment.environmentId}
+            environmentId={environmentId}
             bot={bot}
             project={allProjects.find(
               (project) =>
-                project.environmentId === environment.environmentId &&
-                project.id === bot.homeProjectId,
+                project.environmentId === environmentId && project.id === bot.homeProjectId,
             )}
             onEdit={() => onEdit(bot)}
             onOpenHome={() => onOpenHome(bot.id)}
@@ -366,6 +407,11 @@ function BotRow({
   const messages = useMessages();
   const gt = useGT();
   const canOperate = useAtomValue(serverEnvironment.upsertBot.permissionAtom(environmentId));
+  const itemsQuery = useEnvironmentQuery(
+    serverEnvironment.botItemsLive({ environmentId, input: { botId: bot.id } }),
+    messages,
+  );
+  const itemCounts = itemsQuery.data ? countBotItems(itemsQuery.data.items) : null;
   const [busy, setBusy] = useState(false);
   const remove = useAtomCommand(serverEnvironment.deleteBot, { label: "bot delete" });
   const handleDelete = async () => {
@@ -409,6 +455,14 @@ function BotRow({
           <span>·</span>
           <span>{`${bot.modelSelection.instanceId} / ${bot.modelSelection.model}`}</span>
           <Badge variant="outline">{messages(runtimeModeConfig[bot.runtimeMode].label)}</Badge>
+          {itemCounts !== null && itemCounts.needsYou > 0 ? (
+            <Badge variant="warning">
+              {gt("{count} needs you", { count: itemCounts.needsYou })}
+            </Badge>
+          ) : null}
+          {itemCounts !== null && itemCounts.open > 0 ? (
+            <span>{gt("{count} open", { count: itemCounts.open })}</span>
+          ) : null}
         </div>
       }
       control={
@@ -903,6 +957,35 @@ function BotEditorForm({
               </Select>
             </Field>
           </div>
+          <Field label={gt("While busy")} htmlFor="bot-follow-up-policy">
+            <Select
+              value={draft.followUpPolicy}
+              onValueChange={(value) =>
+                setDraft((current) => ({
+                  ...current,
+                  followUpPolicy: value as BotFollowUpPolicy,
+                }))
+              }
+            >
+              <SelectTrigger size="sm" id="bot-follow-up-policy">
+                <SelectValue>{messages(FOLLOW_UP_POLICY_LABELS[draft.followUpPolicy])}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {(["queue", "steer"] as const).map((policy) => (
+                  <SelectItem key={policy} value={policy}>
+                    <span className="min-w-0">
+                      <span className="block truncate">
+                        {messages(FOLLOW_UP_POLICY_LABELS[policy])}
+                      </span>
+                      <span className="block max-w-72 truncate text-xs text-muted-foreground">
+                        {messages(FOLLOW_UP_POLICY_DESCRIPTIONS[policy])}
+                      </span>
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </Field>
         </fieldset>
       </DialogPanel>
       <DialogFooter>
@@ -977,11 +1060,19 @@ function BotHomeDialog({
             </p>
           ) : (
             <div className="space-y-6">
+              <BotAgentControls
+                environmentId={environmentId}
+                bot={bot}
+                onChanged={() => botQuery.refresh()}
+              />
               <BotSendForm
                 environmentId={environmentId}
                 botId={botId}
                 onSent={() => botQuery.refresh()}
               />
+              <BotItemsPanel environmentId={environmentId} botId={botId} />
+              <BotAutomationsPanel environmentId={environmentId} bot={bot} />
+              <BotRunHistoryPanel environmentId={environmentId} botId={botId} />
               <BotThreadsSection
                 environmentId={environmentId}
                 botId={botId}

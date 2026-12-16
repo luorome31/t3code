@@ -84,12 +84,18 @@ export function createThreadNotificationGate<Key>(
       key: Key,
       prior: ThreadNotificationObservation | undefined,
       next: ThreadNotificationObservation,
-      options: { readonly archived: boolean; readonly quiet: boolean; readonly snoozed: boolean },
+      options: {
+        readonly archived: boolean;
+        readonly quiet: boolean;
+        readonly quietCompletion?: boolean;
+        readonly snoozed: boolean;
+      },
     ): void {
       // The grace survives updates that keep the wake's completion; anything else cancels it.
       const pending = releases.get(key);
       const silenced = options.archived || options.quiet || options.snoozed;
-      if (pending?.at === next.completedAt && !silenced) {
+      const quietCompletion = options.quietCompletion === true;
+      if (pending?.at === next.completedAt && !silenced && !quietCompletion) {
         if (pending.timer === undefined) release(key, pending.at);
         return;
       }
@@ -104,6 +110,11 @@ export function createThreadNotificationGate<Key>(
       }
       const at = next.completedAt;
       if (!next.settled || at === null || at <= (handled.get(key) ?? -Infinity)) return;
+      // Quiet bot threads only announce attention states, never ordinary completions.
+      if (quietCompletion) {
+        skip(key, at);
+        return;
+      }
       if (next.backgroundWake) {
         release(key, at);
         return;

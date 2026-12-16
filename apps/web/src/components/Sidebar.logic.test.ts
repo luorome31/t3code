@@ -1691,6 +1691,7 @@ describe("resolveSidebarFolderDot", () => {
     ).toBeNull();
     expect(resolveSidebarFolderDot([idle, working])).toBe("working");
     expect(resolveSidebarFolderDot([working, unread])).toBe("unread");
+    expect(resolveSidebarFolderDot([{ ...unread, quiet: true }])).toBeNull();
     expect(resolveSidebarFolderDot([unread, limited])).toBe("attention");
   });
 });

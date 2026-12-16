@@ -38,7 +38,10 @@ function harness() {
   const notify = vi.fn();
   const gate = createThreadNotificationGate<string>(notify);
   let prior: ThreadNotificationObservation | undefined;
-  const observe = (next: ThreadNotificationObservation, options = visible) => {
+  const observe = (
+    next: ThreadNotificationObservation,
+    options: Parameters<typeof gate.observe>[3] = visible,
+  ) => {
     gate.observe("thread", prior, next, options);
     prior = next;
   };
@@ -137,6 +140,15 @@ describe("createThreadNotificationGate", () => {
     observe(working);
     observe(completed(4));
     expect(notify.mock.calls).toEqual([["thread", "completion"]]);
+  });
+
+  it("suppresses quiet bot completions but still notifies attention", () => {
+    const { notify, observe } = harness();
+    observe(working);
+    observe(completed(1), { ...visible, quietCompletion: true });
+    expect(notify).not.toHaveBeenCalled();
+    observe({ ...working, attention: "run-2:approval" }, { ...visible, quietCompletion: true });
+    expect(notify.mock.calls).toEqual([["thread", "input"]]);
   });
 
   it("forgets handled completions when a thread is removed or the gate is cleared", () => {

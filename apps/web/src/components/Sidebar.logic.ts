@@ -891,6 +891,17 @@ export type SidebarThreadStatus =
   | "limited"
   | "ready";
 
+/** Statuses that need the user, so quiet bot threads still surface these. */
+export function isSidebarAttentionStatus(status: SidebarThreadStatus): boolean {
+  return (
+    status === "approval" ||
+    status === "input" ||
+    status === "request" ||
+    status === "failed" ||
+    status === "limited"
+  );
+}
+
 export function shouldRecedeSidebarThread(input: {
   status: SidebarThreadStatus;
   isUnread: boolean;
@@ -994,7 +1005,9 @@ export function resolveWindowTitleThreadStatus(
  * hidden threads. Waiting threads stay quiet, like their rows.
  */
 export function resolveSidebarFolderDot(
-  threads: ReadonlyArray<ThreadStatusInput & SidebarThreadStatusInput>,
+  threads: ReadonlyArray<
+    ThreadStatusInput & SidebarThreadStatusInput & { readonly quiet?: boolean | undefined }
+  >,
 ): "attention" | "failed" | "unread" | "working" | null {
   const statuses = new Set(threads.map(resolveSidebarRowStatus));
   if (
@@ -1008,7 +1021,10 @@ export function resolveSidebarFolderDot(
   if (statuses.has("failed")) return "failed";
   // Rows show Done only for ready threads, so the dot follows the same rule.
   const hasUnread = threads.some(
-    (thread) => resolveSidebarRowStatus(thread) === "ready" && hasUnseenCompletion(thread),
+    (thread) =>
+      thread.quiet !== true &&
+      resolveSidebarRowStatus(thread) === "ready" &&
+      hasUnseenCompletion(thread),
   );
   if (hasUnread) return "unread";
   if (statuses.has("working") || statuses.has("preparing")) return "working";
