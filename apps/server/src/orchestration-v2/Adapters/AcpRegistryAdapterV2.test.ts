@@ -1443,6 +1443,74 @@ describe("AcpRegistryAdapterV2", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("exposes Qoder CN token usage by default unless its instance environment decides", () =>
+    Effect.gen(function* () {
+      const launchEnvironment = Effect.fn("qoderLaunchEnvironment")(function* (
+        config: Record<string, unknown>,
+        environment: NodeJS.ProcessEnv = {},
+      ) {
+        let launched: NodeJS.ProcessEnv | undefined;
+        const instanceId = ProviderInstanceId.make("acp-registry-qoder-launch-environment");
+        const adapter = yield* makeAcpRegistryAdapterV2({
+          selfInvocation: yield* resolveSelfInvocation(),
+          instanceId,
+          settings: yield* decodeAcpRegistryAdapterSettings(config),
+          environment,
+        }).pipe(
+          Effect.provide(
+            Layer.mock(AcpRegistrySupport.AcpRegistryCatalog)({
+              resolve: (_settings, _cwd, launchEnvironment) => {
+                launched = launchEnvironment;
+                return Effect.fail(
+                  new AcpRegistrySupport.AcpRegistryError({
+                    reason: "runner_unavailable",
+                    detail: "Recorded the launch environment.",
+                  }),
+                );
+              },
+            }),
+          ),
+        );
+        yield* adapter
+          .openSession({
+            threadId: ThreadId.make("thread-acp-registry-qoder-launch-environment"),
+            providerSessionId: ProviderSessionId.make("provider-session-qoder-launch-environment"),
+            modelSelection: { instanceId, model: "default" },
+            runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              cwd: process.cwd(),
+            }),
+          })
+          .pipe(Effect.flip);
+        return launched?.QODERCN_EXPOSE_TOKEN_USAGE;
+      });
+
+      assert.equal(
+        yield* launchEnvironment({ source: "local", commandPath: "/opt/bin/qodercn" }),
+        "1",
+      );
+      assert.equal(
+        yield* launchEnvironment(
+          { source: "local", commandPath: "/opt/bin/qoderclicn" },
+          { PATH: "/opt/bin" },
+        ),
+        "1",
+      );
+      assert.equal(
+        yield* launchEnvironment(
+          { source: "local", commandPath: "/opt/bin/qodercn" },
+          { QODERCN_EXPOSE_TOKEN_USAGE: "0" },
+        ),
+        "0",
+      );
+      assert.equal(
+        yield* launchEnvironment({ source: "local", commandPath: "/opt/bin/qoder" }, {}),
+        undefined,
+      );
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   // regression: #26695 cancelling a Copilot prompt kills its background agents
   it.effect("never steers Copilot by cancelling its prompt", () =>
     Effect.gen(function* () {

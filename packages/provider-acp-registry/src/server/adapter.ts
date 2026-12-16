@@ -234,16 +234,27 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
       /^claude-agent-acp(\.exe|\.cmd)?$/i.test(
         options.settings.commandPath.split(/[\\/]/).pop() ?? "",
       ));
-  const runtimeOptions = isClaude
-    ? {
-        ...options,
-        environment: {
-          ...options.environment,
-          CLAUDE_AGENT_ACP_EXPERIMENTAL_V2:
-            options.environment.CLAUDE_AGENT_ACP_EXPERIMENTAL_V2 ?? "1",
-        },
-      }
-    : options;
+  const isQoderCnAgent = isQoderCn(options.settings);
+  const runtimeOptions =
+    isClaude || isQoderCnAgent
+      ? {
+          ...options,
+          environment: {
+            ...options.environment,
+            ...(isClaude
+              ? {
+                  CLAUDE_AGENT_ACP_EXPERIMENTAL_V2:
+                    options.environment.CLAUDE_AGENT_ACP_EXPERIMENTAL_V2 ?? "1",
+                }
+              : {}),
+            ...(isQoderCnAgent
+              ? {
+                  QODERCN_EXPOSE_TOKEN_USAGE: options.environment.QODERCN_EXPOSE_TOKEN_USAGE ?? "1",
+                }
+              : {}),
+          },
+        }
+      : options;
   const watchKimiPromptOutcome = isKimi
     ? yield* makeKimiPromptOutcomeWatch(options.environment.KIMI_CODE_HOME)
     : undefined;
@@ -255,7 +266,7 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
     copilotRouting !== undefined || prefersHttpMcpTransport(options.settings);
   const flavor: AcpAdapterV2Flavor = {
     driver: ACP_REGISTRY_PROVIDER,
-    ...(isQoderCn(options.settings)
+    ...(isQoderCnAgent
       ? {
           runtimeConfigurationKey: qoderCnRuntimeConfigurationKey,
           startupConfigOptionIds: [QODER_CN_CONTEXT_OPTION_ID],
