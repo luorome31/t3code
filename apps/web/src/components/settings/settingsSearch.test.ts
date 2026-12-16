@@ -88,6 +88,13 @@ describe("searchSettings", () => {
     });
   });
 
+  it("finds the Bots page", () => {
+    expect(searchSettings("bots")[0]).toMatchObject({
+      id: "bots",
+      to: "/settings/bots",
+    });
+  });
+
   it("matches normalized title substrings", () => {
     expect(searchSettings("  WORD   WRAP  ", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("glass").map((item) => item.id)).toEqual(["setting-glass-opacity"]);

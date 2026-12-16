@@ -155,13 +155,13 @@ export const BotHomeFileWriteInput = Schema.Union([
   Schema.Struct({
     botId: BotId,
     kind: Schema.Literal("soul"),
-    content: Schema.String.check(Schema.isMaxLength(BOT_SOUL_MAX_CHARS)),
+    content: Schema.String.check(Schema.isMaxCodePoints(BOT_SOUL_MAX_CHARS)),
     expectedRevision: Schema.optional(NonNegativeInt),
   }),
   Schema.Struct({
     botId: BotId,
     kind: Schema.Literal("memory"),
-    content: Schema.String.check(Schema.isMaxLength(BOT_MEMORY_MAX_CHARS)),
+    content: Schema.String.check(Schema.isMaxCodePoints(BOT_MEMORY_MAX_CHARS)),
     expectedRevision: Schema.optional(NonNegativeInt),
   }),
 ]);
@@ -210,7 +210,7 @@ export const BotSendResult = Schema.Struct({
 export type BotSendResult = typeof BotSendResult.Type;
 
 export const BotMemoryAppendInput = Schema.Struct({
-  text: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_MEMORY_APPEND_MAX_CHARS)),
+  text: TrimmedNonEmptyString.check(Schema.isMaxCodePoints(BOT_MEMORY_APPEND_MAX_CHARS)),
 });
 export type BotMemoryAppendInput = typeof BotMemoryAppendInput.Type;
 

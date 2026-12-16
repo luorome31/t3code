@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./bots": {
+      "types": "./src/bots.ts",
+      "default": "./src/bots.ts"
+    },
     "./navigation-entries": {
       "types": "./src/navigationEntries.ts",
       "default": "./src/navigationEntries.ts"

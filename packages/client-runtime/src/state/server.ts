@@ -1471,6 +1471,26 @@ export function createServerEnvironmentAtoms<R, E>(
     scheduler: configScheduler,
     concurrency: configConcurrency,
   });
+  const botsLive = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:server:bots:live",
+    tag: WS_METHODS.botsSubscribe,
+  });
+  const botsRefreshTrigger = Atom.family((environmentId: EnvironmentId) =>
+    Atom.map(botsLive({ environmentId, input: {} }), (result) =>
+      AsyncResult.isSuccess(result)
+        ? JSON.stringify([
+            result.value.bots.map((bot) => [bot.id, bot.updatedAt, bot.homeThreadId ?? null]),
+            result.value.threads.map((association) => [
+              association.threadId,
+              association.botId,
+              association.kind,
+              association.contextHash ?? null,
+              association.updatedAt,
+            ]),
+          ])
+        : null,
+    ),
+  );
 
   return {
     configValueAtom,
@@ -1620,6 +1640,22 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
     }),
+    botGet: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:bots:get",
+      tag: WS_METHODS.botsGet,
+      refreshTrigger: ({ environmentId }) => botsRefreshTrigger(environmentId),
+    }),
+    botHomeFile: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:bots:home-file",
+      tag: WS_METHODS.botHomeFileRead,
+      refreshTrigger: ({ environmentId }) => botsRefreshTrigger(environmentId),
+    }),
+    botHomeFileRevisions: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:bots:home-file-revisions",
+      tag: WS_METHODS.botHomeFileRevisions,
+      refreshTrigger: ({ environmentId }) => botsRefreshTrigger(environmentId),
+    }),
+    botsLive,
     // A cold transcript scan is measured in seconds, so persist settled daily summaries
     // locally and keep results warm across window switches and revisits. Automatic reads
     // allow the server to reuse a recent superset scan; explicit Refresh forces a fresh scan.
@@ -1896,6 +1932,29 @@ export function createServerEnvironmentAtoms<R, E>(
     signalProcess: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:signal-process",
       tag: WS_METHODS.serverSignalProcess,
+    }),
+    upsertBot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:upsert",
+      tag: WS_METHODS.botsUpsert,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    deleteBot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:delete",
+      tag: WS_METHODS.botsDelete,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    writeBotHomeFile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:home-file:write",
+      tag: WS_METHODS.botHomeFileWrite,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    // Off the config lane: sending runs a turn, so it must not stall settings edits.
+    sendBotMessage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:send",
+      tag: WS_METHODS.botsSend,
     }),
     upsertScheduledTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:upsert",

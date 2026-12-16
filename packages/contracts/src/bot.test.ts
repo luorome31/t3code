@@ -104,6 +104,13 @@ describe("bot contracts", () => {
         content: "x".repeat(BOT_SOUL_MAX_CHARS + 1),
       }),
     ).toThrow();
+    expect(
+      decodeBotHomeFileWriteInput({
+        botId: BotId.make("bot-1"),
+        kind: "soul",
+        content: "😀".repeat(BOT_SOUL_MAX_CHARS),
+      }).content,
+    ).toHaveLength(BOT_SOUL_MAX_CHARS * 2);
     expect(() =>
       decodeBotMemoryAppendInput({
         text: "x".repeat(BOT_MEMORY_APPEND_MAX_CHARS + 1),
