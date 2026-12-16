@@ -313,6 +313,7 @@ const layerBotServiceProvided = BotService.layer.pipe(
       layerBotStoreProvided,
       layerThreadLaunchProvided,
       layerThreadManagementProvided,
+      layerManagedProjectFoldersProvided,
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
 );

@@ -2,15 +2,22 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import {
+  BOT_ITEM_SUGGESTED_REPLIES_MAX,
+  BOT_ITEM_SUGGESTED_REPLY_MAX_CHARS,
   BOT_MEMORY_APPEND_MAX_CHARS,
   BOT_SOUL_MAX_CHARS,
+  Bot,
   BotError,
   BotHomeFileWriteInput,
+  BotItem,
+  BotItemUpsertInput,
   BotMemoryAppendInput,
+  BotMentionInput,
   BotSendInput,
+  BotThreadAssociation,
   BotUpsertInput,
 } from "./bot.ts";
-import { BotId } from "./baseSchemas.ts";
+import { BotId, BotItemId } from "./baseSchemas.ts";
 import { ScheduledTask, ScheduledTaskUpsertInput } from "./scheduledTask.ts";
 
 const decodeBotId = Schema.decodeUnknownSync(BotId);
@@ -22,6 +29,12 @@ const decodeBotMemoryAppendInput = Schema.decodeSync(BotMemoryAppendInput);
 const decodeBotUpsertInput = Schema.decodeSync(BotUpsertInput);
 const decodeScheduledTask = Schema.decodeSync(ScheduledTask);
 const decodeScheduledTaskUpsertInput = Schema.decodeSync(ScheduledTaskUpsertInput);
+const decodeBotItem = Schema.decodeSync(BotItem);
+const decodeBotItemUpsertInput = Schema.decodeSync(BotItemUpsertInput);
+const decodeBotItemUpsertInputUnknown = Schema.decodeUnknownSync(BotItemUpsertInput);
+const decodeBotMentionInputUnknown = Schema.decodeUnknownSync(BotMentionInput);
+const decodeBot = Schema.decodeUnknownSync(Bot);
+const decodeBotThreadAssociation = Schema.decodeUnknownSync(BotThreadAssociation);
 
 describe("BotId", () => {
   it("accepts safe identifiers and rejects path-like values", () => {
@@ -169,6 +182,153 @@ describe("bot contracts", () => {
     ).toBe("bot-1");
   });
 
+  it("validates bot item waiting fields and suggested replies", () => {
+    const base = {
+      botId: BotId.make("bot-1"),
+      title: "  Review the release  ",
+      status: "open" as const,
+    };
+    expect(decodeBotItemUpsertInput(base).title).toBe("Review the release");
+    expect(() => decodeBotItemUpsertInput({ ...base, status: "waiting" })).toThrow();
+    expect(() =>
+      decodeBotItemUpsertInput({
+        ...base,
+        status: "needs_you",
+        waitingReason: "   ",
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeBotItemUpsertInput({
+        ...base,
+        status: "open",
+        waitingReason: "Not waiting",
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeBotItemUpsertInput({
+        ...base,
+        status: "open",
+        suggestedReplies: ["Yes"],
+      }),
+    ).toThrow();
+    const waiting = decodeBotItemUpsertInput({
+      ...base,
+      status: "needs_you",
+      waitingReason: "  Which branch?  ",
+      suggestedReplies: ["main", "release"],
+    });
+    expect(waiting.waitingReason).toBe("Which branch?");
+    expect(waiting.suggestedReplies).toEqual(["main", "release"]);
+    expect(() =>
+      decodeBotItemUpsertInput({
+        ...base,
+        status: "waiting",
+        waitingReason: "Reason",
+        suggestedReplies: Array.from(
+          { length: BOT_ITEM_SUGGESTED_REPLIES_MAX + 1 },
+          (_, index) => `reply-${index}`,
+        ),
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeBotItemUpsertInput({
+        ...base,
+        status: "waiting",
+        waitingReason: "Reason",
+        suggestedReplies: ["x".repeat(BOT_ITEM_SUGGESTED_REPLY_MAX_CHARS + 1)],
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeBotItem({
+        id: BotItemId.make("item-1"),
+        botId: BotId.make("bot-1"),
+        title: "Item",
+        body: "",
+        status: "waiting",
+        suggestedReplies: [],
+        assignee: "bot",
+        createdAt: "2026-11-01T00:00:00.000Z",
+        updatedAt: "2026-11-01T00:00:00.000Z",
+      }),
+    ).toThrow();
+  });
+
+  it("keeps item upsert idempotency keys public and strips spoofed provenance", () => {
+    const raw: unknown = {
+      botId: "bot-1",
+      title: "Item",
+      status: "open",
+      clientRequestId: "retry-1",
+      commandId: "forged-command",
+      createdBy: "agent",
+      creationSource: "mcp",
+    };
+    const decoded = decodeBotItemUpsertInputUnknown(raw);
+    expect(decoded).toEqual({
+      botId: "bot-1",
+      title: "Item",
+      status: "open",
+      clientRequestId: "retry-1",
+    });
+  });
+
+  it("decodes mention input without a send mode and preserves follow-up policy", () => {
+    expect(
+      decodeBotMentionInputUnknown({
+        targetBotId: BotId.make("bot-1"),
+        sourceThreadId: "thread-1",
+        text: "  Please look into this  ",
+        mode: "steer",
+      }),
+    ).toEqual({
+      targetBotId: "bot-1",
+      sourceThreadId: "thread-1",
+      text: "Please look into this",
+    });
+    const bot = decodeBot({
+      id: "bot-1",
+      name: "Reviewer",
+      purpose: "Review changes",
+      homeProjectId: "project-1",
+      modelSelection: { instanceId: "codex", model: "gpt-5" },
+      runtimeMode: "auto",
+      interactionMode: "default",
+      workspaceStrategy: { type: "root" },
+      createdAt: "2026-11-01T00:00:00.000Z",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+    });
+    expect(bot.followUpPolicy).toBeUndefined();
+    expect(
+      decodeBotUpsertInput({
+        name: "Reviewer",
+        purpose: "Review changes",
+        homeProjectId: "project-1",
+        modelSelection: { instanceId: "codex", model: "gpt-5" },
+        runtimeMode: "auto",
+        interactionMode: "default",
+        workspaceStrategy: { type: "root" },
+        followUpPolicy: "steer",
+      }).followUpPolicy,
+    ).toBe("steer");
+    expect(
+      decodeBotThreadAssociation({
+        botId: "bot-1",
+        threadId: "thread-2",
+        kind: "worker",
+        updatedAt: "2026-11-01T00:00:00.000Z",
+      }).sourceThreadId,
+    ).toBeUndefined();
+    expect(
+      decodeBotThreadAssociation({
+        botId: "bot-1",
+        threadId: "thread-2",
+        kind: "worker",
+        sourceThreadId: "thread-1",
+        updatedAt: "2026-11-01T00:00:00.000Z",
+      }).sourceThreadId,
+    ).toBe("thread-1");
+  });
+
   it("derives a user-facing message for each bot error reason", () => {
     expect(new BotError({ reason: "not_found", botId: BotId.make("bot-1") }).message).toContain(
       "bot-1",
@@ -178,5 +338,9 @@ describe("bot contracts", () => {
     expect(new BotError({ reason: "worktree_unavailable" }).message).toContain("worktree");
     expect(new BotError({ reason: "mode_ceiling" }).message).toContain("above this caller");
     expect(new BotError({ reason: "context_too_large" }).message).toContain("input limit");
+    expect(new BotError({ reason: "item_not_found" }).message).toContain("item");
+    expect(new BotError({ reason: "invalid_item" }).message).toContain("waiting");
+    expect(new BotError({ reason: "invalid_handoff" }).message).toContain("handoff");
+    expect(new BotError({ reason: "source_thread_not_found" }).message).toContain("source thread");
   });
 });

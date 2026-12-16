@@ -4,15 +4,19 @@ import {
   BOT_MEMORY_MAX_CHARS,
   BOT_SOUL_MAX_CHARS,
   BotError,
+  BotHandoffId,
+  BotItemId,
   BotSettings,
   ModelSelection,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  botItemValidationMessage,
   isBotError,
   type Bot,
   type BotContextSnapshot,
   type BotDeleteInput,
   type BotDeleteResult,
   type BotGetResult,
+  type BotHandoff,
   type BotHomeFile,
   type BotHomeFileKind,
   type BotHomeFileReadInput,
@@ -21,6 +25,17 @@ import {
   type BotHomeFileRevisionsResult,
   type BotHomeFileWriteInput,
   type BotId,
+  type BotItem,
+  type BotItemAssignee,
+  type BotItemDeleteInput,
+  type BotItemDeleteResult,
+  type BotItemHandoffInput,
+  type BotItemHandoffResult,
+  type BotItemListInput,
+  type BotItemListResult,
+  type BotItemStatus,
+  type BotItemUpsertResult,
+  type BotItemUpsertServiceInput,
   type BotListResult,
   type BotMutationResult,
   type BotThreadAssociation,
@@ -34,6 +49,7 @@ import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -56,6 +72,7 @@ interface BotRow {
   readonly interaction_mode: string;
   readonly workspace_strategy_json: string;
   readonly settings_json: string;
+  readonly follow_up_policy: string | null;
   readonly home_thread_id: string | null;
   readonly created_at: string;
   readonly updated_at: string;
@@ -77,7 +94,33 @@ interface BotThreadRow {
   readonly bot_id: string;
   readonly kind: string;
   readonly context_hash: string | null;
+  readonly source_thread_id: string | null;
   readonly updated_at: string;
+}
+
+interface BotItemRow {
+  readonly item_id: string;
+  readonly bot_id: string;
+  readonly title: string;
+  readonly body: string;
+  readonly status: string;
+  readonly waiting_reason: string | null;
+  readonly suggested_replies_json: string;
+  readonly assignee: string;
+  readonly source_thread_id: string | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+  readonly closed_at: string | null;
+}
+
+interface BotHandoffRow {
+  readonly handoff_id: string;
+  readonly item_id: string;
+  readonly bot_id: string;
+  readonly from_assignee: string;
+  readonly to_assignee: string;
+  readonly note: string | null;
+  readonly created_at: string;
 }
 
 const botNotFound = (botId?: BotId) =>
@@ -98,11 +141,17 @@ const decodeWorkspaceStrategyJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ThreadLaunchWorkspaceStrategy),
 );
 const decodeSettingsJson = Schema.decodeUnknownEffect(Schema.fromJsonString(BotSettings));
+const decodeSuggestedRepliesJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
 const encodeModelSelectionJson = Schema.encodeEffect(Schema.fromJsonString(ModelSelection));
 const encodeWorkspaceStrategyJson = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2ThreadLaunchWorkspaceStrategy),
 );
 const encodeSettingsJson = Schema.encodeEffect(Schema.fromJsonString(BotSettings));
+const encodeSuggestedRepliesJson = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
 
 const toRevision = (row: BotHomeRevisionRow): BotHomeFileRevision => ({
   botId: row.bot_id as BotId,
@@ -120,7 +169,18 @@ const toAssociation = (row: BotThreadRow): BotThreadAssociation => ({
   threadId: row.thread_id as ThreadId,
   kind: row.kind as BotThreadKind,
   contextHash: row.context_hash,
+  sourceThreadId: row.source_thread_id as ThreadId | null,
   updatedAt: row.updated_at,
+});
+
+const toHandoff = (row: BotHandoffRow): BotHandoff => ({
+  id: row.handoff_id as BotHandoffId,
+  itemId: row.item_id as BotItemId,
+  botId: row.bot_id as BotId,
+  from: row.from_assignee as BotItemAssignee,
+  to: row.to_assignee as BotItemAssignee,
+  ...(row.note === null ? {} : { note: row.note }),
+  createdAt: row.created_at,
 });
 
 const iso = (value: DateTime.DateTime) => DateTime.formatIso(DateTime.toUtc(value));
@@ -169,13 +229,28 @@ export class BotStore extends Context.Service<
       readonly botId: BotId;
       readonly kind: BotThreadKind;
       readonly contextHash?: string | null;
+      readonly sourceThreadId?: ThreadId | null;
     }) => Effect.Effect<void, BotError>;
     readonly removeThreadAssociation: (threadId: ThreadId) => Effect.Effect<void, BotError>;
     readonly setHomeThread: (input: {
       readonly botId: BotId;
       readonly threadId: ThreadId | null;
       readonly contextHash?: string;
+      readonly sourceThreadId?: ThreadId | null;
     }) => Effect.Effect<void, BotError>;
+    readonly listItems: (input: BotItemListInput) => Effect.Effect<BotItemListResult, BotError>;
+    readonly subscribeItems: (
+      input: BotItemListInput,
+    ) => Stream.Stream<BotItemListResult, BotError>;
+    readonly upsertItem: (
+      input: BotItemUpsertServiceInput & { readonly id: BotItemId },
+    ) => Effect.Effect<BotItemUpsertResult, BotError>;
+    readonly deleteItem: (
+      input: BotItemDeleteInput,
+    ) => Effect.Effect<BotItemDeleteResult, BotError>;
+    readonly handoffItem: (
+      input: BotItemHandoffInput,
+    ) => Effect.Effect<BotItemHandoffResult, BotError>;
   }
 >()("t3/bots/BotStore") {}
 
@@ -185,6 +260,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
   const digest = yield* Digest.Digest;
+  const random = yield* SecureRandom.SecureRandom;
   const locks = yield* KeyedLock.make<BotId>();
   const changesPubSub = yield* PubSub.sliding<void>(1);
   const botsRoot = path.join(config.stateDir, "bots");
@@ -284,8 +360,8 @@ const make = Effect.gen(function* () {
   const findRow = (botId: BotId) =>
     sql<BotRow>`
       SELECT bot_id, name, purpose, home_project_id, model_selection_json, runtime_mode,
-        interaction_mode, workspace_strategy_json, settings_json, home_thread_id,
-        created_at, updated_at
+        interaction_mode, workspace_strategy_json, settings_json, follow_up_policy,
+        home_thread_id, created_at, updated_at
       FROM bots WHERE bot_id = ${botId}
     `.pipe(
       NodeSqliteClient.readOnly,
@@ -317,6 +393,9 @@ const make = Effect.gen(function* () {
         runtimeMode: row.runtime_mode as Bot["runtimeMode"],
         interactionMode: row.interaction_mode as Bot["interactionMode"],
         workspaceStrategy,
+        ...(row.follow_up_policy === null
+          ? {}
+          : { followUpPolicy: row.follow_up_policy as Bot["followUpPolicy"] }),
         settings,
         homeThreadId: row.home_thread_id as ThreadId | null,
         createdAt: row.created_at,
@@ -367,7 +446,7 @@ const make = Effect.gen(function* () {
 
   const listThreads = (botId?: BotId) =>
     sql<BotThreadRow>`
-      SELECT thread_id, bot_id, kind, context_hash, updated_at
+      SELECT thread_id, bot_id, kind, context_hash, source_thread_id, updated_at
       FROM bot_threads
       ${botId === undefined ? sql`` : sql`WHERE bot_id = ${botId}`}
       ORDER BY bot_id ASC, updated_at DESC, thread_id ASC
@@ -380,8 +459,8 @@ const make = Effect.gen(function* () {
     function* () {
       const rows = yield* sql<BotRow>`
         SELECT bot_id, name, purpose, home_project_id, model_selection_json, runtime_mode,
-          interaction_mode, workspace_strategy_json, settings_json, home_thread_id,
-          created_at, updated_at
+          interaction_mode, workspace_strategy_json, settings_json, follow_up_policy,
+          home_thread_id, created_at, updated_at
         FROM bots ORDER BY created_at ASC, bot_id ASC
       `.pipe(NodeSqliteClient.readOnly);
       const bots = yield* Effect.forEach(rows, decodeBotRow, { concurrency: 1 });
@@ -440,6 +519,7 @@ const make = Effect.gen(function* () {
       }
       const now = iso(yield* DateTime.now);
       const settings = input.settings ?? existing?.settings ?? {};
+      const followUpPolicy = input.followUpPolicy ?? existing?.followUpPolicy;
       const bot: Bot = {
         id: botId,
         name: input.name,
@@ -449,6 +529,7 @@ const make = Effect.gen(function* () {
         runtimeMode: input.runtimeMode,
         interactionMode: input.interactionMode,
         workspaceStrategy: input.workspaceStrategy,
+        ...(followUpPolicy === undefined ? {} : { followUpPolicy }),
         settings,
         homeThreadId:
           existing !== null && existing.homeProjectId === input.homeProjectId
@@ -470,13 +551,13 @@ const make = Effect.gen(function* () {
             yield* sql`
               INSERT INTO bots (
                 bot_id, name, purpose, home_project_id, model_selection_json, runtime_mode,
-                interaction_mode, workspace_strategy_json, settings_json, home_thread_id,
-                created_at, updated_at
+                interaction_mode, workspace_strategy_json, settings_json, follow_up_policy,
+                home_thread_id, created_at, updated_at
               )
               VALUES (
                 ${bot.id}, ${bot.name}, ${bot.purpose}, ${bot.homeProjectId},
                 ${modelSelectionJson}, ${bot.runtimeMode}, ${bot.interactionMode},
-                ${workspaceStrategyJson}, ${settingsJson},
+                ${workspaceStrategyJson}, ${settingsJson}, ${followUpPolicy ?? null},
                 ${bot.homeThreadId ?? null}, ${bot.createdAt}, ${bot.updatedAt}
               )
               ON CONFLICT (bot_id) DO UPDATE SET
@@ -488,6 +569,7 @@ const make = Effect.gen(function* () {
                 interaction_mode = excluded.interaction_mode,
                 workspace_strategy_json = excluded.workspace_strategy_json,
                 settings_json = excluded.settings_json,
+                follow_up_policy = excluded.follow_up_policy,
                 home_thread_id = excluded.home_thread_id,
                 updated_at = excluded.updated_at
             `;
@@ -530,6 +612,8 @@ const make = Effect.gen(function* () {
           yield* sql.withTransaction(
             Effect.gen(function* () {
               yield* sql`UPDATE scheduled_tasks SET bot_id = NULL WHERE bot_id = ${botId}`;
+              yield* sql`DELETE FROM bot_handoffs WHERE bot_id = ${botId}`;
+              yield* sql`DELETE FROM bot_items WHERE bot_id = ${botId}`;
               yield* sql`DELETE FROM bot_home_revisions WHERE bot_id = ${botId}`;
               yield* sql`DELETE FROM bot_threads WHERE bot_id = ${botId}`;
               yield* sql`DELETE FROM bots WHERE bot_id = ${botId}`;
@@ -755,7 +839,7 @@ const make = Effect.gen(function* () {
   const findThreadAssociation = Effect.fn("BotStore.findThreadAssociation")(
     function* (threadId: ThreadId) {
       const rows = yield* sql<BotThreadRow>`
-        SELECT thread_id, bot_id, kind, context_hash, updated_at
+        SELECT thread_id, bot_id, kind, context_hash, source_thread_id, updated_at
         FROM bot_threads WHERE thread_id = ${threadId}
       `.pipe(NodeSqliteClient.readOnly);
       const row = rows[0];
@@ -770,11 +854,17 @@ const make = Effect.gen(function* () {
       readonly botId: BotId;
       readonly kind: BotThreadKind;
       readonly contextHash?: string | null;
+      readonly sourceThreadId?: ThreadId | null;
     }) {
       const now = iso(yield* DateTime.now);
       yield* sql`
-        INSERT INTO bot_threads (thread_id, bot_id, kind, context_hash, updated_at)
-        VALUES (${input.threadId}, ${input.botId}, ${input.kind}, ${input.contextHash ?? null}, ${now})
+        INSERT INTO bot_threads (
+          thread_id, bot_id, kind, context_hash, source_thread_id, updated_at
+        )
+        VALUES (
+          ${input.threadId}, ${input.botId}, ${input.kind}, ${input.contextHash ?? null},
+          ${input.sourceThreadId ?? null}, ${now}
+        )
         ON CONFLICT (thread_id) DO UPDATE SET
           bot_id = excluded.bot_id,
           kind = CASE
@@ -782,6 +872,7 @@ const make = Effect.gen(function* () {
             ELSE excluded.kind
           END,
           context_hash = COALESCE(excluded.context_hash, bot_threads.context_hash),
+          source_thread_id = COALESCE(excluded.source_thread_id, bot_threads.source_thread_id),
           updated_at = excluded.updated_at
         WHERE bot_threads.bot_id = excluded.bot_id
       `;
@@ -812,6 +903,7 @@ const make = Effect.gen(function* () {
       readonly botId: BotId;
       readonly threadId: ThreadId | null;
       readonly contextHash?: string;
+      readonly sourceThreadId?: ThreadId | null;
     }) {
       const now = iso(yield* DateTime.now);
       yield* sql.withTransaction(
@@ -834,8 +926,13 @@ const make = Effect.gen(function* () {
           `;
           if (input.threadId !== null && input.contextHash !== undefined) {
             yield* sql`
-              INSERT INTO bot_threads (thread_id, bot_id, kind, context_hash, updated_at)
-              VALUES (${input.threadId}, ${input.botId}, 'home', ${input.contextHash}, ${now})
+              INSERT INTO bot_threads (
+                thread_id, bot_id, kind, context_hash, source_thread_id, updated_at
+              )
+              VALUES (
+                ${input.threadId}, ${input.botId}, 'home', ${input.contextHash},
+                ${input.sourceThreadId ?? null}, ${now}
+              )
               ON CONFLICT (thread_id) DO UPDATE SET
                 bot_id = excluded.bot_id,
                 kind = CASE
@@ -843,6 +940,7 @@ const make = Effect.gen(function* () {
                   ELSE excluded.kind
                 END,
                 context_hash = excluded.context_hash,
+                source_thread_id = COALESCE(excluded.source_thread_id, bot_threads.source_thread_id),
                 updated_at = excluded.updated_at
               WHERE bot_threads.bot_id = excluded.bot_id
             `;
@@ -863,6 +961,304 @@ const make = Effect.gen(function* () {
     (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
   );
 
+  const toItem = Effect.fnUntraced(function* (row: BotItemRow) {
+    const suggestedReplies = yield* decodeSuggestedRepliesJson(row.suggested_replies_json);
+    return {
+      id: row.item_id as BotItemId,
+      botId: row.bot_id as BotId,
+      title: row.title,
+      body: row.body,
+      status: row.status as BotItemStatus,
+      ...(row.waiting_reason === null ? {} : { waitingReason: row.waiting_reason }),
+      suggestedReplies,
+      assignee: row.assignee as BotItemAssignee,
+      ...(row.source_thread_id === null
+        ? {}
+        : { sourceThreadId: row.source_thread_id as ThreadId }),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      ...(row.closed_at === null ? {} : { closedAt: row.closed_at }),
+    } satisfies BotItem;
+  });
+
+  const selectItemRows = (itemId: BotItemId) =>
+    sql<BotItemRow>`
+      SELECT item_id, bot_id, title, body, status, waiting_reason, suggested_replies_json,
+        assignee, source_thread_id, created_at, updated_at, closed_at
+      FROM bot_items WHERE item_id = ${itemId}
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => storageError(cause)),
+    );
+
+  const selectHandoffRows = (botId?: BotId) =>
+    sql<BotHandoffRow>`
+      SELECT handoff_id, item_id, bot_id, from_assignee, to_assignee, note, created_at
+      FROM bot_handoffs
+      ${botId === undefined ? sql`` : sql`WHERE bot_id = ${botId}`}
+      ORDER BY created_at ASC, handoff_id ASC
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => storageError(cause, botId)),
+    );
+
+  const listItems = Effect.fn("BotStore.listItems")(
+    function* (input: BotItemListInput) {
+      if (input.botId !== undefined) yield* readBot(input.botId);
+      const rows = yield* sql<BotItemRow>`
+        SELECT item_id, bot_id, title, body, status, waiting_reason, suggested_replies_json,
+          assignee, source_thread_id, created_at, updated_at, closed_at
+        FROM bot_items
+        ${input.botId === undefined ? sql`` : sql`WHERE bot_id = ${input.botId}`}
+        ORDER BY updated_at DESC, item_id ASC
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) => storageError(cause, input.botId)),
+      );
+      const items = yield* Effect.forEach(rows, toItem, { concurrency: 1 });
+      const handoffs = (yield* selectHandoffRows(input.botId)).map(toHandoff);
+      return { items, handoffs } satisfies BotItemListResult;
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const subscribeItems = (input: BotItemListInput) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(changesPubSub);
+        return Stream.concat(
+          Stream.fromEffect(listItems(input)),
+          Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => listItems(input))),
+        );
+      }),
+    );
+
+  const upsertItem = Effect.fn("BotStore.upsertItem")(
+    function* (input: BotItemUpsertServiceInput & { readonly id: BotItemId }) {
+      const botId = input.botId;
+      if (botItemValidationMessage(input) !== null) {
+        return yield* new BotError({ reason: "invalid_item", botId });
+      }
+      return yield* locks.withLock(
+        botId,
+        Effect.gen(function* () {
+          yield* readBot(botId);
+          const existingRows = yield* selectItemRows(input.id);
+          const existing = existingRows[0] === undefined ? null : yield* toItem(existingRows[0]);
+          if (existing !== null && existing.botId !== botId) {
+            return yield* new BotError({ reason: "item_conflict", botId });
+          }
+          const now = iso(yield* DateTime.now);
+          const terminal = input.status === "done" || input.status === "closed";
+          const closedAt = terminal ? (existing?.closedAt ?? now) : null;
+          const body = input.body ?? existing?.body ?? "";
+          const sourceThreadId = input.sourceThreadId ?? existing?.sourceThreadId;
+          const waiting = input.status === "waiting" || input.status === "needs_you";
+          const item: BotItem = {
+            id: input.id,
+            botId,
+            title: input.title,
+            body,
+            status: input.status,
+            ...(input.waitingReason === undefined ? {} : { waitingReason: input.waitingReason }),
+            suggestedReplies:
+              input.suggestedReplies ?? (waiting ? (existing?.suggestedReplies ?? []) : []),
+            assignee: existing?.assignee ?? "bot",
+            ...(sourceThreadId === undefined ? {} : { sourceThreadId }),
+            createdAt: existing?.createdAt ?? now,
+            updatedAt: now,
+            ...(closedAt === null ? {} : { closedAt }),
+          };
+          const suggestedRepliesJson = yield* encodeSuggestedRepliesJson(item.suggestedReplies);
+          const upserted = yield* sql<{ readonly item_id: string }>`
+            INSERT INTO bot_items (
+              item_id, bot_id, title, body, status, waiting_reason, suggested_replies_json,
+              assignee, source_thread_id, created_at, updated_at, closed_at
+            )
+            VALUES (
+              ${item.id}, ${item.botId}, ${item.title}, ${item.body}, ${item.status},
+              ${item.waitingReason ?? null}, ${suggestedRepliesJson}, ${item.assignee},
+              ${item.sourceThreadId ?? null}, ${item.createdAt}, ${item.updatedAt},
+              ${item.closedAt ?? null}
+            )
+            ON CONFLICT (item_id) DO UPDATE SET
+              title = excluded.title,
+              body = excluded.body,
+              status = excluded.status,
+              waiting_reason = excluded.waiting_reason,
+              suggested_replies_json = excluded.suggested_replies_json,
+              assignee = excluded.assignee,
+              source_thread_id = excluded.source_thread_id,
+              updated_at = excluded.updated_at,
+              closed_at = excluded.closed_at
+            WHERE bot_items.bot_id = excluded.bot_id
+            RETURNING item_id
+          `;
+          if (upserted[0] === undefined) {
+            return yield* new BotError({ reason: "item_conflict", botId });
+          }
+          yield* notifyChanged;
+          return { item } satisfies BotItemUpsertResult;
+        }),
+      );
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const deleteItem = Effect.fn("BotStore.deleteItem")(
+    function* (input: BotItemDeleteInput) {
+      const rows = yield* selectItemRows(input.itemId);
+      const row = rows[0];
+      if (row === undefined) return yield* new BotError({ reason: "item_not_found" });
+      const botId = row.bot_id as BotId;
+      return yield* locks.withLock(
+        botId,
+        Effect.gen(function* () {
+          const currentRows = yield* selectItemRows(input.itemId);
+          if (currentRows[0] === undefined) {
+            return yield* new BotError({ reason: "item_not_found", botId });
+          }
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`DELETE FROM bot_handoffs WHERE item_id = ${input.itemId}`;
+              yield* sql`DELETE FROM bot_items WHERE item_id = ${input.itemId}`;
+            }),
+          );
+          yield* notifyChanged;
+          return { itemId: input.itemId } satisfies BotItemDeleteResult;
+        }),
+      );
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
+  const handoffItem = Effect.fn("BotStore.handoffItem")(
+    function* (input: BotItemHandoffInput) {
+      const initialRows = yield* selectItemRows(input.itemId);
+      const initial = initialRows[0];
+      if (initial === undefined) return yield* new BotError({ reason: "item_not_found" });
+      const botId = initial.bot_id as BotId;
+      return yield* locks.withLock(
+        botId,
+        Effect.gen(function* () {
+          yield* readBot(botId);
+          const rows = yield* selectItemRows(input.itemId);
+          const row = rows[0];
+          if (row === undefined) return yield* new BotError({ reason: "item_not_found", botId });
+          const current = yield* toItem(row);
+          if (current.botId !== botId) {
+            return yield* new BotError({ reason: "item_conflict", botId });
+          }
+          const stableKey =
+            input.clientRequestId === undefined
+              ? null
+              : yield* hashText(`bot-handoff:${input.itemId}:${input.clientRequestId}`);
+          const handoffId = BotHandoffId.make(
+            stableKey === null
+              ? `bot-handoff-${yield* random.uuidV4()}`
+              : `bot-handoff-${stableKey.slice(0, 32)}`,
+          );
+          const trimmedNote = input.note?.trim();
+          const note =
+            trimmedNote === undefined || trimmedNote.length === 0 ? undefined : trimmedNote;
+          const existingRows = yield* sql<BotHandoffRow>`
+            SELECT handoff_id, item_id, bot_id, from_assignee, to_assignee, note, created_at
+            FROM bot_handoffs WHERE handoff_id = ${handoffId}
+          `.pipe(
+            NodeSqliteClient.readOnly,
+            Effect.mapError((cause) => storageError(cause, botId)),
+          );
+          if (existingRows[0] !== undefined) {
+            const existingHandoff = toHandoff(existingRows[0]);
+            if (
+              existingHandoff.itemId !== input.itemId ||
+              existingHandoff.to !== input.to ||
+              existingHandoff.note !== note
+            ) {
+              return yield* new BotError({ reason: "invalid_handoff", botId });
+            }
+            return {
+              item: current,
+              handoff: existingHandoff,
+            } satisfies BotItemHandoffResult;
+          }
+          const terminal = current.status === "done" || current.status === "closed";
+          if (terminal || current.assignee === input.to) {
+            return yield* new BotError({ reason: "invalid_handoff", botId });
+          }
+          const now = iso(yield* DateTime.now);
+          let status = current.status;
+          let waitingReason = current.waitingReason;
+          let suggestedReplies = current.suggestedReplies;
+          if (input.to === "user") {
+            status = "needs_you";
+            waitingReason = current.waitingReason ?? note ?? "Waiting for the user.";
+          }
+          if (
+            input.to === "bot" &&
+            (current.status === "needs_you" || current.status === "waiting")
+          ) {
+            status = "in_progress";
+            waitingReason = undefined;
+            suggestedReplies = [];
+          }
+          const item: BotItem = {
+            id: current.id,
+            botId,
+            title: current.title,
+            body: current.body,
+            status,
+            ...(waitingReason === undefined ? {} : { waitingReason }),
+            suggestedReplies,
+            assignee: input.to,
+            ...(current.sourceThreadId === undefined
+              ? {}
+              : { sourceThreadId: current.sourceThreadId }),
+            createdAt: current.createdAt,
+            updatedAt: now,
+            ...(current.closedAt === undefined ? {} : { closedAt: current.closedAt }),
+          };
+          const handoff: BotHandoff = {
+            id: handoffId,
+            itemId: current.id,
+            botId,
+            from: current.assignee,
+            to: input.to,
+            ...(note === undefined ? {} : { note }),
+            createdAt: now,
+          };
+          const suggestedRepliesJson = yield* encodeSuggestedRepliesJson(item.suggestedReplies);
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`
+                UPDATE bot_items SET
+                  status = ${item.status},
+                  waiting_reason = ${item.waitingReason ?? null},
+                  suggested_replies_json = ${suggestedRepliesJson},
+                  assignee = ${item.assignee},
+                  updated_at = ${now},
+                  closed_at = ${item.closedAt ?? null}
+                WHERE item_id = ${item.id}
+              `;
+              yield* sql`
+                INSERT INTO bot_handoffs (
+                  handoff_id, item_id, bot_id, from_assignee, to_assignee, note, created_at
+                )
+                VALUES (
+                  ${handoff.id}, ${handoff.itemId}, ${handoff.botId}, ${handoff.from},
+                  ${handoff.to}, ${handoff.note ?? null}, ${handoff.createdAt}
+                )
+              `;
+            }),
+          );
+          yield* notifyChanged;
+          return { item, handoff } satisfies BotItemHandoffResult;
+        }),
+      );
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
   return BotStore.of({
     list,
     get,
@@ -879,6 +1275,11 @@ const make = Effect.gen(function* () {
     recordThreadAssociation,
     removeThreadAssociation,
     setHomeThread,
+    listItems,
+    subscribeItems,
+    upsertItem,
+    deleteItem,
+    handoffItem,
   });
 });
 

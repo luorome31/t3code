@@ -1,13 +1,22 @@
 import { expect, it } from "@effect/vitest";
 import {
   BotError,
+  BotHandoffId,
   BotId,
+  BotItemId,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
   type Bot,
+  type BotHandoff,
   type BotHomeFile,
+  type BotItem,
+  type BotItemHandoffInput,
+  type BotItemListInput,
+  type BotItemUpsertServiceInput,
+  type BotMentionResult,
+  type BotMentionServiceInput,
   type BotSendResult,
   type BotSendServiceInput,
   type BotThreadAssociation,
@@ -63,6 +72,37 @@ const sendResult: BotSendResult = {
   status: "running",
   delivery: "started",
 };
+const sourceThreadId = ThreadId.make("thread-bot-source");
+const item: BotItem = {
+  id: BotItemId.make("item-bot-toolkit"),
+  botId,
+  title: "Check the deploy",
+  body: "",
+  status: "needs_you",
+  waitingReason: "Which environment?",
+  suggestedReplies: ["staging", "prod"],
+  assignee: "user",
+  createdAt: "2026-11-01T00:00:00.000Z",
+  updatedAt: "2026-11-01T00:00:00.000Z",
+};
+const handoff: BotHandoff = {
+  id: BotHandoffId.make("handoff-bot-toolkit"),
+  itemId: item.id,
+  botId,
+  from: "bot",
+  to: "user",
+  note: "Over to you",
+  createdAt: "2026-11-01T00:00:00.000Z",
+};
+const mentionResult: BotMentionResult = {
+  botId,
+  threadId,
+  messageId: "message-bot-mention" as BotMentionResult["messageId"],
+  runId: "run-bot-mention" as NonNullable<BotMentionResult["runId"]>,
+  status: "running",
+  delivery: "started",
+  sourceThreadId,
+};
 
 const clientScope: McpInvocationContext.McpInvocationScope = {
   environmentId: EnvironmentId.make("environment"),
@@ -87,6 +127,12 @@ const threadScope: McpInvocationContext.McpInvocationScope = {
 
 it("advertises bot_list with an object input schema", () => {
   const schema = advertisedJsonSchema(BotsToolkit.tools.bot_list);
+  expect(schema.type).toBe("object");
+  expect(schema).not.toHaveProperty("not");
+});
+
+it("advertises bot_item_list with an object input schema", () => {
+  const schema = advertisedJsonSchema(BotsToolkit.tools.bot_item_list);
   expect(schema.type).toBe("object");
   expect(schema).not.toHaveProperty("not");
 });
@@ -156,6 +202,168 @@ it.effect("bot_list and bot_get read bots and bot_send stamps provenance with ca
     expect(yield* call("bot_send", { botId, text: "Again" })).toMatchObject({
       code: "capability_denied",
       message: "The bot's home thread runs in a mode above this caller's limit.",
+    });
+  }),
+);
+
+it.effect("bot item tools and bot_mention stamp provenance and map failures", () =>
+  Effect.gen(function* () {
+    const state = { error: null as BotError | null };
+    const listed: Array<BotItemListInput> = [];
+    const upserted: Array<BotItemUpsertServiceInput> = [];
+    const handedOff: Array<BotItemHandoffInput> = [];
+    const mentioned: Array<BotMentionServiceInput> = [];
+    const mentionOptions: Array<BotService.BotSendOptions | undefined> = [];
+    const dependencies = Layer.mergeAll(
+      Layer.succeed(McpInvocationContext.McpInvocationContext, clientScope),
+      Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+      Layer.mock(BotService.BotService)({
+        listItems: (input) => {
+          listed.push(input);
+          return state.error === null
+            ? Effect.succeed({ items: [item], handoffs: [handoff] })
+            : Effect.fail(state.error);
+        },
+        upsertItem: (input) => {
+          upserted.push(input);
+          return Effect.succeed({ item });
+        },
+        handoffItem: (input) => {
+          handedOff.push(input);
+          return Effect.succeed({ item, handoff });
+        },
+        mention: (input, options) => {
+          mentioned.push(input);
+          mentionOptions.push(options);
+          return Effect.succeed(mentionResult);
+        },
+      }),
+    );
+    const toolkit = yield* BotsToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const call = <
+      Name extends "bot_item_list" | "bot_item_upsert" | "bot_item_handoff" | "bot_mention",
+    >(
+      name: Name,
+      params: unknown,
+    ) =>
+      toolkit.handle(name, params as never).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.provide(dependencies),
+        Effect.map((results) => results.at(-1)?.result),
+      );
+
+    expect(yield* call("bot_item_list", { botId })).toEqual({
+      items: [item],
+      handoffs: [handoff],
+    });
+    expect(listed).toEqual([{ botId }]);
+
+    expect(
+      yield* call("bot_item_upsert", {
+        botId,
+        title: "Check the deploy",
+        status: "open",
+        clientRequestId: "item-1",
+      }),
+    ).toEqual({ item });
+    expect(upserted[0]).toMatchObject({
+      botId,
+      title: "Check the deploy",
+      status: "open",
+      clientRequestId: "item-1",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+
+    expect(
+      yield* call("bot_item_handoff", { itemId: item.id, to: "user", note: "Over to you" }),
+    ).toEqual({ item, handoff });
+    expect(handedOff).toEqual([{ itemId: item.id, to: "user", note: "Over to you" }]);
+
+    expect(
+      yield* call("bot_mention", {
+        targetBotId: botId,
+        sourceThreadId,
+        text: "Please check this",
+        clientRequestId: "mention-1",
+      }),
+    ).toEqual(mentionResult);
+    expect(mentioned[0]).toMatchObject({
+      targetBotId: botId,
+      sourceThreadId,
+      text: "Please check this",
+      clientRequestId: "mention-1",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    expect(mentionOptions).toEqual([
+      { modeCeiling: { runtimeMode: "auto-accept-edits", interactionMode: "default" } },
+    ]);
+
+    state.error = new BotError({ reason: "item_not_found" });
+    expect(yield* call("bot_item_list", {})).toMatchObject({
+      code: "invalid_request",
+      message: "The bot item was not found.",
+    });
+  }),
+);
+
+it.effect("bot_mention requires the calling thread as its source and applies caller limits", () =>
+  Effect.gen(function* () {
+    const mentioned: Array<{
+      input: BotMentionServiceInput;
+      options: BotService.BotSendOptions | undefined;
+    }> = [];
+    const dependencies = Layer.mergeAll(
+      Layer.succeed(McpInvocationContext.McpInvocationContext, threadScope),
+      Layer.mock(ThreadManagementService.ThreadManagementService)({
+        getThreadShell: (id) => Effect.succeed(id === threadId ? liveThreadShell(threadId) : null),
+      }),
+      Layer.mock(BotService.BotService)({
+        mention: (input, options) => {
+          mentioned.push({ input, options });
+          return Effect.succeed(mentionResult);
+        },
+      }),
+    );
+    const toolkit = yield* BotsToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const call = (params: unknown) =>
+      toolkit.handle("bot_mention", params as never).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.provide(dependencies),
+        Effect.map((results) => results.at(-1)?.result),
+      );
+
+    const spoofed = yield* call({
+      targetBotId: botId,
+      sourceThreadId,
+      text: "Please check this",
+    });
+    expect(spoofed).toMatchObject({
+      code: "invalid_request",
+      message: "sourceThreadId must be the calling thread.",
+    });
+    expect(mentioned).toHaveLength(0);
+
+    yield* call({ targetBotId: botId, sourceThreadId: threadId, text: "Please check this" });
+    expect(mentioned[0]).toMatchObject({
+      input: {
+        targetBotId: botId,
+        sourceThreadId: threadId,
+        createdBy: "agent",
+        creationSource: "mcp",
+      },
+      options: { modeCeiling: { runtimeMode: "full-access", interactionMode: "default" } },
     });
   }),
 );

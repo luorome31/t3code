@@ -57,6 +57,44 @@ const handlers = {
         .pipe(Effect.mapError(botFailure));
     }),
   ),
+  bot_item_list: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      return yield* bots.listItems(input).pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_item_upsert: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      return yield* bots
+        .upsertItem({ ...input, createdBy: "agent", creationSource: "mcp" })
+        .pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_item_handoff: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      return yield* bots.handoffItem(input).pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_mention: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      const caller = yield* readCaller();
+      if (caller.caller !== undefined && caller.caller.id !== input.sourceThreadId) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "sourceThreadId must be the calling thread.",
+        });
+      }
+      const bots = yield* BotService.BotService;
+      return yield* bots
+        .mention(
+          { ...input, createdBy: "agent", creationSource: "mcp" },
+          { modeCeiling: caller.limits },
+        )
+        .pipe(Effect.mapError(botFailure));
+    }),
+  ),
 } satisfies McpToolAccess.Handlers<typeof BotsToolkit.tools>;
 
 export const layer = McpToolAccess.toLayer(BotsToolkit, handlers);

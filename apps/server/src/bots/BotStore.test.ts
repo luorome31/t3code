@@ -5,6 +5,7 @@ import {
   BOT_MEMORY_MAX_CHARS,
   BotError,
   BotId,
+  BotItemId,
   ProjectId,
   ProviderInstanceId,
   isBotError,
@@ -14,10 +15,13 @@ import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -449,6 +453,281 @@ it.effect("removes a newly created bot directory when the database insert fails"
     assert.isTrue(isBotError(failed));
     if (isBotError(failed)) assert.equal(failed.reason, "storage");
     assert.isFalse(yield* fs.exists(path.join(config.stateDir, "bots", failingId)));
+  }).pipe(Effect.provide(layerStore)),
+);
+
+it.effect("creates, updates, lists, and deletes bot items with handoffs", () =>
+  Effect.gen(function* () {
+    const store = yield* BotStore.BotStore;
+    const sql = yield* SqlClient.SqlClient;
+    yield* createBot(store);
+    const otherBotId = BotId.make("bot-store-other");
+    yield* store.upsert({ ...botInput, id: otherBotId, name: "Other" });
+    const itemId = BotItemId.make("item-1");
+
+    const created = yield* store.upsertItem({
+      botId,
+      id: itemId,
+      title: "Review the release",
+      body: "Check notes",
+      status: "needs_you",
+      waitingReason: "Which branch?",
+      suggestedReplies: ["main", "release"],
+      sourceThreadId: "thread:source" as never,
+    });
+    assert.equal(created.item.id, itemId);
+    assert.equal(created.item.assignee, "bot");
+    assert.equal(created.item.suggestedReplies.length, 2);
+    assert.equal(created.item.sourceThreadId, "thread:source");
+    assert.isUndefined(created.item.closedAt);
+
+    const waitingUpdate = yield* store.upsertItem({
+      botId,
+      id: itemId,
+      title: "Review the release again",
+      status: "needs_you",
+      waitingReason: "Which branch?",
+    });
+    assert.deepEqual(waitingUpdate.item.suggestedReplies, ["main", "release"]);
+
+    yield* expectBotError(
+      store.upsertItem({
+        botId,
+        id: BotItemId.make("item-invalid"),
+        title: "Invalid",
+        status: "waiting",
+      }),
+      "invalid_item",
+    );
+
+    const updated = yield* store.upsertItem({
+      botId,
+      id: itemId,
+      title: "Review the release",
+      status: "open",
+    });
+    assert.equal(updated.item.status, "open");
+    assert.equal(updated.item.createdAt, created.item.createdAt);
+    assert.equal(updated.item.body, "Check notes");
+    assert.isUndefined(updated.item.waitingReason);
+    assert.deepEqual(updated.item.suggestedReplies, []);
+    assert.equal(updated.item.sourceThreadId, "thread:source");
+    assert.equal(updated.item.assignee, "bot");
+
+    const replacedBody = yield* store.upsertItem({
+      botId,
+      id: itemId,
+      title: "Review the release",
+      body: "Updated notes",
+      status: "open",
+    });
+    assert.equal(replacedBody.item.body, "Updated notes");
+    assert.equal(replacedBody.item.sourceThreadId, "thread:source");
+
+    const otherItem = yield* store.upsertItem({
+      botId: otherBotId,
+      id: BotItemId.make("item-other"),
+      title: "Other item",
+      status: "open",
+    });
+    yield* expectBotError(
+      store.upsertItem({
+        botId,
+        id: otherItem.item.id,
+        title: "Steal",
+        status: "open",
+      }),
+      "item_conflict",
+    );
+
+    const handedToUser = yield* store.handoffItem({
+      itemId,
+      to: "user",
+      note: "  Over to you  ",
+      clientRequestId: "handoff-1",
+    });
+    assert.equal(handedToUser.item.assignee, "user");
+    assert.equal(handedToUser.item.status, "needs_you");
+    assert.equal(handedToUser.item.waitingReason, "Over to you");
+    assert.equal(handedToUser.handoff.from, "bot");
+    assert.equal(handedToUser.handoff.to, "user");
+    assert.equal(handedToUser.handoff.note, "Over to you");
+
+    const mismatch = yield* store
+      .handoffItem({
+        itemId,
+        to: "user",
+        note: "Different note",
+        clientRequestId: "handoff-1",
+      })
+      .pipe(Effect.flip);
+    assert.isTrue(isBotError(mismatch));
+    if (isBotError(mismatch)) assert.equal(mismatch.reason, "invalid_handoff");
+    const replay = yield* store.handoffItem({
+      itemId,
+      to: "user",
+      note: "Over to you",
+      clientRequestId: "handoff-1",
+    });
+    assert.equal(replay.handoff.id, handedToUser.handoff.id);
+    assert.equal(replay.handoff.note, "Over to you");
+    assert.equal(replay.item.updatedAt, handedToUser.item.updatedAt);
+    yield* expectBotError(store.handoffItem({ itemId, to: "user" }), "invalid_handoff");
+
+    const handedBack = yield* store.handoffItem({ itemId, to: "bot", note: "Keep going" });
+    assert.equal(handedBack.item.assignee, "bot");
+    assert.equal(handedBack.item.status, "in_progress");
+    assert.isUndefined(handedBack.item.waitingReason);
+    assert.deepEqual(handedBack.item.suggestedReplies, []);
+
+    const listed = yield* store.listItems({ botId });
+    assert.lengthOf(listed.items, 1);
+    assert.equal(listed.items[0]?.id, itemId);
+    assert.lengthOf(listed.handoffs, 2);
+    assert.isAbove(listed.items[0]?.updatedAt.length ?? 0, 0);
+    assert.lengthOf((yield* store.listItems({ botId: otherBotId })).items, 1);
+    assert.lengthOf((yield* store.listItems({})).items, 2);
+    yield* expectBotError(store.listItems({ botId: BotId.make("bot-missing") }), "not_found");
+
+    const done = yield* store.upsertItem({
+      botId,
+      id: itemId,
+      title: "Review the release",
+      status: "done",
+    });
+    assert.isDefined(done.item.closedAt);
+    yield* expectBotError(store.handoffItem({ itemId, to: "user" }), "invalid_handoff");
+    yield* expectBotError(store.handoffItem({ itemId, to: "bot" }), "invalid_handoff");
+
+    yield* store.deleteItem({ itemId });
+    yield* expectBotError(store.deleteItem({ itemId }), "item_not_found");
+    assert.lengthOf((yield* store.listItems({ botId })).items, 0);
+    assert.lengthOf((yield* store.listItems({ botId })).handoffs, 0);
+    yield* expectBotError(store.handoffItem({ itemId, to: "user" }), "item_not_found");
+    const handoffRows = yield* sql<{ readonly handoff_id: string }>`
+      SELECT handoff_id FROM bot_handoffs WHERE item_id = ${itemId}
+    `;
+    assert.lengthOf(handoffRows, 0);
+  }).pipe(Effect.provide(layerStore)),
+);
+
+it.effect("prevents concurrent cross-bot item takeover", () =>
+  Effect.gen(function* () {
+    const store = yield* BotStore.BotStore;
+    yield* createBot(store);
+    const otherBotId = BotId.make("bot-store-race-other");
+    yield* store.upsert({ ...botInput, id: otherBotId, name: "Other" });
+    const itemId = BotItemId.make("item-race");
+    const attempt = (owner: BotId, title: string) =>
+      store.upsertItem({ botId: owner, id: itemId, title, status: "open" }).pipe(
+        Effect.match({
+          onSuccess: (result) => ({ ok: true as const, botId: result.item.botId }),
+          onFailure: (error) => ({ ok: false as const, reason: error.reason }),
+        }),
+      );
+    const outcomes = yield* Effect.all([attempt(botId, "Mine"), attempt(otherBotId, "Theirs")], {
+      concurrency: "unbounded",
+    });
+    const winner = outcomes.find((outcome) => outcome.ok);
+    const loser = outcomes.find((outcome) => !outcome.ok);
+    assert.isDefined(winner);
+    assert.isDefined(loser);
+    if (loser !== undefined && !loser.ok) assert.equal(loser.reason, "item_conflict");
+    const items = (yield* store.listItems({})).items;
+    assert.lengthOf(items, 1);
+    assert.equal(items[0]?.botId, winner?.ok ? winner.botId : undefined);
+  }).pipe(Effect.provide(layerStore)),
+);
+
+it.effect("streams bot item snapshots after updates", () =>
+  Effect.gen(function* () {
+    const store = yield* BotStore.BotStore;
+    yield* createBot(store);
+    const initial = yield* Deferred.make<void>();
+    const updated = yield* Deferred.make<void>();
+    const subscriber = yield* store.subscribeItems({ botId }).pipe(
+      Stream.runForEach((snapshot) => {
+        if (snapshot.items.length === 0) return Deferred.succeed(initial, undefined);
+        return snapshot.items[0]?.title === "Updated"
+          ? Deferred.succeed(updated, undefined)
+          : Effect.void;
+      }),
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* Deferred.await(initial);
+    yield* store.upsertItem({
+      botId,
+      id: BotItemId.make("item-stream"),
+      title: "Updated",
+      status: "open",
+    });
+    yield* Deferred.await(updated);
+    yield* Fiber.interrupt(subscriber);
+  }).pipe(Effect.provide(layerStore)),
+);
+
+it.effect("cascades bot item deletes, stores mention sources, and preserves follow-up policy", () =>
+  Effect.gen(function* () {
+    const store = yield* BotStore.BotStore;
+    const sql = yield* SqlClient.SqlClient;
+    yield* store.upsert({ ...botInput, id: botId, followUpPolicy: "steer" });
+    assert.equal((yield* store.find(botId))?.followUpPolicy, "steer");
+    yield* store.upsert({ ...botInput, id: botId, name: "Renamed" });
+    assert.equal((yield* store.find(botId))?.followUpPolicy, "steer");
+
+    const item = yield* store.upsertItem({
+      botId,
+      id: BotItemId.make("item-cascade"),
+      title: "Waiting on user",
+      status: "waiting",
+      waitingReason: "Needs approval",
+    });
+    yield* store.handoffItem({ itemId: item.item.id, to: "user" });
+
+    const workerThreadId = "thread:workers" as never;
+    const sourceThreadId = "thread:source" as never;
+    yield* store.recordThreadAssociation({
+      threadId: workerThreadId,
+      botId,
+      kind: "worker",
+      contextHash: "hash-worker",
+      sourceThreadId,
+    });
+    const association = yield* store.findThreadAssociation(workerThreadId);
+    assert.equal(association?.sourceThreadId, sourceThreadId);
+    yield* store.recordThreadAssociation({
+      threadId: workerThreadId,
+      botId,
+      kind: "worker",
+      contextHash: "hash-worker-2",
+      sourceThreadId: null,
+    });
+    assert.equal(
+      (yield* store.findThreadAssociation(workerThreadId))?.sourceThreadId,
+      sourceThreadId,
+    );
+
+    const homeThreadId = "thread:home-source" as never;
+    yield* store.setHomeThread({
+      botId,
+      threadId: homeThreadId,
+      contextHash: "hash-home",
+      sourceThreadId,
+    });
+    assert.equal(
+      (yield* store.findThreadAssociation(homeThreadId))?.sourceThreadId,
+      sourceThreadId,
+    );
+
+    yield* store.delete({ botId });
+    const itemRows = yield* sql<{ readonly item_id: string }>`
+      SELECT item_id FROM bot_items WHERE bot_id = ${botId}
+    `;
+    const handoffRows = yield* sql<{ readonly handoff_id: string }>`
+      SELECT handoff_id FROM bot_handoffs WHERE bot_id = ${botId}
+    `;
+    assert.lengthOf(itemRows, 0);
+    assert.lengthOf(handoffRows, 0);
   }).pipe(Effect.provide(layerStore)),
 );
 

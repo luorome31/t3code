@@ -1,9 +1,17 @@
 import {
   BotGetInput,
   BotGetResult,
+  BotItemHandoffInput,
+  BotItemHandoffResult,
+  BotItemListInput,
+  BotItemListResult,
+  BotItemUpsertInput,
+  BotItemUpsertResult,
   BotListResult,
   BotMemoryAppendInput,
   BotMemoryAppendResult,
+  BotMentionInput,
+  BotMentionResult,
   BotSendInput,
   BotSendResult,
   OrchestratorMcpFailure,
@@ -51,7 +59,7 @@ const BotGetTool = Tool.make("bot_get", {
 
 const BotSendTool = Tool.make("bot_send", {
   description:
-    "Send a message to a local bot's home chat. Creates the home thread on first use. `mode` defaults to `auto`: starts an idle bot, steers a running turn, or queues. The bot's purpose, soul, and memory are injected as context. Runtime and interaction modes never exceed yours.",
+    "Send a message to a local bot's home chat. Creates the home thread on first use. For a busy bot, `mode` defaults to the bot's follow-up policy: `queue` (the default) queues, while `steer` steers the running turn. An idle bot always starts. The bot's purpose, soul, and memory are injected as context. Runtime and interaction modes never exceed yours.",
   parameters: BotSendInput,
   success: BotSendResult,
   failure: OrchestratorMcpFailure,
@@ -75,4 +83,64 @@ const BotMemoryAppendTool = Tool.make("bot_memory_append", {
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-export const BotsToolkit = Toolkit.make(BotListTool, BotGetTool, BotSendTool, BotMemoryAppendTool);
+const BotItemListTool = Tool.make("bot_item_list", {
+  description:
+    "List local bot home items (tasks, questions, handoffs) and their handoff history. Pass `botId` to narrow to one bot.",
+  parameters: BotItemListInput,
+  success: BotItemListResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "List bot items")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+const BotItemUpsertTool = Tool.make("bot_item_upsert", {
+  description:
+    "Create or update a local bot home item. Waiting items (`waiting`, `needs_you`) require `waitingReason`; `suggestedReplies` (up to 5) are only allowed while waiting. Reuse `id` to update, or `clientRequestId` to make retries idempotent.",
+  parameters: BotItemUpsertInput,
+  success: BotItemUpsertResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Upsert a bot item")
+  .annotate(Tool.Destructive, false);
+
+const BotItemHandoffTool = Tool.make("bot_item_handoff", {
+  description:
+    "Hand an open local bot home item between the bot and the user. Handing to `user` marks the item `needs_you`; handing back to `bot` resumes a waiting item as `in_progress`. Terminal items (done/closed) cannot be handed off. Reuse `clientRequestId` to make retries idempotent.",
+  parameters: BotItemHandoffInput,
+  success: BotItemHandoffResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Hand off a bot item")
+  .annotate(Tool.Destructive, false);
+
+const BotMentionTool = Tool.make("bot_mention", {
+  description:
+    "Mention a local bot from a thread: start a new worker thread in the bot's home project with the bot's purpose, soul, and memory plus your message. Does not reuse the bot's home chat.",
+  parameters: BotMentionInput,
+  success: BotMentionResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Mention a local bot")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true);
+
+export const BotsToolkit = Toolkit.make(
+  BotListTool,
+  BotGetTool,
+  BotSendTool,
+  BotMemoryAppendTool,
+  BotItemListTool,
+  BotItemUpsertTool,
+  BotItemHandoffTool,
+  BotMentionTool,
+);

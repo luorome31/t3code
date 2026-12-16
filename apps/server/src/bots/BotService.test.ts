@@ -22,6 +22,7 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 
@@ -52,6 +53,7 @@ interface CapturedLaunch {
   readonly workspaceStrategy: BotUpsertInput["workspaceStrategy"];
   readonly initialText: string;
   readonly messageId: string | undefined;
+  readonly senderThreadId: ThreadId | undefined;
   readonly createdBy: string | undefined;
   readonly creationSource: string | undefined;
 }
@@ -86,8 +88,12 @@ const defaultShell = (threadId: ThreadId): ShellRecord => ({
 const testLayer = (input?: {
   readonly launches?: Array<CapturedLaunch>;
   readonly sends?: Array<CapturedSend>;
+  readonly firstThread?: ThreadId;
   readonly nextThread?: ThreadId;
+  readonly sourceThreadId?: ThreadId;
   readonly shell?: { current: ShellRecord | null };
+  readonly nonGitProject?: boolean;
+  readonly scratchProject?: boolean;
 }) => {
   const projects = Layer.mock(ProjectService.ProjectService)({
     getById: (id) =>
@@ -100,7 +106,12 @@ const testLayer = (input?: {
           } as never)
         : Effect.succeedNone,
   });
+  const managedFolders = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+    namedProjectsRoot: "",
+    isScratchProject: () => Effect.succeed(input?.scratchProject ?? false),
+  });
   const launch = Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+    isNonGitProject: () => Effect.succeed(input?.nonGitProject ?? false),
     launch: (launched) =>
       Effect.sync(() => {
         const launchCount = input?.launches?.length ?? 0;
@@ -114,12 +125,15 @@ const testLayer = (input?: {
           workspaceStrategy: launched.workspaceStrategy,
           initialText: launched.initialMessage?.text ?? "",
           messageId: launched.initialMessage?.messageId,
+          senderThreadId: launched.initialMessage?.senderThreadId,
           createdBy: launched.createdBy,
           creationSource: launched.creationSource,
         });
         return {
           threadId:
-            input?.nextThread !== undefined && launchCount > 0 ? input.nextThread : homeThreadId,
+            launchCount === 0
+              ? (input?.firstThread ?? homeThreadId)
+              : (input?.nextThread ?? homeThreadId),
           resumed: false,
           projection: {
             runs: [{ id: RunId.make("run:home-1"), ordinal: 1, status: "queued" }],
@@ -132,7 +146,7 @@ const testLayer = (input?: {
       Effect.sync(() => {
         const current =
           input?.shell === undefined
-            ? threadId === homeThreadId
+            ? threadId === homeThreadId || threadId === input?.sourceThreadId
               ? defaultShell(threadId)
               : null
             : input.shell.current;
@@ -164,7 +178,7 @@ const testLayer = (input?: {
   );
   return BotService.layer.pipe(
     Layer.provideMerge(store),
-    Layer.provide(Layer.mergeAll(projects, launch, management)),
+    Layer.provide(Layer.mergeAll(projects, managedFolders, launch, management)),
   );
 };
 
@@ -213,7 +227,7 @@ it.effect("starts the home thread with bot context, then injects only changed co
     assert.lengthOf(launches, 1);
     const secondSend = sends[0];
     assert.equal(secondSend?.text, "Follow up.");
-    assert.equal(secondSend?.mode, "auto");
+    assert.equal(secondSend?.mode, "queue");
     assert.equal(secondSend?.threadId, homeThreadId);
     assert.equal(secondSend?.createdBy, "user");
     assert.equal(secondSend?.creationSource, "web");
@@ -439,6 +453,246 @@ it.effect("truncates bot context deterministically to stay within the provider i
     assert.isTrue(isBotError(refused));
     if (isBotError(refused)) assert.equal(refused.reason, "context_too_large");
   }).pipe(Effect.provide(testLayer({ launches })));
+});
+
+it.effect(
+  "upserts items idempotently, validates waiting fields, and hands off through the service",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      yield* service.upsert(botInput);
+      const first = yield* service.upsertItem({
+        botId,
+        clientRequestId: "item-once",
+        title: "First item",
+        status: "open",
+      });
+      const replay = yield* service.upsertItem({
+        botId,
+        clientRequestId: "item-once",
+        title: "First item",
+        status: "open",
+      });
+      assert.equal(replay.item.id, first.item.id);
+      assert.equal(replay.item.createdAt, first.item.createdAt);
+
+      const invalid = yield* service
+        .upsertItem({ botId, title: "Waiting", status: "waiting" })
+        .pipe(Effect.flip);
+      assert.isTrue(isBotError(invalid));
+      if (isBotError(invalid)) assert.equal(invalid.reason, "invalid_item");
+
+      const waiting = yield* service.upsertItem({
+        botId,
+        id: first.item.id,
+        title: "First item",
+        status: "needs_you",
+        waitingReason: "Pick one",
+        suggestedReplies: ["A", "B"],
+      });
+      assert.equal(waiting.item.status, "needs_you");
+      assert.deepEqual(waiting.item.suggestedReplies, ["A", "B"]);
+
+      const handed = yield* service.handoffItem({ itemId: first.item.id, to: "user" });
+      assert.equal(handed.item.assignee, "user");
+      assert.equal(handed.item.waitingReason, "Pick one");
+      const handedBack = yield* service.handoffItem({ itemId: first.item.id, to: "bot" });
+      assert.equal(handedBack.item.assignee, "bot");
+      assert.equal(handedBack.item.status, "in_progress");
+      assert.deepEqual(handedBack.item.suggestedReplies, []);
+
+      const listed = yield* service.listItems({ botId });
+      assert.lengthOf(listed.items, 1);
+      assert.lengthOf(listed.handoffs, 2);
+
+      yield* service.deleteItem({ itemId: first.item.id });
+      assert.lengthOf((yield* service.listItems({ botId })).items, 0);
+    }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect(
+  "mentions start a bot worker thread with bot context, source provenance and stable ids",
+  () => {
+    const launches: Array<CapturedLaunch> = [];
+    const sourceThreadId = ThreadId.make("thread:source");
+    const workerThreadId = ThreadId.make("thread:worker-mention");
+    const shell = { current: defaultShell(sourceThreadId) as ShellRecord | null };
+    return Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      const store = yield* BotStore.BotStore;
+      yield* service.upsert(botInput);
+      yield* store.writeHomeFile({ botId, kind: "soul", content: "Be direct." });
+
+      const mentioned = yield* service.mention(
+        {
+          targetBotId: botId,
+          sourceThreadId,
+          text: "Please check this PR.",
+          clientRequestId: "mention-1",
+        },
+        { modeCeiling: { runtimeMode: "auto", interactionMode: "plan" } },
+      );
+      assert.equal(mentioned.botId, botId);
+      assert.equal(mentioned.threadId, workerThreadId);
+      assert.equal(mentioned.sourceThreadId, sourceThreadId);
+      assert.equal(mentioned.delivery, "started");
+      assert.equal(mentioned.status, "queued");
+      assert.equal(mentioned.runId, RunId.make("run:home-1"));
+      assert.isTrue(mentioned.messageId.startsWith("bot-message:"));
+
+      const launch = launches[0];
+      assert.equal(launch?.projectId, projectId);
+      assert.equal(launch?.messageId, mentioned.messageId);
+      assert.equal(launch?.senderThreadId, sourceThreadId);
+      assert.equal(launch?.runtimeMode, "auto");
+      assert.equal(launch?.interactionMode, "plan");
+      assert.equal(launch?.createdBy, "user");
+      assert.equal(launch?.creationSource, "web");
+      assert.equal(launch?.workspaceStrategy.type, "root");
+      assert.include(launch?.initialText ?? "", "# Bot Context");
+      assert.include(launch?.initialText ?? "", "Be direct.");
+      assert.include(launch?.initialText ?? "", "Please check this PR.");
+
+      const snapshot = yield* store.contextSnapshot(botId);
+      const association = yield* store.findThreadAssociation(workerThreadId);
+      assert.equal(association?.botId, botId);
+      assert.equal(association?.kind, "worker");
+      assert.equal(association?.contextHash, snapshot.hash);
+      assert.equal(association?.sourceThreadId, sourceThreadId);
+      assert.isNull((yield* store.find(botId))?.homeThreadId);
+
+      const replay = yield* service.mention(
+        {
+          targetBotId: botId,
+          sourceThreadId,
+          text: "Please check this PR.",
+          clientRequestId: "mention-1",
+        },
+        { modeCeiling: { runtimeMode: "auto", interactionMode: "plan" } },
+      );
+      assert.equal(replay.threadId, mentioned.threadId);
+      assert.equal(replay.messageId, mentioned.messageId);
+      assert.equal(launches[1]?.messageId, launches[0]?.messageId);
+      assert.equal(launches[1]?.runtimeMode, "auto");
+      assert.equal(launches[1]?.interactionMode, "plan");
+      assert.isTrue(launches[0]?.commandId.startsWith("bot-mention:") ?? false);
+
+      yield* service.mention({
+        targetBotId: botId,
+        sourceThreadId,
+        text: "From an agent.",
+        clientRequestId: "mention-2",
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      assert.equal(launches[2]?.createdBy, "agent");
+      assert.equal(launches[2]?.creationSource, "mcp");
+
+      const missingSource = yield* service
+        .mention({
+          targetBotId: botId,
+          sourceThreadId: ThreadId.make("thread:missing"),
+          text: "Hello",
+        })
+        .pipe(Effect.flip);
+      assert.isTrue(isBotError(missingSource));
+      if (isBotError(missingSource)) assert.equal(missingSource.reason, "source_thread_not_found");
+
+      const missingBot = yield* service
+        .mention({
+          targetBotId: BotId.make("bot-missing"),
+          sourceThreadId,
+          text: "Hello",
+        })
+        .pipe(Effect.flip);
+      assert.isTrue(isBotError(missingBot));
+      if (isBotError(missingBot)) assert.equal(missingBot.reason, "not_found");
+
+      shell.current = {
+        ...defaultShell(sourceThreadId),
+        deletedAt: "2026-11-01T00:00:00.000Z",
+      };
+      const deletedSource = yield* service
+        .mention({
+          targetBotId: botId,
+          sourceThreadId,
+          text: "Hello again",
+        })
+        .pipe(Effect.flip);
+      assert.isTrue(isBotError(deletedSource));
+      if (isBotError(deletedSource)) assert.equal(deletedSource.reason, "source_thread_not_found");
+    }).pipe(
+      Effect.provide(
+        testLayer({
+          launches,
+          sourceThreadId,
+          firstThread: workerThreadId,
+          nextThread: workerThreadId,
+          shell,
+        }),
+      ),
+    );
+  },
+);
+
+it.effect("fails closed for worktree launches on non-Git and Scratch projects", () =>
+  Effect.gen(function* () {
+    const sourceThreadId = ThreadId.make("thread:source-worktree");
+    for (const scenario of [
+      { nonGitProject: true, scratchProject: false },
+      { nonGitProject: false, scratchProject: true },
+    ]) {
+      const launches: Array<CapturedLaunch> = [];
+      yield* Effect.gen(function* () {
+        const service = yield* BotService.BotService;
+        yield* service.upsert({
+          ...botInput,
+          workspaceStrategy: { type: "worktree", baseRef: "main" },
+        });
+        const refusedSend = yield* service.send({ botId, text: "Start home." }).pipe(Effect.flip);
+        assert.isTrue(isBotError(refusedSend));
+        if (isBotError(refusedSend)) assert.equal(refusedSend.reason, "worktree_unavailable");
+        const refusedMention = yield* service
+          .mention({ targetBotId: botId, sourceThreadId, text: "Check this." })
+          .pipe(Effect.flip);
+        assert.isTrue(isBotError(refusedMention));
+        if (isBotError(refusedMention)) {
+          assert.equal(refusedMention.reason, "worktree_unavailable");
+        }
+        assert.lengthOf(launches, 0);
+      }).pipe(Effect.provide(testLayer({ launches, sourceThreadId, ...scenario })));
+    }
+  }),
+);
+
+it.effect("queues auto follow-ups when the policy is queue and honors explicit modes", () => {
+  const launches: Array<CapturedLaunch> = [];
+  const sends: Array<CapturedSend> = [];
+  return Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const store = yield* BotStore.BotStore;
+    yield* service.upsert(botInput);
+    yield* service.send({ botId, text: "Start home." });
+    assert.lengthOf(launches, 1);
+
+    yield* service.send({ botId, text: "Default follow-up." });
+    assert.equal(sends[0]?.mode, "queue");
+    yield* service.send({ botId, text: "Auto follow-up.", mode: "auto" });
+    assert.equal(sends[1]?.mode, "queue");
+    yield* service.send({ botId, text: "Explicit steer.", mode: "steer" });
+    assert.equal(sends[2]?.mode, "steer");
+    yield* service.send({ botId, text: "Explicit restart.", mode: "restart" });
+    assert.equal(sends[3]?.mode, "restart");
+
+    yield* service.upsert({ ...botInput, followUpPolicy: "steer" });
+    assert.equal((yield* store.find(botId))?.followUpPolicy, "steer");
+    yield* service.upsert(botInput);
+    assert.equal((yield* store.find(botId))?.followUpPolicy, "steer");
+    yield* service.send({ botId, text: "Steer policy default." });
+    assert.equal(sends[4]?.mode, "auto");
+    yield* service.send({ botId, text: "Queue under steer policy.", mode: "queue" });
+    assert.equal(sends[5]?.mode, "queue");
+  }).pipe(Effect.provide(testLayer({ launches, sends })));
 });
 
 it.effect("associates worker threads spawned from a bot thread", () =>

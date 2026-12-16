@@ -413,8 +413,18 @@ import {
   BotHomeFileRevisionsInput,
   BotHomeFileRevisionsResult,
   BotHomeFileWriteInput,
+  BotItemDeleteInput,
+  BotItemDeleteResult,
+  BotItemHandoffInput,
+  BotItemHandoffResult,
+  BotItemListInput,
+  BotItemListResult,
+  BotItemUpsertInput,
+  BotItemUpsertResult,
   BotListInput,
   BotListResult,
+  BotMentionInput,
+  BotMentionResult,
   BotMutationResult,
   BotSendInput,
   BotSendResult,
@@ -612,6 +622,11 @@ export const WS_METHODS = {
   botHomeFileWrite: "bots.homeFile.write",
   botHomeFileRevisions: "bots.homeFile.revisions",
   botsSend: "bots.send",
+  botsItemsSubscribe: "bots.items.subscribe",
+  botsItemUpsert: "bots.item.upsert",
+  botsItemDelete: "bots.item.delete",
+  botsItemHandoff: "bots.item.handoff",
+  botsMention: "bots.mention",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
@@ -2259,6 +2274,37 @@ const WsBotsSendRpc = Rpc.make(WS_METHODS.botsSend, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsItemsSubscribeRpc = Rpc.make(WS_METHODS.botsItemsSubscribe, {
+  payload: BotItemListInput,
+  success: BotItemListResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBotsItemUpsertRpc = Rpc.make(WS_METHODS.botsItemUpsert, {
+  payload: BotItemUpsertInput,
+  success: BotItemUpsertResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsItemDeleteRpc = Rpc.make(WS_METHODS.botsItemDelete, {
+  payload: BotItemDeleteInput,
+  success: BotItemDeleteResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsItemHandoffRpc = Rpc.make(WS_METHODS.botsItemHandoff, {
+  payload: BotItemHandoffInput,
+  success: BotItemHandoffResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsMentionRpc = Rpc.make(WS_METHODS.botsMention, {
+  payload: BotMentionInput,
+  success: BotMentionResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2373,6 +2419,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotHomeFileWriteRpc,
   WsBotHomeFileRevisionsRpc,
   WsBotsSendRpc,
+  WsBotsItemsSubscribeRpc,
+  WsBotsItemUpsertRpc,
+  WsBotsItemDeleteRpc,
+  WsBotsItemHandoffRpc,
+  WsBotsMentionRpc,
   WsSmalltalkSubscribeRpc,
   WsSmalltalkGetRpc,
   WsSmalltalkMutateRpc,

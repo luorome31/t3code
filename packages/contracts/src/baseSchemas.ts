@@ -322,6 +322,10 @@ export const BotId = Schema.String.check(
   ),
 ).pipe(Schema.brand("BotId"));
 export type BotId = typeof BotId.Type;
+export const BotItemId = makeEntityId("BotItemId");
+export type BotItemId = typeof BotItemId.Type;
+export const BotHandoffId = makeEntityId("BotHandoffId");
+export type BotHandoffId = typeof BotHandoffId.Type;
 /** A one-use handle to a secret the user entered for an agent; the agent never sees the value. */
 export const SecretRef = makeEntityId("SecretRef");
 export type SecretRef = typeof SecretRef.Type;

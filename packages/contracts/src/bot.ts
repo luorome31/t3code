@@ -1,7 +1,9 @@
 import * as Schema from "effect/Schema";
 
 import {
+  BotHandoffId,
   BotId,
+  BotItemId,
   CommandId,
   ForwardCompatibleArray,
   IsoDateTime,
@@ -27,6 +29,12 @@ export const BOT_MEMORY_MAX_CHARS = 128_000;
 export const BOT_MEMORY_APPEND_MAX_CHARS = 32_000;
 export const BOT_CONTEXT_SOUL_MAX_CHARS = 12_000;
 export const BOT_CONTEXT_MEMORY_MAX_CHARS = 16_000;
+export const BOT_ITEM_TITLE_MAX_CHARS = 200;
+export const BOT_ITEM_BODY_MAX_CHARS = 20_000;
+export const BOT_ITEM_WAITING_REASON_MAX_CHARS = 1_000;
+export const BOT_ITEM_SUGGESTED_REPLIES_MAX = 5;
+export const BOT_ITEM_SUGGESTED_REPLY_MAX_CHARS = 500;
+export const BOT_HANDOFF_NOTE_MAX_CHARS = 1_000;
 
 export const BotHomeFileKind = Schema.Literals(["soul", "memory"]);
 export type BotHomeFileKind = typeof BotHomeFileKind.Type;
@@ -45,6 +53,9 @@ export const BotClientRequestId = TrimmedNonEmptyString.check(Schema.isMaxLength
 });
 export type BotClientRequestId = typeof BotClientRequestId.Type;
 
+export const BotFollowUpPolicy = Schema.Literals(["queue", "steer"]);
+export type BotFollowUpPolicy = typeof BotFollowUpPolicy.Type;
+
 export const Bot = Schema.Struct({
   id: BotId,
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
@@ -54,6 +65,7 @@ export const Bot = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  followUpPolicy: Schema.optional(BotFollowUpPolicy),
   settings: Schema.optional(BotSettings),
   homeThreadId: Schema.optional(Schema.NullOr(ThreadId)),
   createdAt: IsoDateTime,
@@ -66,6 +78,7 @@ export const BotThreadAssociation = Schema.Struct({
   threadId: ThreadId,
   kind: BotThreadKind,
   contextHash: Schema.optional(Schema.NullOr(Schema.String)),
+  sourceThreadId: Schema.optional(Schema.NullOr(ThreadId)),
   updatedAt: IsoDateTime,
 });
 export type BotThreadAssociation = typeof BotThreadAssociation.Type;
@@ -123,6 +136,7 @@ export const BotUpsertInput = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  followUpPolicy: Schema.optional(BotFollowUpPolicy),
   settings: Schema.optional(BotSettings),
 });
 export type BotUpsertInput = typeof BotUpsertInput.Type;
@@ -220,6 +234,172 @@ export const BotMemoryAppendResult = Schema.Struct({
 });
 export type BotMemoryAppendResult = typeof BotMemoryAppendResult.Type;
 
+export const BotItemStatus = Schema.Literals([
+  "open",
+  "in_progress",
+  "waiting",
+  "needs_you",
+  "done",
+  "closed",
+]);
+export type BotItemStatus = typeof BotItemStatus.Type;
+
+export const BotItemAssignee = Schema.Literals(["bot", "user"]);
+export type BotItemAssignee = typeof BotItemAssignee.Type;
+
+const BotItemTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_ITEM_TITLE_MAX_CHARS));
+const BotItemBody = Schema.String.check(Schema.isMaxLength(BOT_ITEM_BODY_MAX_CHARS));
+const BotItemWaitingReason = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(BOT_ITEM_WAITING_REASON_MAX_CHARS),
+);
+const BotItemSuggestedReply = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(BOT_ITEM_SUGGESTED_REPLY_MAX_CHARS),
+);
+const BotItemSuggestedReplies = Schema.Array(BotItemSuggestedReply).check(
+  Schema.isMaxLength(BOT_ITEM_SUGGESTED_REPLIES_MAX),
+);
+const BotHandoffNote = TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_HANDOFF_NOTE_MAX_CHARS));
+
+const isBotItemWaitingStatus = (status: BotItemStatus) =>
+  status === "waiting" || status === "needs_you";
+
+/** Returns why an item's waiting fields are invalid, or null when they are consistent. */
+export function botItemValidationMessage(value: {
+  readonly status: BotItemStatus;
+  readonly waitingReason?: string | undefined;
+  readonly suggestedReplies?: ReadonlyArray<string> | undefined;
+}): string | null {
+  const waiting = isBotItemWaitingStatus(value.status);
+  if (waiting && (value.waitingReason === undefined || value.waitingReason.trim().length === 0)) {
+    return `Items with status "${value.status}" need a waiting reason.`;
+  }
+  if (!waiting && value.waitingReason !== undefined) {
+    return "Only waiting items can have a waiting reason.";
+  }
+  if (!waiting && (value.suggestedReplies?.length ?? 0) > 0) {
+    return "Suggested replies are only allowed while an item is waiting.";
+  }
+  if (value.suggestedReplies !== undefined) {
+    if (value.suggestedReplies.length > BOT_ITEM_SUGGESTED_REPLIES_MAX) {
+      return `An item can have at most ${BOT_ITEM_SUGGESTED_REPLIES_MAX} suggested replies.`;
+    }
+    if (value.suggestedReplies.some((reply) => reply.length > BOT_ITEM_SUGGESTED_REPLY_MAX_CHARS)) {
+      return `A suggested reply can be at most ${BOT_ITEM_SUGGESTED_REPLY_MAX_CHARS} characters.`;
+    }
+  }
+  return null;
+}
+
+export const BotItem = Schema.Struct({
+  id: BotItemId,
+  botId: BotId,
+  title: BotItemTitle,
+  body: BotItemBody,
+  status: BotItemStatus,
+  waitingReason: Schema.optional(BotItemWaitingReason),
+  suggestedReplies: BotItemSuggestedReplies,
+  assignee: BotItemAssignee,
+  sourceThreadId: Schema.optional(ThreadId),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+  closedAt: Schema.optional(IsoDateTime),
+}).check(Schema.makeFilter((item) => botItemValidationMessage(item) ?? true));
+export type BotItem = typeof BotItem.Type;
+
+export const BotHandoff = Schema.Struct({
+  id: BotHandoffId,
+  itemId: BotItemId,
+  botId: BotId,
+  from: BotItemAssignee,
+  to: BotItemAssignee,
+  note: Schema.optional(BotHandoffNote),
+  createdAt: IsoDateTime,
+});
+export type BotHandoff = typeof BotHandoff.Type;
+
+export const BotItemListInput = Schema.Struct({ botId: Schema.optional(BotId) });
+export type BotItemListInput = typeof BotItemListInput.Type;
+
+export const BotItemListResult = Schema.Struct({
+  items: ForwardCompatibleArray(BotItem),
+  handoffs: ForwardCompatibleArray(BotHandoff),
+});
+export type BotItemListResult = typeof BotItemListResult.Type;
+
+export const BotItemUpsertInput = Schema.Struct({
+  botId: BotId,
+  id: Schema.optional(BotItemId),
+  title: BotItemTitle,
+  body: Schema.optional(BotItemBody),
+  status: BotItemStatus,
+  waitingReason: Schema.optional(BotItemWaitingReason),
+  suggestedReplies: Schema.optional(BotItemSuggestedReplies),
+  sourceThreadId: Schema.optional(ThreadId),
+  clientRequestId: Schema.optional(BotClientRequestId),
+}).check(Schema.makeFilter((input) => botItemValidationMessage(input) ?? true));
+export type BotItemUpsertInput = typeof BotItemUpsertInput.Type;
+
+/** Server-internal item upsert input carrying trusted provenance and idempotency keys. */
+export const BotItemUpsertServiceInput = Schema.Struct({
+  ...BotItemUpsertInput.fields,
+  commandId: Schema.optional(CommandId),
+  createdBy: Schema.optional(OrchestrationV2Actor),
+  creationSource: Schema.optional(OrchestrationV2CreationSource),
+});
+export type BotItemUpsertServiceInput = typeof BotItemUpsertServiceInput.Type;
+
+export const BotItemUpsertResult = Schema.Struct({ item: BotItem });
+export type BotItemUpsertResult = typeof BotItemUpsertResult.Type;
+
+export const BotItemDeleteInput = Schema.Struct({ itemId: BotItemId });
+export type BotItemDeleteInput = typeof BotItemDeleteInput.Type;
+
+export const BotItemDeleteResult = Schema.Struct({ itemId: BotItemId });
+export type BotItemDeleteResult = typeof BotItemDeleteResult.Type;
+
+export const BotItemHandoffInput = Schema.Struct({
+  itemId: BotItemId,
+  to: BotItemAssignee,
+  note: Schema.optional(BotHandoffNote),
+  clientRequestId: Schema.optional(BotClientRequestId),
+});
+export type BotItemHandoffInput = typeof BotItemHandoffInput.Type;
+
+export const BotItemHandoffResult = Schema.Struct({
+  item: BotItem,
+  handoff: BotHandoff,
+});
+export type BotItemHandoffResult = typeof BotItemHandoffResult.Type;
+
+export const BotMentionInput = Schema.Struct({
+  targetBotId: BotId,
+  sourceThreadId: ThreadId,
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(120_000)),
+  clientRequestId: Schema.optional(BotClientRequestId),
+});
+export type BotMentionInput = typeof BotMentionInput.Type;
+
+/** Server-internal mention input carrying trusted provenance and message/command ids. */
+export const BotMentionServiceInput = Schema.Struct({
+  ...BotMentionInput.fields,
+  commandId: Schema.optional(CommandId),
+  messageId: Schema.optional(MessageId),
+  createdBy: Schema.optional(OrchestrationV2Actor),
+  creationSource: Schema.optional(OrchestrationV2CreationSource),
+});
+export type BotMentionServiceInput = typeof BotMentionServiceInput.Type;
+
+export const BotMentionResult = Schema.Struct({
+  botId: BotId,
+  threadId: ThreadId,
+  messageId: MessageId,
+  runId: Schema.NullOr(RunId),
+  status: OrchestrationV2RunStatus,
+  delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
+  sourceThreadId: ThreadId,
+});
+export type BotMentionResult = typeof BotMentionResult.Type;
+
 export const BotErrorReason = Schema.Literals([
   "not_found",
   "project_not_found",
@@ -233,6 +413,11 @@ export const BotErrorReason = Schema.Literals([
   "mode_ceiling",
   "context_too_large",
   "send_failed",
+  "item_not_found",
+  "item_conflict",
+  "invalid_item",
+  "invalid_handoff",
+  "source_thread_not_found",
   "storage",
 ]);
 export type BotErrorReason = typeof BotErrorReason.Type;
@@ -268,6 +453,16 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
         return "The bot context and message exceed the provider input limit.";
       case "send_failed":
         return "Could not send the message to the bot.";
+      case "item_not_found":
+        return "The bot item was not found.";
+      case "item_conflict":
+        return "This item belongs to another bot.";
+      case "invalid_item":
+        return "The bot item is invalid. Waiting items need a waiting reason, and suggested replies only apply while waiting.";
+      case "invalid_handoff":
+        return "A handoff must move an open item between the bot and the user.";
+      case "source_thread_not_found":
+        return "The source thread was not found or has been deleted.";
       case "storage":
         return "Could not store the bot data.";
     }
