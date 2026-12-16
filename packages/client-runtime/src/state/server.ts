@@ -1483,6 +1483,26 @@ export function createServerEnvironmentAtoms<R, E>(
     label: "environment-data:server:bots:runs:live",
     tag: WS_METHODS.botsRunsSubscribe,
   });
+  const botsSuggestionsSubscribe = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:server:bots:suggestions:live",
+    tag: WS_METHODS.botsSuggestionsSubscribe,
+  });
+  const botsGroupsSubscribe = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:server:bots:groups:live",
+    tag: WS_METHODS.botsGroupsSubscribe,
+  });
+  const botsGroupRoomsSubscribe = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:server:bots:groups:rooms:live",
+    tag: WS_METHODS.botsGroupRoomsSubscribe,
+  });
+  const botsGroupMessagesSubscribe = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:server:bots:groups:messages:live",
+    tag: WS_METHODS.botsGroupMessagesSubscribe,
+  });
+  const botsGroupItemsSubscribe = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:server:bots:groups:items:live",
+    tag: WS_METHODS.botsGroupItemsSubscribe,
+  });
   const botsRefreshTrigger = Atom.family((environmentId: EnvironmentId) =>
     Atom.map(botsLive({ environmentId, input: {} }), (result) =>
       AsyncResult.isSuccess(result)
@@ -1498,6 +1518,23 @@ export function createServerEnvironmentAtoms<R, E>(
           ])
         : null,
     ),
+  );
+  const botGroupsRefreshTrigger = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const groups = get(botsGroupsSubscribe({ environmentId, input: {} }));
+      return JSON.stringify([
+        get(botsRefreshTrigger(environmentId)),
+        AsyncResult.isSuccess(groups)
+          ? groups.value.groups.map((group) => [
+              group.id,
+              group.updatedAt,
+              group.name,
+              group.homeProjectId,
+              group.memberBotIds,
+            ])
+          : null,
+      ]);
+    }),
   );
 
   return {
@@ -1663,9 +1700,58 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.botHomeFileRevisions,
       refreshTrigger: ({ environmentId }) => botsRefreshTrigger(environmentId),
     }),
+    botsLookAroundGet: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:bots:look-around:get",
+      tag: WS_METHODS.botsLookAroundGet,
+      refreshTrigger: ({ environmentId }) => botsRefreshTrigger(environmentId),
+    }),
+    botsUpkeepGet: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:bots:upkeep:get",
+      tag: WS_METHODS.botsUpkeepGet,
+      refreshTrigger: ({ environmentId }) => botsRefreshTrigger(environmentId),
+    }),
+    botsTemplatesList: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:bots:templates:list",
+      tag: WS_METHODS.botsTemplatesList,
+      staleTimeMs: 5 * 60_000,
+    }),
+    botsTemplatePreview: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:bots:template:preview",
+      tag: WS_METHODS.botsTemplatePreview,
+    }),
+    botsImportInspect: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:bots:import:inspect",
+      tag: WS_METHODS.botsImportInspect,
+      staleTimeMs: 0,
+    }),
+    botsSkillsList: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:bots:skills:list",
+      tag: WS_METHODS.botsSkillsList,
+      refreshTrigger: ({ environmentId }) => botsRefreshTrigger(environmentId),
+    }),
+    botsSkillRead: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:bots:skill:read",
+      tag: WS_METHODS.botsSkillRead,
+      refreshTrigger: ({ environmentId }) => botsRefreshTrigger(environmentId),
+    }),
+    botsToolPolicyGet: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:bots:tool-policy:get",
+      tag: WS_METHODS.botsToolPolicyGet,
+      refreshTrigger: ({ environmentId }) => botsRefreshTrigger(environmentId),
+    }),
+    botsGroupGet: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:bots:group:get",
+      tag: WS_METHODS.botsGroupGet,
+      refreshTrigger: ({ environmentId }) => botGroupsRefreshTrigger(environmentId),
+    }),
     botsLive,
     botItemsLive,
     botRunsLive,
+    botsSuggestionsSubscribe,
+    botsGroupsSubscribe,
+    botsGroupRoomsSubscribe,
+    botsGroupMessagesSubscribe,
+    botsGroupItemsSubscribe,
     // A cold transcript scan is measured in seconds, so persist settled daily summaries
     // locally and keep results warm across window switches and revisits. Automatic reads
     // allow the server to reuse a recent superset scan; explicit Refresh forces a fresh scan.
@@ -1987,6 +2073,138 @@ export function createServerEnvironmentAtoms<R, E>(
     handoffBotItem: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:bots:item:handoff",
       tag: WS_METHODS.botsItemHandoff,
+    }),
+    botsLookAroundSet: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:look-around:set",
+      tag: WS_METHODS.botsLookAroundSet,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    // Off the config lane: look-around can run a model turn and must not stall settings edits.
+    botsLookAroundRun: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:look-around:run",
+      tag: WS_METHODS.botsLookAroundRun,
+    }),
+    botsSuggestionCreate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:suggestion:create",
+      tag: WS_METHODS.botsSuggestionCreate,
+    }),
+    botsSuggestionUpdate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:suggestion:update",
+      tag: WS_METHODS.botsSuggestionUpdate,
+    }),
+    botsSuggestionDismiss: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:suggestion:dismiss",
+      tag: WS_METHODS.botsSuggestionDismiss,
+    }),
+    // Off the config lane: converting to a thread launches a run.
+    botsSuggestionConvert: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:suggestion:convert",
+      tag: WS_METHODS.botsSuggestionConvert,
+    }),
+    botsUpkeepSet: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:upkeep:set",
+      tag: WS_METHODS.botsUpkeepSet,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    // Off the config lane: running upkeep calls the model.
+    botsUpkeepRun: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:upkeep:run",
+      tag: WS_METHODS.botsUpkeepRun,
+    }),
+    botsUpkeepApply: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:upkeep:apply",
+      tag: WS_METHODS.botsUpkeepApply,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    botsUpkeepUndo: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:upkeep:undo",
+      tag: WS_METHODS.botsUpkeepUndo,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    // Off the config lane: template creation writes files and scheduled tasks.
+    botsTemplateCreate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:template:create",
+      tag: WS_METHODS.botsTemplateCreate,
+    }),
+    // Off the config lane: import writes files and can create tasks.
+    botsImportApply: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:import:apply",
+      tag: WS_METHODS.botsImportApply,
+    }),
+    botsSkillWrite: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:skill:write",
+      tag: WS_METHODS.botsSkillWrite,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    botsSkillDelete: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:skill:delete",
+      tag: WS_METHODS.botsSkillDelete,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    botsToolPolicySet: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:tool-policy:set",
+      tag: WS_METHODS.botsToolPolicySet,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    botsGroupUpsert: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:group:upsert",
+      tag: WS_METHODS.botsGroupUpsert,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    botsGroupDelete: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:group:delete",
+      tag: WS_METHODS.botsGroupDelete,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    botsGroupMemberAdd: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:group:member:add",
+      tag: WS_METHODS.botsGroupMemberAdd,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    botsGroupMemberRemove: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:group:member:remove",
+      tag: WS_METHODS.botsGroupMemberRemove,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    botsGroupRoomUpsert: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:group:room:upsert",
+      tag: WS_METHODS.botsGroupRoomUpsert,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    botsGroupRoomDelete: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:group:room:delete",
+      tag: WS_METHODS.botsGroupRoomDelete,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    // Off the config lane: sending a group message can dispatch member turns.
+    botsGroupMessageSend: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:group:message:send",
+      tag: WS_METHODS.botsGroupMessageSend,
+    }),
+    botsGroupItemUpsert: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:group:item:upsert",
+      tag: WS_METHODS.botsGroupItemUpsert,
+    }),
+    botsGroupItemDelete: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:group:item:delete",
+      tag: WS_METHODS.botsGroupItemDelete,
+    }),
+    botsGroupItemHandoff: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:group:item:handoff",
+      tag: WS_METHODS.botsGroupItemHandoff,
     }),
     upsertScheduledTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:upsert",

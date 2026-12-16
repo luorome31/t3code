@@ -1,21 +1,45 @@
 import {
   BOT_MEMORY_MAX_CHARS,
+  BotGroupId,
+  BotGroupItemId,
+  BotGroupRoomId,
   BotId,
   BotItemId,
   BotRunId,
+  BotSuggestionId,
   CommandId,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  type BotGroup,
+  type BotGroupItem,
+  type BotGroupMember,
+  type BotGroupMemberExecutionState,
+  type BotGroupRoom,
+  type BotGroupRoomView,
   type BotItem,
+  type BotLookAroundCadence,
   type BotRun,
   type BotRunStatus,
+  type BotSuggestion,
   type BotThreadAssociation,
+  type BotToolPolicy,
 } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
 
 import {
+  BOT_GROUP_MEMBER_EXECUTION_STATUSES,
+  BOT_TOOL_CAPABILITIES,
+  botAutomationLastRun,
   botForThread,
+  botGroupItemsAssignedToBot,
+  botGroupItemsForGroup,
+  botGroupItemsForRoom,
+  botGroupMemberExecutionStates,
+  botGroupMemberNameMap,
+  botGroupRoomViewsForGroup,
+  botGroupRoomsForGroup,
+  botGroupsForBot,
   botHomeFileCharCount,
   botHomeFileMaxChars,
   botItemHandoffInput,
@@ -25,19 +49,43 @@ import {
   botItemStatusTransitions,
   botItemSuggestedReplies,
   botItemsForBot,
+  botLookAroundCadenceIssue,
+  botLookAroundIsActive,
+  botSuggestionCanConvert,
+  botSuggestionCanDismiss,
+  botSuggestionConvertedTarget,
+  botSuggestionEvidenceLabel,
+  botSuggestionIsActionable,
+  botToolPolicyAllowsCapability,
   botUpdateInput,
+  botUpkeepIsActive,
   countBotItems,
+  filterBotSkills,
+  filterBotSuggestions,
+  formatBotHour,
   groupBotItems,
+  groupBotSuggestions,
+  indexBotGroupMemberExecutionStates,
   isActiveBotRunStatus,
+  isBotGroupMemberBusyStatus,
   isBotHomeFileOverLimit,
   isQuietBotThread,
   isTerminalBotRunStatus,
+  matchBotGroupMemberMentionCandidates,
   matchBotMentionCandidates,
   orderBotRuns,
+  orderBotSuggestions,
+  orderBotWeekdays,
+  parseBotGroupMentions,
   quietBotThreadIds,
   resolveBotFollowUpPolicy,
+  resolveBotGroupMemberName,
+  resolveBotUpkeepWeekday,
   selectBotThreads,
   selectBotThreadsFromSource,
+  summarizeBotLookAroundCadence,
+  summarizeBotToolPolicy,
+  summarizeBotUpkeepSchedule,
 } from "./bots.ts";
 
 const bot = BotId.make("bot-a");
@@ -349,5 +397,307 @@ it("ranks bot mention candidates and keeps quiet bot threads out of active state
   expect(selectBotThreadsFromSource(associations, source).map((entry) => entry.threadId)).toEqual([
     scheduleThread,
     workerThread,
+  ]);
+});
+
+const suggestion = (id: string, overrides: Partial<BotSuggestion> = {}): BotSuggestion => ({
+  id: BotSuggestionId.make(id),
+  botId: bot,
+  title: `Suggestion ${id}`,
+  summary: "Details",
+  evidence: [],
+  suggestedAction: "Review it",
+  status: "new",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  ...overrides,
+});
+
+it("orders, groups, and filters suggestions by status and actionability", () => {
+  const suggestions = [
+    suggestion("old", { updatedAt: "2026-01-01T00:00:00.000Z" }),
+    suggestion("b", { updatedAt: "2026-01-02T00:00:00.000Z" }),
+    suggestion("a", { updatedAt: "2026-01-02T00:00:00.000Z", botId: otherBot }),
+    suggestion("dismissed", { status: "dismissed", updatedAt: "2026-01-03T00:00:00.000Z" }),
+    suggestion("converted", {
+      status: "converted",
+      updatedAt: "2026-01-04T00:00:00.000Z",
+      convertedItemId: BotItemId.make("item-converted"),
+    }),
+  ];
+  expect(orderBotSuggestions(suggestions).map((entry) => entry.id)).toEqual([
+    BotSuggestionId.make("converted"),
+    BotSuggestionId.make("dismissed"),
+    BotSuggestionId.make("a"),
+    BotSuggestionId.make("b"),
+    BotSuggestionId.make("old"),
+  ]);
+  const groups = groupBotSuggestions(suggestions);
+  expect(groups.new.map((entry) => entry.id)).toEqual([
+    BotSuggestionId.make("a"),
+    BotSuggestionId.make("b"),
+    BotSuggestionId.make("old"),
+  ]);
+  expect(groups.dismissed.map((entry) => entry.id)).toEqual([BotSuggestionId.make("dismissed")]);
+  expect(groups.converted.map((entry) => entry.id)).toEqual([BotSuggestionId.make("converted")]);
+  expect(filterBotSuggestions(suggestions, { botId: bot }).map((entry) => entry.id)).toEqual([
+    BotSuggestionId.make("converted"),
+    BotSuggestionId.make("dismissed"),
+    BotSuggestionId.make("b"),
+    BotSuggestionId.make("old"),
+  ]);
+  expect(filterBotSuggestions(suggestions, { status: "new", botId: otherBot })).toHaveLength(1);
+  expect(botSuggestionIsActionable(suggestion("x"))).toBe(true);
+  expect(botSuggestionIsActionable(suggestion("x", { status: "converted" }))).toBe(false);
+  expect(botSuggestionCanConvert(suggestion("x"))).toBe(true);
+  expect(botSuggestionCanConvert(suggestion("x", { status: "converted" }))).toBe(true);
+  expect(botSuggestionCanConvert(suggestion("x", { status: "dismissed" }))).toBe(false);
+  expect(botSuggestionCanDismiss(suggestion("x"))).toBe(true);
+  expect(botSuggestionCanDismiss(suggestion("x", { status: "converted" }))).toBe(false);
+  expect(botSuggestionEvidenceLabel({ kind: "item", label: " Item: CI " })).toBe("Item: CI");
+  expect(botSuggestionEvidenceLabel({ kind: "note", label: "   " })).toBe("note");
+  expect(
+    botSuggestionConvertedTarget(suggestion("x", { convertedItemId: BotItemId.make("item") })),
+  ).toEqual({ kind: "item", itemId: BotItemId.make("item") });
+  expect(
+    botSuggestionConvertedTarget(suggestion("x", { convertedThreadId: ThreadId.make("thread") })),
+  ).toEqual({ kind: "thread", threadId: ThreadId.make("thread") });
+  expect(botSuggestionConvertedTarget(suggestion("x"))).toBeNull();
+});
+
+it("summarizes look-around and upkeep schedules and last run status", () => {
+  expect(orderBotWeekdays([5, 1, 5, 3, 7, -1, 2.5])).toEqual([1, 3, 5]);
+  expect(formatBotHour(3)).toBe("03:00");
+  expect(formatBotHour(20)).toBe("20:00");
+  const cadence: BotLookAroundCadence = {
+    weekdays: [1, 2, 3, 4, 5],
+    startHour: 8,
+    endHour: 17,
+    intervalHours: 2,
+  };
+  expect(botLookAroundCadenceIssue(cadence)).toBeNull();
+  expect(botLookAroundCadenceIssue({ ...cadence, endHour: 7 })).toBe("end_before_start");
+  expect(botLookAroundCadenceIssue({ ...cadence, weekdays: [] })).toBe("no_weekdays");
+  expect(summarizeBotLookAroundCadence(cadence)).toEqual({
+    weekdays: [1, 2, 3, 4, 5],
+    weekdayCount: 5,
+    startTime: "08:00",
+    endTime: "17:00",
+    intervalHours: 2,
+    allDays: false,
+    workdays: true,
+  });
+  expect(
+    summarizeBotLookAroundCadence({ ...cadence, weekdays: [0, 1, 2, 3, 4, 5, 6] }),
+  ).toMatchObject({ allDays: true, workdays: false });
+  expect(botLookAroundIsActive({ enabled: false })).toBe(false);
+  expect(botLookAroundIsActive({ enabled: true })).toBe(true);
+  expect(resolveBotUpkeepWeekday({})).toBe(1);
+  expect(resolveBotUpkeepWeekday({ weekday: 6 })).toBe(6);
+  expect(summarizeBotUpkeepSchedule({ enabled: true, frequency: "weekly", hour: 3 })).toEqual({
+    frequency: "weekly",
+    time: "03:00",
+    weekday: 1,
+  });
+  expect(summarizeBotUpkeepSchedule({ enabled: false, frequency: "daily", hour: 14 })).toEqual({
+    frequency: "daily",
+    time: "14:00",
+    weekday: null,
+  });
+  expect(botUpkeepIsActive({ enabled: true, frequency: "off" })).toBe(false);
+  expect(botUpkeepIsActive({ enabled: false, frequency: "daily" })).toBe(false);
+  expect(botUpkeepIsActive({ enabled: true, frequency: "weekly" })).toBe(true);
+  expect(botAutomationLastRun({})).toEqual({ status: "never", at: null, reason: null });
+  expect(
+    botAutomationLastRun({
+      lastStatus: "skipped",
+      lastRunAt: "2026-01-02T00:00:00.000Z",
+      lastReason: "busy",
+    }),
+  ).toEqual({
+    status: "skipped",
+    at: "2026-01-02T00:00:00.000Z",
+    reason: "busy",
+  });
+});
+
+it("filters skills and summarizes tool policy capabilities", () => {
+  const skills = [
+    { name: "review", description: "Review deployments" },
+    { name: "deploy", description: "Ship services" },
+    { name: "alpha" },
+  ];
+  expect(filterBotSkills(skills, "").map((skill) => skill.name)).toEqual([
+    "alpha",
+    "deploy",
+    "review",
+  ]);
+  expect(filterBotSkills(skills, "deploy").map((skill) => skill.name)).toEqual([
+    "deploy",
+    "review",
+  ]);
+  expect(filterBotSkills(skills, "ship").map((skill) => skill.name)).toEqual(["deploy"]);
+  expect(filterBotSkills(skills, "missing")).toEqual([]);
+
+  const policy: BotToolPolicy = {
+    mode: "override",
+    readOnly: true,
+    allowedCapabilities: ["items", "messaging", "skills"],
+    deniedCapabilities: ["skills"],
+    allowedTools: ["bot_send"],
+  };
+  expect(botToolPolicyAllowsCapability(policy, "items")).toBe(true);
+  expect(botToolPolicyAllowsCapability(policy, "skills")).toBe(false);
+  expect(botToolPolicyAllowsCapability(policy, "threads")).toBe(false);
+  expect(botToolPolicyAllowsCapability({}, "threads")).toBe(true);
+  expect(summarizeBotToolPolicy(policy)).toEqual({
+    readOnly: true,
+    allowedCapabilities: ["items", "messaging"],
+    deniedCapabilities: ["skills"],
+    allowsAllCapabilities: false,
+    restrictsTools: true,
+    restrictsMcpServers: false,
+  });
+  const defaultSummary = summarizeBotToolPolicy({ mode: "inherit", readOnly: false });
+  expect(defaultSummary.allowedCapabilities).toEqual(BOT_TOOL_CAPABILITIES);
+  expect(defaultSummary.allowsAllCapabilities).toBe(true);
+  expect(defaultSummary.restrictsTools).toBe(false);
+  expect(defaultSummary.restrictsMcpServers).toBe(false);
+});
+
+const groupId = BotGroupId.make("group-a");
+const otherGroupId = BotGroupId.make("group-b");
+const roomId = BotGroupRoomId.make("room-a");
+const otherRoomId = BotGroupRoomId.make("room-b");
+const thirdBot = BotId.make("bot-c");
+
+const group = (id: BotGroupId, memberBotIds: ReadonlyArray<BotId>): BotGroup => ({
+  id,
+  name: "Triage group",
+  homeProjectId: ProjectId.make("project"),
+  memberBotIds,
+  settings: { mentionOnly: true, quietByDefault: true },
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+});
+
+const groupRoom = (id: BotGroupRoomId, ownerGroupId: BotGroupId): BotGroupRoom => ({
+  id,
+  groupId: ownerGroupId,
+  name: "Room",
+  settings: {},
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+});
+
+const groupItem = (overrides: Partial<BotGroupItem> = {}): BotGroupItem => ({
+  id: BotGroupItemId.make("group-item-a"),
+  groupId,
+  title: "Check CI",
+  body: "",
+  status: "open",
+  suggestedReplies: [],
+  assignee: { kind: "bot", botId: bot },
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  ...overrides,
+});
+
+it("filters groups, rooms, and items by bot and room", () => {
+  const groups = [group(groupId, [bot, otherBot]), group(otherGroupId, [otherBot])];
+  expect(botGroupsForBot(groups, bot).map((entry) => entry.id)).toEqual([groupId]);
+  expect(botGroupsForBot(groups, thirdBot)).toEqual([]);
+
+  const rooms = [groupRoom(roomId, groupId), groupRoom(otherRoomId, otherGroupId)];
+  expect(botGroupRoomsForGroup(rooms, groupId).map((entry) => entry.id)).toEqual([roomId]);
+  const views: ReadonlyArray<BotGroupRoomView> = rooms.map((room) => ({
+    room,
+    memberStates: [],
+    items: [],
+    handoffs: [],
+    automations: [],
+  }));
+  expect(botGroupRoomViewsForGroup(views, otherGroupId).map((entry) => entry.room.id)).toEqual([
+    otherRoomId,
+  ]);
+
+  const items = [
+    groupItem({ id: BotGroupItemId.make("group-wide") }),
+    groupItem({
+      id: BotGroupItemId.make("room-a-item"),
+      roomId,
+      assignee: { kind: "bot", botId: otherBot },
+    }),
+    groupItem({
+      id: BotGroupItemId.make("room-b-item"),
+      roomId: otherRoomId,
+      assignee: { kind: "user" },
+    }),
+    groupItem({ id: BotGroupItemId.make("other-group"), groupId: otherGroupId }),
+  ];
+  expect(botGroupItemsForGroup(items, groupId).map((entry) => entry.id)).toEqual([
+    BotGroupItemId.make("group-wide"),
+    BotGroupItemId.make("room-a-item"),
+    BotGroupItemId.make("room-b-item"),
+  ]);
+  expect(
+    botGroupItemsForRoom(botGroupItemsForGroup(items, groupId), roomId).map((entry) => entry.id),
+  ).toEqual([BotGroupItemId.make("group-wide"), BotGroupItemId.make("room-a-item")]);
+  expect(botGroupItemsAssignedToBot(items, bot).map((entry) => entry.id)).toEqual([
+    BotGroupItemId.make("group-wide"),
+    BotGroupItemId.make("other-group"),
+  ]);
+});
+
+it("resolves group member names, execution states, and @mentions", () => {
+  const members: ReadonlyArray<BotGroupMember> = [
+    { botId: bot, name: "Triage Bot", addedAt: "2026-01-01T00:00:00.000Z" },
+    { botId: otherBot, name: "Triage", addedAt: "2026-01-01T00:00:00.000Z" },
+  ];
+  const names = botGroupMemberNameMap(members, [
+    { id: bot, name: "Renamed bot" },
+    { id: thirdBot, name: "Fallback" },
+  ]);
+  expect(names.get(bot)).toBe("Triage Bot");
+  expect(names.get(thirdBot)).toBe("Fallback");
+  expect(resolveBotGroupMemberName(otherBot, members)).toBe("Triage");
+  expect(resolveBotGroupMemberName(thirdBot, members)).toBe(thirdBot);
+
+  expect(BOT_GROUP_MEMBER_EXECUTION_STATUSES).toEqual([
+    "idle",
+    "queued",
+    "running",
+    "needs_you",
+    "waiting",
+  ]);
+  expect(isBotGroupMemberBusyStatus("idle")).toBe(false);
+  expect(isBotGroupMemberBusyStatus("running")).toBe(true);
+  expect(isBotGroupMemberBusyStatus("needs_you")).toBe(true);
+  const states: ReadonlyArray<BotGroupMemberExecutionState> = [
+    { botId: bot, status: "running", updatedAt: "2026-01-01T00:00:00.000Z" },
+    { botId: bot, status: "idle", updatedAt: "2026-01-02T00:00:00.000Z" },
+    { botId: otherBot, status: "queued" },
+  ];
+  expect(indexBotGroupMemberExecutionStates(states).get(bot)?.status).toBe("idle");
+  expect(
+    botGroupMemberExecutionStates([bot, otherBot, thirdBot], states).map((state) => [
+      state.botId,
+      state.status,
+    ]),
+  ).toEqual([
+    [bot, "idle"],
+    [otherBot, "queued"],
+    [thirdBot, "idle"],
+  ]);
+
+  expect(parseBotGroupMentions("@Triage Bot check this", members)).toEqual([bot]);
+  expect(parseBotGroupMentions("@triage and @Triage Bot", members)).toEqual([bot, otherBot]);
+  expect(parseBotGroupMentions("@TriageX", members)).toEqual([]);
+  expect(
+    matchBotGroupMemberMentionCandidates(members, "@triage").map((member) => member.botId),
+  ).toEqual([otherBot, bot]);
+  expect(matchBotGroupMemberMentionCandidates(members, "").map((member) => member.name)).toEqual([
+    "Triage",
+    "Triage Bot",
   ]);
 });

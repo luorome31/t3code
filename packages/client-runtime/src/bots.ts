@@ -2,7 +2,16 @@ import {
   BOT_MEMORY_MAX_CHARS,
   BOT_SOUL_MAX_CHARS,
   type Bot,
+  type BotAutomationRunStatus,
   type BotFollowUpPolicy,
+  type BotGroup,
+  type BotGroupId,
+  type BotGroupItem,
+  type BotGroupMember,
+  type BotGroupMemberExecutionState,
+  type BotGroupMemberExecutionStatus,
+  type BotGroupRoom,
+  type BotGroupRoomId,
   type BotHomeFileKind,
   type BotId,
   type BotItem,
@@ -10,11 +19,22 @@ import {
   type BotItemHandoffInput,
   type BotItemStatus,
   type BotItemUpsertInput,
+  type BotLookAroundCadence,
+  type BotLookAroundConfig,
   type BotRun,
   type BotRunStatus,
+  type BotSkillSummary,
+  type BotSuggestion,
+  type BotSuggestionEvidence,
+  type BotSuggestionStatus,
   type BotThreadAssociation,
   type BotThreadKind,
+  type BotToolCapability,
+  type BotToolPolicy,
+  type BotUpkeepConfig,
+  type BotUpkeepFrequency,
   type BotUpsertInput,
+  type EffectiveBotToolPolicy,
   type ThreadId,
 } from "@t3tools/contracts";
 
@@ -434,4 +454,415 @@ export function selectBotThreadsFromSource(
       (association) => association.sourceThreadId === sourceThreadId && association.kind !== "home",
     )
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+}
+
+/** Newest update first, matching the server's suggestion list order. */
+export function orderBotSuggestions(
+  suggestions: ReadonlyArray<BotSuggestion>,
+): ReadonlyArray<BotSuggestion> {
+  return [...suggestions].sort((left, right) => {
+    const updated = right.updatedAt.localeCompare(left.updatedAt);
+    return updated !== 0 ? updated : left.id.localeCompare(right.id);
+  });
+}
+
+export function groupBotSuggestions(
+  suggestions: ReadonlyArray<BotSuggestion>,
+): Readonly<Record<BotSuggestionStatus, ReadonlyArray<BotSuggestion>>> {
+  const groups: Record<BotSuggestionStatus, BotSuggestion[]> = {
+    new: [],
+    dismissed: [],
+    converted: [],
+  };
+  for (const suggestion of orderBotSuggestions(suggestions)) {
+    groups[suggestion.status].push(suggestion);
+  }
+  return groups;
+}
+
+export function filterBotSuggestions(
+  suggestions: ReadonlyArray<BotSuggestion>,
+  filter: {
+    readonly botId?: BotId;
+    readonly status?: BotSuggestionStatus;
+  } = {},
+): ReadonlyArray<BotSuggestion> {
+  return orderBotSuggestions(
+    suggestions.filter(
+      (suggestion) =>
+        (filter.botId === undefined || suggestion.botId === filter.botId) &&
+        (filter.status === undefined || suggestion.status === filter.status),
+    ),
+  );
+}
+
+export function botSuggestionIsActionable(suggestion: Pick<BotSuggestion, "status">): boolean {
+  return suggestion.status === "new";
+}
+
+/** The server accepts conversion of an already converted suggestion as an idempotent read. */
+export function botSuggestionCanConvert(suggestion: Pick<BotSuggestion, "status">): boolean {
+  return suggestion.status !== "dismissed";
+}
+
+export function botSuggestionCanDismiss(suggestion: Pick<BotSuggestion, "status">): boolean {
+  return suggestion.status === "new";
+}
+
+export function botSuggestionEvidenceLabel(
+  evidence: Pick<BotSuggestionEvidence, "kind" | "label">,
+): string {
+  const label = evidence.label.trim();
+  return label.length > 0 ? label : evidence.kind;
+}
+
+export type BotSuggestionConvertedTarget =
+  | { readonly kind: "item"; readonly itemId: NonNullable<BotSuggestion["convertedItemId"]> }
+  | { readonly kind: "thread"; readonly threadId: NonNullable<BotSuggestion["convertedThreadId"]> };
+
+export function botSuggestionConvertedTarget(
+  suggestion: Pick<BotSuggestion, "convertedItemId" | "convertedThreadId">,
+): BotSuggestionConvertedTarget | null {
+  if (suggestion.convertedItemId !== undefined) {
+    return { kind: "item", itemId: suggestion.convertedItemId };
+  }
+  if (suggestion.convertedThreadId !== undefined) {
+    return { kind: "thread", threadId: suggestion.convertedThreadId };
+  }
+  return null;
+}
+
+export function orderBotWeekdays(weekdays: ReadonlyArray<number>): ReadonlyArray<number> {
+  return [...new Set(weekdays.filter((day) => Number.isInteger(day) && day >= 0 && day <= 6))].sort(
+    (left, right) => left - right,
+  );
+}
+
+/** Formats an hour as the 24-hour `HH:00` used by look-around hours and upkeep times. */
+export function formatBotHour(hour: number): string {
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+
+export type BotLookAroundCadenceIssue = "no_weekdays" | "end_before_start";
+
+export function botLookAroundCadenceIssue(
+  cadence: Pick<BotLookAroundCadence, "weekdays" | "startHour" | "endHour">,
+): BotLookAroundCadenceIssue | null {
+  if (cadence.endHour < cadence.startHour) return "end_before_start";
+  if (cadence.weekdays.length === 0) return "no_weekdays";
+  return null;
+}
+
+export interface BotLookAroundCadenceSummary {
+  readonly weekdays: ReadonlyArray<number>;
+  readonly weekdayCount: number;
+  readonly startTime: string;
+  readonly endTime: string;
+  readonly intervalHours: number;
+  readonly allDays: boolean;
+  readonly workdays: boolean;
+}
+
+export function summarizeBotLookAroundCadence(
+  cadence: BotLookAroundCadence,
+): BotLookAroundCadenceSummary {
+  const weekdays = orderBotWeekdays(cadence.weekdays);
+  return {
+    weekdays,
+    weekdayCount: weekdays.length,
+    startTime: formatBotHour(cadence.startHour),
+    endTime: formatBotHour(cadence.endHour),
+    intervalHours: cadence.intervalHours,
+    allDays: weekdays.length === 7,
+    workdays: weekdays.length === 5 && weekdays.every((day) => day >= 1 && day <= 5),
+  };
+}
+
+export function botLookAroundIsActive(config: Pick<BotLookAroundConfig, "enabled">): boolean {
+  return config.enabled;
+}
+
+/** The server treats weekly upkeep without a weekday as Monday. */
+export function resolveBotUpkeepWeekday(config: Pick<BotUpkeepConfig, "weekday">): number {
+  return config.weekday ?? 1;
+}
+
+export function botUpkeepIsActive(config: Pick<BotUpkeepConfig, "enabled" | "frequency">): boolean {
+  return config.enabled && config.frequency !== "off";
+}
+
+export interface BotUpkeepScheduleSummary {
+  readonly frequency: BotUpkeepFrequency;
+  readonly time: string;
+  readonly weekday: number | null;
+}
+
+export function summarizeBotUpkeepSchedule(config: BotUpkeepConfig): BotUpkeepScheduleSummary {
+  return {
+    frequency: config.frequency,
+    time: formatBotHour(config.hour),
+    weekday: config.frequency === "weekly" ? resolveBotUpkeepWeekday(config) : null,
+  };
+}
+
+export type BotAutomationRunState = BotAutomationRunStatus | "never";
+
+export interface BotAutomationLastRun {
+  readonly status: BotAutomationRunState;
+  readonly at: string | null;
+  readonly reason: string | null;
+}
+
+export function botAutomationLastRun(status: {
+  readonly lastStatus?: BotAutomationRunStatus | undefined;
+  readonly lastRunAt?: string | undefined;
+  readonly lastReason?: string | undefined;
+}): BotAutomationLastRun {
+  return {
+    status: status.lastStatus ?? "never",
+    at: status.lastRunAt ?? null,
+    reason: status.lastReason ?? null,
+  };
+}
+
+export const BOT_TOOL_CAPABILITIES: ReadonlyArray<BotToolCapability> = [
+  "look_around",
+  "memory_upkeep",
+  "skills",
+  "items",
+  "messaging",
+  "templates",
+  "suggestions",
+  "threads",
+  "tool_policy",
+];
+
+export function filterBotSkills<TSkill extends Pick<BotSkillSummary, "name" | "description">>(
+  skills: ReadonlyArray<TSkill>,
+  query: string,
+): ReadonlyArray<TSkill> {
+  const normalized = query.trim().toLowerCase();
+  const ranked: Array<{ readonly skill: TSkill; readonly rank: number }> = [];
+  for (const skill of skills) {
+    const name = skill.name.toLowerCase();
+    const description = skill.description?.toLowerCase() ?? "";
+    const rank =
+      normalized.length === 0
+        ? 0
+        : name === normalized
+          ? 0
+          : name.startsWith(normalized)
+            ? 1
+            : name.includes(normalized)
+              ? 2
+              : description.includes(normalized)
+                ? 3
+                : -1;
+    if (rank >= 0) ranked.push({ skill, rank });
+  }
+  return ranked
+    .sort(
+      (left, right) => left.rank - right.rank || left.skill.name.localeCompare(right.skill.name),
+    )
+    .map(({ skill }) => skill);
+}
+
+export function botToolPolicyAllowsCapability(
+  policy: {
+    readonly allowedCapabilities?: ReadonlyArray<BotToolCapability> | undefined;
+    readonly deniedCapabilities?: ReadonlyArray<BotToolCapability> | undefined;
+  },
+  capability: BotToolCapability,
+): boolean {
+  if (policy.deniedCapabilities?.includes(capability) === true) return false;
+  return (
+    policy.allowedCapabilities === undefined || policy.allowedCapabilities.includes(capability)
+  );
+}
+
+export interface BotToolPolicySummary {
+  readonly readOnly: boolean;
+  readonly allowedCapabilities: ReadonlyArray<BotToolCapability>;
+  readonly deniedCapabilities: ReadonlyArray<BotToolCapability>;
+  readonly allowsAllCapabilities: boolean;
+  readonly restrictsTools: boolean;
+  readonly restrictsMcpServers: boolean;
+}
+
+export function summarizeBotToolPolicy(
+  policy: BotToolPolicy | EffectiveBotToolPolicy,
+): BotToolPolicySummary {
+  const deniedCapabilities = [...(policy.deniedCapabilities ?? [])];
+  const denied = new Set(deniedCapabilities);
+  const requested = policy.allowedCapabilities ?? BOT_TOOL_CAPABILITIES;
+  const allowedCapabilities = BOT_TOOL_CAPABILITIES.filter(
+    (capability) => requested.includes(capability) && !denied.has(capability),
+  );
+  return {
+    readOnly: policy.readOnly === true,
+    allowedCapabilities,
+    deniedCapabilities,
+    allowsAllCapabilities: allowedCapabilities.length === BOT_TOOL_CAPABILITIES.length,
+    restrictsTools: policy.allowedTools !== undefined,
+    restrictsMcpServers: policy.allowedMcpServers !== undefined,
+  };
+}
+
+export function botGroupsForBot<TGroup extends Pick<BotGroup, "memberBotIds">>(
+  groups: ReadonlyArray<TGroup>,
+  botId: BotId,
+): ReadonlyArray<TGroup> {
+  return groups.filter((group) => group.memberBotIds.includes(botId));
+}
+
+export function botGroupRoomsForGroup<TRoom extends Pick<BotGroupRoom, "groupId">>(
+  rooms: ReadonlyArray<TRoom>,
+  groupId: BotGroupId,
+): ReadonlyArray<TRoom> {
+  return rooms.filter((room) => room.groupId === groupId);
+}
+
+export function botGroupRoomViewsForGroup<
+  TView extends { readonly room: Pick<BotGroupRoom, "groupId"> },
+>(views: ReadonlyArray<TView>, groupId: BotGroupId): ReadonlyArray<TView> {
+  return views.filter((view) => view.room.groupId === groupId);
+}
+
+export function botGroupItemsForGroup<TItem extends Pick<BotGroupItem, "groupId">>(
+  items: ReadonlyArray<TItem>,
+  groupId: BotGroupId,
+): ReadonlyArray<TItem> {
+  return items.filter((item) => item.groupId === groupId);
+}
+
+/** Group-scoped items apply to every room; room-scoped items only to their room. */
+export function botGroupItemsForRoom<TItem extends Pick<BotGroupItem, "roomId">>(
+  items: ReadonlyArray<TItem>,
+  roomId: BotGroupRoomId,
+): ReadonlyArray<TItem> {
+  return items.filter((item) => item.roomId === undefined || item.roomId === roomId);
+}
+
+export function botGroupItemsAssignedToBot<TItem extends Pick<BotGroupItem, "assignee">>(
+  items: ReadonlyArray<TItem>,
+  botId: BotId,
+): ReadonlyArray<TItem> {
+  return items.filter((item) => item.assignee.kind === "bot" && item.assignee.botId === botId);
+}
+
+export function botGroupMemberNameMap(
+  members: ReadonlyArray<Pick<BotGroupMember, "botId" | "name">>,
+  additionalBots: ReadonlyArray<Pick<Bot, "id" | "name">> = [],
+): ReadonlyMap<BotId, string> {
+  const names = new Map<BotId, string>();
+  for (const bot of additionalBots) names.set(bot.id, bot.name);
+  for (const member of members) names.set(member.botId, member.name);
+  return names;
+}
+
+export function resolveBotGroupMemberName(
+  botId: BotId,
+  members: ReadonlyArray<Pick<BotGroupMember, "botId" | "name">>,
+  additionalBots: ReadonlyArray<Pick<Bot, "id" | "name">> = [],
+): string {
+  return botGroupMemberNameMap(members, additionalBots).get(botId) ?? botId;
+}
+
+export const BOT_GROUP_MEMBER_EXECUTION_STATUSES: ReadonlyArray<BotGroupMemberExecutionStatus> = [
+  "idle",
+  "queued",
+  "running",
+  "needs_you",
+  "waiting",
+];
+
+/** Keeps the newest state per bot when merged updates repeat a member. */
+export function indexBotGroupMemberExecutionStates(
+  states: ReadonlyArray<BotGroupMemberExecutionState>,
+): ReadonlyMap<BotId, BotGroupMemberExecutionState> {
+  const byBot = new Map<BotId, BotGroupMemberExecutionState>();
+  for (const state of states) {
+    const existing = byBot.get(state.botId);
+    if (
+      existing === undefined ||
+      (state.updatedAt ?? "").localeCompare(existing.updatedAt ?? "") >= 0
+    ) {
+      byBot.set(state.botId, state);
+    }
+  }
+  return byBot;
+}
+
+export function botGroupMemberExecutionStates(
+  memberBotIds: ReadonlyArray<BotId>,
+  states: ReadonlyArray<BotGroupMemberExecutionState>,
+): ReadonlyArray<BotGroupMemberExecutionState> {
+  const byBot = indexBotGroupMemberExecutionStates(states);
+  return memberBotIds.map((botId) => byBot.get(botId) ?? { botId, status: "idle" });
+}
+
+export function isBotGroupMemberBusyStatus(status: BotGroupMemberExecutionStatus): boolean {
+  return status !== "idle";
+}
+
+/** Ranks group member names for a mention picker, mirroring `matchBotMentionCandidates`. */
+export function matchBotGroupMemberMentionCandidates<
+  TMember extends Pick<BotGroupMember, "botId" | "name">,
+>(members: ReadonlyArray<TMember>, query: string): ReadonlyArray<TMember> {
+  const normalized = query.trim().toLowerCase().replace(/^@/, "");
+  if (normalized.length === 0) {
+    return [...members].sort((left, right) => left.name.localeCompare(right.name));
+  }
+  const ranked: Array<{ readonly member: TMember; readonly rank: number }> = [];
+  for (const member of members) {
+    const name = member.name.toLowerCase();
+    const botId = member.botId.toLowerCase();
+    const rank =
+      name === normalized || botId === normalized
+        ? 0
+        : name.startsWith(normalized)
+          ? 1
+          : botId.startsWith(normalized)
+            ? 2
+            : name.includes(normalized) || botId.includes(normalized)
+              ? 3
+              : -1;
+    if (rank >= 0) ranked.push({ member, rank });
+  }
+  return ranked
+    .sort(
+      (left, right) => left.rank - right.rank || left.member.name.localeCompare(right.member.name),
+    )
+    .map(({ member }) => member);
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Mirrors the server's @name parsing so composer previews match the members a send triggers. */
+export function parseBotGroupMentions(
+  text: string,
+  members: ReadonlyArray<Pick<BotGroupMember, "botId" | "name">>,
+): ReadonlyArray<BotId> {
+  const sorted = [...members].sort((left, right) => right.name.length - left.name.length);
+  const matched: Array<{
+    readonly botId: BotId;
+    readonly start: number;
+    readonly end: number;
+  }> = [];
+  for (const member of sorted) {
+    const name = member.name.trim();
+    if (name.length === 0) continue;
+    const pattern = new RegExp(`(^|[^A-Za-z0-9_.-])@${escapeRegExp(name)}(?![A-Za-z0-9_.-])`, "gi");
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(text)) !== null) {
+      const start = match.index + match[1]!.length;
+      const end = start + 1 + name.length;
+      if (matched.some((existing) => start < existing.end && end > existing.start)) continue;
+      matched.push({ botId: member.botId, start, end });
+    }
+  }
+  const ids = new Set(matched.map((entry) => entry.botId));
+  return members.map((member) => member.botId).filter((botId) => ids.has(botId));
 }
