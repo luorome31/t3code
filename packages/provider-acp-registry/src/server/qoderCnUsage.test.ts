@@ -331,10 +331,108 @@ describe("Qoder CN usage format", () => {
     expect(qoderCnUsageFormat.parseLine("not-json", state)).toEqual([]);
   });
 
+  it("resolves the selected model from runtime-config when assistant messages report auto", () => {
+    const state = { model: "" };
+    expect(
+      parseLine(
+        {
+          type: "assistant",
+          timestamp: "2026-06-01T10:00:00.000Z",
+          message: {
+            id: "unknown-auto",
+            role: "assistant",
+            model: "auto",
+            usage: { input_tokens: 10, output_tokens: 2 },
+          },
+        },
+        state,
+      )[0]?.model,
+    ).toBe("auto");
+
+    expect(
+      parseLine({ type: "runtime-config", sessionId: "session-1", model: "dfmodel" }, state),
+    ).toEqual([]);
+    expect(state.model).toBe("dfmodel");
+    const records = parseLine(
+      {
+        type: "assistant",
+        timestamp: "2026-06-01T10:00:01.000Z",
+        session_id: "session-1",
+        message: {
+          id: "message-1",
+          role: "assistant",
+          model: "auto",
+          usage: { request_id: "request-1", input_tokens: 100, output_tokens: 10 },
+        },
+      },
+      state,
+    );
+    expect(records[0]).toMatchObject({
+      model: "dfmodel",
+      rateModel: "deepseek/deepseek-flash",
+      dedupeKey: JSON.stringify(["qodercn", "message", "message-1"]),
+    });
+    expect(state.model).toBe("dfmodel");
+
+    expect(
+      parseLine({ type: "runtime-config", sessionId: "session-1", model: "auto" }, state),
+    ).toEqual([]);
+    const switched = parseLine(
+      {
+        type: "assistant",
+        timestamp: "2026-06-01T10:00:02.000Z",
+        session_id: "session-1",
+        message: {
+          id: "message-2",
+          role: "assistant",
+          model: "auto",
+          usage: { input_tokens: 20, output_tokens: 3 },
+        },
+      },
+      state,
+    );
+    expect(switched[0]?.model).toBe("auto");
+    expect(switched[0]?.rateModel).toBeUndefined();
+  });
+
+  it("uses businessModelKey from user records for subagent transcripts without runtime-config", () => {
+    const state = { model: "" };
+    expect(
+      parseLine(
+        {
+          type: "user",
+          uuid: "user-1",
+          message: { role: "user", content: "hello" },
+          businessModelKey: "qfmodel",
+          businessIdentity: { model_key: "qfmodel" },
+        },
+        state,
+      ),
+    ).toEqual([]);
+    const records = parseLine(
+      {
+        type: "assistant",
+        timestamp: "2026-06-01T10:00:00.000Z",
+        message: {
+          id: "message-1",
+          role: "assistant",
+          model: "auto",
+          usage: { input_tokens: 50, output_tokens: 5 },
+        },
+      },
+      state,
+    );
+    expect(records[0]).toMatchObject({
+      model: "qfmodel",
+      rateModel: "dashscope/qwen3.8-flash",
+    });
+  });
+
   it("maps Qoder model aliases to explicit API rate models and leaves generic aliases unpriced", () => {
     expect(qoderCnRateModel("qmodel_latest")).toBe("dashscope/qwen4-max");
     expect(qoderCnRateModel(" QMODEL_38MAX ")).toBe("dashscope/qwen3.8-max");
     expect(qoderCnRateModel("qfmodel")).toBe("dashscope/qwen3.8-flash");
+    expect(qoderCnRateModel("dfmodel")).toBe("deepseek/deepseek-flash");
     expect(qoderCnRateModel("mmodel")).toBe("minimax/MiniMax-M3.1-Flash");
     expect(qoderCnRateModel("xmodel")).toBe("xiaomi_mimo/mimo-v2.6-pro");
     expect(qoderCnRateModel("auto")).toBe("auto");

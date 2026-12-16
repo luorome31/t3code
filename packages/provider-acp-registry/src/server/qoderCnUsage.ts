@@ -55,6 +55,11 @@ function sessionIdOf(record: Record<string, unknown>): string {
   return nonEmptyString(record.sessionId) ?? nonEmptyString(record.session_id) ?? "";
 }
 
+function businessModelOf(record: Record<string, unknown>): string | undefined {
+  const identity = asObject(record.businessIdentity);
+  return nonEmptyString(record.businessModelKey) ?? nonEmptyString(identity?.model_key);
+}
+
 function usageSpeed(usage: Record<string, unknown>): UsageSpeed {
   const speed = nonEmptyString(usage.speed)?.toLowerCase();
   return speed === "fast" || speed === "ultrafast" ? speed : "standard";
@@ -101,11 +106,25 @@ function parseRecord(parsed: unknown, state: QoderCnScanState): readonly UsageRe
   const type = record.type;
   const message = asObject(record.message);
 
+  if (type === "runtime-config") {
+    const configured = nonEmptyString(record.model);
+    if (configured !== undefined) state.model = configured;
+    return [];
+  }
+
+  if (type === "user") {
+    const configured = businessModelOf(record);
+    if (configured !== undefined) state.model = configured;
+    return [];
+  }
+
   if (type === "assistant") {
     const rawModel = nonEmptyString(message?.model);
     if (rawModel === "<synthetic>") return [];
-    if (rawModel !== undefined) state.model = rawModel;
-    const model = rawModel ?? state.model;
+    // Newer Qoder CN CLIs stamp "auto" on assistant messages regardless of the selected model.
+    const placeholder = rawModel !== undefined && rawModel.toLowerCase() === "auto";
+    if (rawModel !== undefined && !placeholder) state.model = rawModel;
+    const model = placeholder ? state.model || (rawModel ?? "") : (rawModel ?? state.model);
     if (model.length === 0) return [];
     const timestampMs = parseTimestampMs(record.timestamp);
     if (timestampMs === null) return [];
@@ -207,9 +226,12 @@ export const qoderCnUsageFormat: TranscriptUsageFormat<QoderCnScanState> = {
     modelRequestIds: true,
     compactUsage: true,
     usage: true,
+    model: true,
+    businessModelKey: true,
+    businessIdentity: { model_key: true },
     message: { id: true, model: true, usage: true },
   },
-  usageMarkers: ['"model"', '"usage"', '"compactUsage"'],
+  usageMarkers: ['"model"', '"usage"', '"compactUsage"', '"businessModelKey"', '"model_key"'],
   parseLine: (line, state) => {
     let parsed: unknown;
     try {
