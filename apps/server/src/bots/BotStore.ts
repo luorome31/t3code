@@ -1,0 +1,885 @@
+import {
+  BOT_CONTEXT_MEMORY_MAX_CHARS,
+  BOT_CONTEXT_SOUL_MAX_CHARS,
+  BOT_MEMORY_MAX_CHARS,
+  BOT_SOUL_MAX_CHARS,
+  BotError,
+  BotSettings,
+  ModelSelection,
+  OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  isBotError,
+  type Bot,
+  type BotContextSnapshot,
+  type BotDeleteInput,
+  type BotDeleteResult,
+  type BotGetResult,
+  type BotHomeFile,
+  type BotHomeFileKind,
+  type BotHomeFileReadInput,
+  type BotHomeFileRevision,
+  type BotHomeFileRevisionsInput,
+  type BotHomeFileRevisionsResult,
+  type BotHomeFileWriteInput,
+  type BotId,
+  type BotListResult,
+  type BotMutationResult,
+  type BotThreadAssociation,
+  type BotThreadKind,
+  type BotUpsertServiceInput,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Digest from "effect/crypto/Digest";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as ServerConfig from "../config.ts";
+
+interface BotRow {
+  readonly bot_id: string;
+  readonly name: string;
+  readonly purpose: string;
+  readonly home_project_id: string;
+  readonly model_selection_json: string;
+  readonly runtime_mode: string;
+  readonly interaction_mode: string;
+  readonly workspace_strategy_json: string;
+  readonly settings_json: string;
+  readonly home_thread_id: string | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+interface BotHomeRevisionRow {
+  readonly bot_id: string;
+  readonly kind: string;
+  readonly revision: number;
+  readonly content: string;
+  readonly content_hash: string;
+  readonly created_at: string;
+  readonly source: string;
+  readonly thread_id: string | null;
+}
+
+interface BotThreadRow {
+  readonly thread_id: string;
+  readonly bot_id: string;
+  readonly kind: string;
+  readonly context_hash: string | null;
+  readonly updated_at: string;
+}
+
+const botNotFound = (botId?: BotId) =>
+  new BotError({ reason: "not_found", ...(botId === undefined ? {} : { botId }) });
+
+const storageError = (cause: unknown, botId?: BotId) =>
+  new BotError({
+    reason: "storage",
+    ...(botId === undefined ? {} : { botId }),
+    cause,
+  });
+
+const mapBotError = (botId?: BotId) => (cause: unknown) =>
+  isBotError(cause) ? cause : storageError(cause, botId);
+
+const decodeModelSelectionJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ModelSelection));
+const decodeWorkspaceStrategyJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(OrchestrationV2ThreadLaunchWorkspaceStrategy),
+);
+const decodeSettingsJson = Schema.decodeUnknownEffect(Schema.fromJsonString(BotSettings));
+const encodeModelSelectionJson = Schema.encodeEffect(Schema.fromJsonString(ModelSelection));
+const encodeWorkspaceStrategyJson = Schema.encodeEffect(
+  Schema.fromJsonString(OrchestrationV2ThreadLaunchWorkspaceStrategy),
+);
+const encodeSettingsJson = Schema.encodeEffect(Schema.fromJsonString(BotSettings));
+
+const toRevision = (row: BotHomeRevisionRow): BotHomeFileRevision => ({
+  botId: row.bot_id as BotId,
+  kind: row.kind as BotHomeFileKind,
+  revision: row.revision as BotHomeFileRevision["revision"],
+  content: row.content,
+  contentHash: row.content_hash,
+  createdAt: row.created_at,
+  source: row.source as BotHomeFileRevision["source"],
+  ...(row.thread_id === null ? {} : { threadId: row.thread_id as ThreadId }),
+});
+
+const toAssociation = (row: BotThreadRow): BotThreadAssociation => ({
+  botId: row.bot_id as BotId,
+  threadId: row.thread_id as ThreadId,
+  kind: row.kind as BotThreadKind,
+  contextHash: row.context_hash,
+  updatedAt: row.updated_at,
+});
+
+const iso = (value: DateTime.DateTime) => DateTime.formatIso(DateTime.toUtc(value));
+
+const truncateContextText = (content: string, max: number) => {
+  const chars = Array.from(content);
+  if (chars.length <= max) return { content, truncated: false };
+  return {
+    content: `${chars.slice(0, max).join("")}\n[… truncated]`,
+    truncated: true,
+  };
+};
+
+const lengthPrefixed = (parts: ReadonlyArray<string>) =>
+  parts.map((part) => `${part.length}:${part}`).join("|");
+
+const HOME_REVISION_LIST_LIMIT = 50;
+
+export class BotStore extends Context.Service<
+  BotStore,
+  {
+    readonly list: () => Effect.Effect<BotListResult, BotError>;
+    readonly get: (botId: BotId) => Effect.Effect<BotGetResult, BotError>;
+    readonly find: (botId: BotId) => Effect.Effect<Bot | null, BotError>;
+    readonly subscribe: () => Stream.Stream<BotListResult, BotError>;
+    readonly upsert: (
+      input: BotUpsertServiceInput & { readonly id: BotId },
+    ) => Effect.Effect<BotMutationResult, BotError>;
+    readonly delete: (input: BotDeleteInput) => Effect.Effect<BotDeleteResult, BotError>;
+    readonly readHomeFile: (input: BotHomeFileReadInput) => Effect.Effect<BotHomeFile, BotError>;
+    readonly writeHomeFile: (input: BotHomeFileWriteInput) => Effect.Effect<BotHomeFile, BotError>;
+    readonly appendMemory: (input: {
+      readonly botId: BotId;
+      readonly text: string;
+      readonly threadId?: ThreadId;
+    }) => Effect.Effect<BotHomeFile, BotError>;
+    readonly listRevisions: (
+      input: BotHomeFileRevisionsInput,
+    ) => Effect.Effect<BotHomeFileRevisionsResult, BotError>;
+    readonly contextSnapshot: (botId: BotId) => Effect.Effect<BotContextSnapshot, BotError>;
+    readonly findThreadAssociation: (
+      threadId: ThreadId,
+    ) => Effect.Effect<BotThreadAssociation | null, BotError>;
+    readonly recordThreadAssociation: (input: {
+      readonly threadId: ThreadId;
+      readonly botId: BotId;
+      readonly kind: BotThreadKind;
+      readonly contextHash?: string | null;
+    }) => Effect.Effect<void, BotError>;
+    readonly removeThreadAssociation: (threadId: ThreadId) => Effect.Effect<void, BotError>;
+    readonly setHomeThread: (input: {
+      readonly botId: BotId;
+      readonly threadId: ThreadId | null;
+      readonly contextHash?: string;
+    }) => Effect.Effect<void, BotError>;
+  }
+>()("t3/bots/BotStore") {}
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const config = yield* ServerConfig.ServerConfig;
+  const digest = yield* Digest.Digest;
+  const locks = yield* KeyedLock.make<BotId>();
+  const changesPubSub = yield* PubSub.sliding<void>(1);
+  const botsRoot = path.join(config.stateDir, "bots");
+
+  const hashText = (text: string) =>
+    digest
+      .digestHex(Digest.sha256, new TextEncoder().encode(text))
+      .pipe(Effect.mapError((cause) => storageError(cause)));
+
+  const notifyChanged = PubSub.publish(changesPubSub, undefined).pipe(Effect.asVoid);
+
+  const writeAtomically = (filePath: string, contents: string) =>
+    writeFileStringAtomically({ filePath, contents }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+    );
+
+  const botHomeDir = (botId: BotId) => {
+    const dir = path.resolve(botsRoot, botId);
+    if (path.dirname(dir) !== path.resolve(botsRoot) || path.basename(dir) !== botId) {
+      return null;
+    }
+    return dir;
+  };
+
+  const requireBotHomeDir = Effect.fn("BotStore.requireBotHomeDir")(function* (botId: BotId) {
+    const dir = botHomeDir(botId);
+    if (dir === null) return yield* new BotError({ reason: "path_unsafe" });
+    return dir;
+  });
+
+  const prepareRoot = Effect.fn("BotStore.prepareRoot")(
+    function* () {
+      yield* fs.makeDirectory(botsRoot, { recursive: true });
+      return yield* fs.realPath(botsRoot);
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
+  const ensureBotDir = Effect.fn("BotStore.ensureBotDir")(
+    function* (botId: BotId) {
+      const dir = yield* requireBotHomeDir(botId);
+      const realRoot = yield* prepareRoot();
+      yield* fs.makeDirectory(dir, { recursive: true });
+      const info = yield* fs.lstat(dir);
+      if (info.type !== "Directory") {
+        return yield* new BotError({ reason: "path_unsafe", botId });
+      }
+      const realDir = yield* fs.realPath(dir);
+      if (realDir !== path.join(realRoot, botId)) {
+        return yield* new BotError({ reason: "path_unsafe", botId });
+      }
+      return dir;
+    },
+    (effect, botId) => effect.pipe(Effect.mapError(mapBotError(botId))),
+  );
+
+  const lstatOptional = (target: string) =>
+    fs
+      .lstat(target)
+      .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(null)));
+
+  const pathExists = (target: string) =>
+    lstatOptional(target).pipe(Effect.map((info) => info !== null));
+
+  const checkBotDir = Effect.fn("BotStore.checkBotDir")(
+    function* (botId: BotId) {
+      const dir = yield* requireBotHomeDir(botId);
+      if (!(yield* pathExists(botsRoot))) return null;
+      const realRoot = yield* fs.realPath(botsRoot);
+      if (!(yield* pathExists(dir))) return null;
+      const info = yield* fs.lstat(dir);
+      if (info.type !== "Directory") {
+        return yield* new BotError({ reason: "path_unsafe", botId });
+      }
+      const realDir = yield* fs.realPath(dir);
+      if (realDir !== path.join(realRoot, botId)) {
+        return yield* new BotError({ reason: "path_unsafe", botId });
+      }
+      return dir;
+    },
+    (effect, botId) => effect.pipe(Effect.mapError(mapBotError(botId))),
+  );
+
+  const assertWritableFile = Effect.fn("BotStore.assertWritableFile")(
+    function* (filePath: string, botId: BotId) {
+      const info = yield* lstatOptional(filePath);
+      if (info === null) return false;
+      if (info.type !== "File") {
+        return yield* new BotError({ reason: "path_unsafe", botId });
+      }
+      return true;
+    },
+    (effect, _filePath, botId) => effect.pipe(Effect.mapError(mapBotError(botId))),
+  );
+
+  const findRow = (botId: BotId) =>
+    sql<BotRow>`
+      SELECT bot_id, name, purpose, home_project_id, model_selection_json, runtime_mode,
+        interaction_mode, workspace_strategy_json, settings_json, home_thread_id,
+        created_at, updated_at
+      FROM bots WHERE bot_id = ${botId}
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => storageError(cause, botId)),
+    );
+
+  const readLatestRevision = (botId: BotId, kind: BotHomeFileKind) =>
+    sql<BotHomeRevisionRow>`
+      SELECT bot_id, kind, revision, content, content_hash, created_at, source, thread_id
+      FROM bot_home_revisions
+      WHERE bot_id = ${botId} AND kind = ${kind}
+      ORDER BY revision DESC LIMIT 1
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => storageError(cause, botId)),
+    );
+
+  const decodeBotRow = Effect.fnUntraced(
+    function* (row: BotRow) {
+      const modelSelection = yield* decodeModelSelectionJson(row.model_selection_json);
+      const workspaceStrategy = yield* decodeWorkspaceStrategyJson(row.workspace_strategy_json);
+      const settings = yield* decodeSettingsJson(row.settings_json);
+      return {
+        id: row.bot_id as BotId,
+        name: row.name,
+        purpose: row.purpose,
+        homeProjectId: row.home_project_id as Bot["homeProjectId"],
+        modelSelection,
+        runtimeMode: row.runtime_mode as Bot["runtimeMode"],
+        interactionMode: row.interaction_mode as Bot["interactionMode"],
+        workspaceStrategy,
+        settings,
+        homeThreadId: row.home_thread_id as ThreadId | null,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      } satisfies Bot;
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
+  const readFileLocked = Effect.fn("BotStore.readFileLocked")(
+    function* (bot: Bot, kind: BotHomeFileKind) {
+      const dir = yield* checkBotDir(bot.id);
+      let content = "";
+      if (dir !== null) {
+        const filePath = path.join(dir, `${kind}.md`);
+        const info = yield* lstatOptional(filePath);
+        if (info !== null) {
+          if (info.type !== "File") {
+            return yield* new BotError({ reason: "path_unsafe", botId: bot.id });
+          }
+          content = yield* fs.readFileString(filePath);
+        }
+      }
+      const revisions = yield* readLatestRevision(bot.id, kind);
+      const latest = revisions[0];
+      const contentHash = yield* hashText(content);
+      return {
+        botId: bot.id,
+        kind,
+        content,
+        revision: latest?.revision ?? 0,
+        contentHash,
+        updatedAt: latest?.created_at ?? bot.updatedAt,
+      } satisfies BotHomeFile;
+    },
+    (effect, bot) => effect.pipe(Effect.mapError(mapBotError(bot.id))),
+  );
+
+  const readBot = Effect.fn("BotStore.readBot")(
+    function* (botId: BotId) {
+      const rows = yield* findRow(botId);
+      const row = rows[0];
+      if (row === undefined) return yield* botNotFound(botId);
+      return yield* decodeBotRow(row);
+    },
+    (effect, botId) => effect.pipe(Effect.mapError(mapBotError(botId))),
+  );
+
+  const listThreads = (botId?: BotId) =>
+    sql<BotThreadRow>`
+      SELECT thread_id, bot_id, kind, context_hash, updated_at
+      FROM bot_threads
+      ${botId === undefined ? sql`` : sql`WHERE bot_id = ${botId}`}
+      ORDER BY bot_id ASC, updated_at DESC, thread_id ASC
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => storageError(cause, botId)),
+    );
+
+  const list = Effect.fn("BotStore.list")(
+    function* () {
+      const rows = yield* sql<BotRow>`
+        SELECT bot_id, name, purpose, home_project_id, model_selection_json, runtime_mode,
+          interaction_mode, workspace_strategy_json, settings_json, home_thread_id,
+          created_at, updated_at
+        FROM bots ORDER BY created_at ASC, bot_id ASC
+      `.pipe(NodeSqliteClient.readOnly);
+      const bots = yield* Effect.forEach(rows, decodeBotRow, { concurrency: 1 });
+      const threadRows = yield* listThreads();
+      return {
+        bots,
+        threads: threadRows.map(toAssociation),
+      } satisfies BotListResult;
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
+  const find = Effect.fn("BotStore.find")(
+    function* (botId: BotId) {
+      const rows = yield* findRow(botId);
+      const row = rows[0];
+      return row === undefined ? null : yield* decodeBotRow(row);
+    },
+    (effect, botId) => effect.pipe(Effect.mapError(mapBotError(botId))),
+  );
+
+  const get = Effect.fn("BotStore.get")(
+    function* (botId: BotId) {
+      const bot = yield* readBot(botId);
+      const threads = (yield* listThreads(botId)).map(toAssociation);
+      return yield* locks.withLock(
+        botId,
+        Effect.gen(function* () {
+          const soul = yield* readFileLocked(bot, "soul");
+          const memory = yield* readFileLocked(bot, "memory");
+          return { bot, threads, soul, memory } satisfies BotGetResult;
+        }),
+      );
+    },
+    (effect, botId) => effect.pipe(Effect.mapError(mapBotError(botId))),
+  );
+
+  const subscribe = () =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(changesPubSub);
+        return Stream.concat(
+          Stream.fromEffect(list()),
+          Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => list())),
+        );
+      }),
+    );
+
+  const upsert = Effect.fn("BotStore.upsert")(
+    function* (input: BotUpsertServiceInput & { readonly id: BotId }) {
+      const botId = input.id;
+      const rows = yield* findRow(botId);
+      const existing = rows[0] === undefined ? null : yield* decodeBotRow(rows[0]);
+      if (input.requireExisting === true && existing === null) {
+        return yield* botNotFound(botId);
+      }
+      const now = iso(yield* DateTime.now);
+      const settings = input.settings ?? existing?.settings ?? {};
+      const bot: Bot = {
+        id: botId,
+        name: input.name,
+        purpose: input.purpose,
+        homeProjectId: input.homeProjectId,
+        modelSelection: input.modelSelection,
+        runtimeMode: input.runtimeMode,
+        interactionMode: input.interactionMode,
+        workspaceStrategy: input.workspaceStrategy,
+        settings,
+        homeThreadId:
+          existing !== null && existing.homeProjectId === input.homeProjectId
+            ? (existing.homeThreadId ?? null)
+            : null,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      };
+      const modelSelectionJson = yield* encodeModelSelectionJson(bot.modelSelection);
+      const workspaceStrategyJson = yield* encodeWorkspaceStrategyJson(bot.workspaceStrategy);
+      const settingsJson = yield* encodeSettingsJson(settings);
+      yield* locks.withLock(
+        botId,
+        Effect.gen(function* () {
+          const dir = yield* requireBotHomeDir(botId);
+          const dirExisted = yield* pathExists(dir);
+          yield* ensureBotDir(botId);
+          const save = Effect.gen(function* () {
+            yield* sql`
+              INSERT INTO bots (
+                bot_id, name, purpose, home_project_id, model_selection_json, runtime_mode,
+                interaction_mode, workspace_strategy_json, settings_json, home_thread_id,
+                created_at, updated_at
+              )
+              VALUES (
+                ${bot.id}, ${bot.name}, ${bot.purpose}, ${bot.homeProjectId},
+                ${modelSelectionJson}, ${bot.runtimeMode}, ${bot.interactionMode},
+                ${workspaceStrategyJson}, ${settingsJson},
+                ${bot.homeThreadId ?? null}, ${bot.createdAt}, ${bot.updatedAt}
+              )
+              ON CONFLICT (bot_id) DO UPDATE SET
+                name = excluded.name,
+                purpose = excluded.purpose,
+                home_project_id = excluded.home_project_id,
+                model_selection_json = excluded.model_selection_json,
+                runtime_mode = excluded.runtime_mode,
+                interaction_mode = excluded.interaction_mode,
+                workspace_strategy_json = excluded.workspace_strategy_json,
+                settings_json = excluded.settings_json,
+                home_thread_id = excluded.home_thread_id,
+                updated_at = excluded.updated_at
+            `;
+            if (existing !== null && existing.homeProjectId !== input.homeProjectId) {
+              yield* sql`
+                DELETE FROM bot_threads
+                WHERE bot_id = ${botId} AND kind = 'home'
+              `;
+              yield* sql`
+                UPDATE scheduled_tasks SET bot_id = NULL WHERE bot_id = ${botId}
+              `;
+            }
+          });
+          yield* save.pipe(
+            Effect.catch((cause) =>
+              dirExisted
+                ? Effect.fail(cause)
+                : fs
+                    .remove(dir, { recursive: true, force: true })
+                    .pipe(Effect.ignore, Effect.andThen(Effect.fail(cause))),
+            ),
+          );
+        }),
+      );
+      yield* notifyChanged;
+      return { bot } satisfies BotMutationResult;
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.id))),
+  );
+
+  const deleteBot = Effect.fn("BotStore.delete")(
+    function* (input: BotDeleteInput) {
+      const botId = input.botId;
+      yield* locks.withLock(
+        botId,
+        Effect.gen(function* () {
+          const rows = yield* findRow(botId);
+          if (rows[0] === undefined) return yield* botNotFound(botId);
+          const dir = yield* checkBotDir(botId);
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`UPDATE scheduled_tasks SET bot_id = NULL WHERE bot_id = ${botId}`;
+              yield* sql`DELETE FROM bot_home_revisions WHERE bot_id = ${botId}`;
+              yield* sql`DELETE FROM bot_threads WHERE bot_id = ${botId}`;
+              yield* sql`DELETE FROM bots WHERE bot_id = ${botId}`;
+            }),
+          );
+          if (dir !== null) {
+            yield* fs.remove(dir, { recursive: true, force: true }).pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Could not remove deleted bot home directory.", {
+                  botId,
+                  cause,
+                }),
+              ),
+            );
+          }
+        }),
+      );
+      yield* notifyChanged;
+      return { botId } satisfies BotDeleteResult;
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const readHomeFile = Effect.fn("BotStore.readHomeFile")(
+    function* (input: BotHomeFileReadInput) {
+      const bot = yield* readBot(input.botId);
+      return yield* locks.withLock(input.botId, readFileLocked(bot, input.kind));
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const writeHomeFile = Effect.fn("BotStore.writeHomeFile")(
+    function* (input: BotHomeFileWriteInput) {
+      const botId = input.botId;
+      const kind = input.kind;
+      return yield* locks.withLock(
+        botId,
+        Effect.gen(function* () {
+          const bot = yield* readBot(botId);
+          const maxChars = kind === "soul" ? BOT_SOUL_MAX_CHARS : BOT_MEMORY_MAX_CHARS;
+          if (Array.from(input.content).length > maxChars) {
+            return yield* new BotError({ reason: "file_too_large", botId });
+          }
+          const current = yield* readFileLocked(bot, kind);
+          if (input.expectedRevision !== undefined && input.expectedRevision !== current.revision) {
+            return yield* new BotError({ reason: "revision_conflict", botId });
+          }
+          const dir = yield* ensureBotDir(botId);
+          const filePath = path.join(dir, `${kind}.md`);
+          const existed = yield* assertWritableFile(filePath, botId);
+          const previous = existed ? yield* fs.readFileString(filePath) : null;
+          const now = iso(yield* DateTime.now);
+          const revision = current.revision + 1;
+          const contentHash = yield* hashText(input.content);
+          const wrote = yield* Ref.make(false);
+          yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                yield* sql`
+                  INSERT INTO bot_home_revisions (
+                    bot_id, kind, revision, content, content_hash, created_at, source, thread_id
+                  )
+                  VALUES (${botId}, ${kind}, ${revision}, ${input.content}, ${contentHash}, ${now}, 'user', NULL)
+                `;
+                yield* sql`UPDATE bots SET updated_at = ${now} WHERE bot_id = ${botId}`;
+                yield* writeAtomically(filePath, input.content);
+                yield* Ref.set(wrote, true);
+              }),
+            )
+            .pipe(
+              Effect.catch((cause) =>
+                Ref.get(wrote).pipe(
+                  Effect.flatMap((didWrite) =>
+                    didWrite
+                      ? (previous === null
+                          ? fs.remove(filePath, { force: true })
+                          : writeAtomically(filePath, previous)
+                        ).pipe(Effect.ignore, Effect.andThen(Effect.fail(cause)))
+                      : Effect.fail(cause),
+                  ),
+                ),
+              ),
+            );
+          yield* notifyChanged;
+          return {
+            botId,
+            kind,
+            content: input.content,
+            revision,
+            contentHash,
+            updatedAt: now,
+          } satisfies BotHomeFile;
+        }),
+      );
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const appendMemory = Effect.fn("BotStore.appendMemory")(
+    function* (input: {
+      readonly botId: BotId;
+      readonly text: string;
+      readonly threadId?: ThreadId;
+    }) {
+      const botId = input.botId;
+      return yield* locks.withLock(
+        botId,
+        Effect.gen(function* () {
+          const bot = yield* readBot(botId);
+          const current = yield* readFileLocked(bot, "memory");
+          const separator =
+            current.content.length === 0 || current.content.endsWith("\n") ? "" : "\n";
+          const next = `${current.content}${separator}${input.text}`;
+          if (Array.from(next).length > BOT_MEMORY_MAX_CHARS) {
+            return yield* new BotError({ reason: "file_too_large", botId });
+          }
+          const dir = yield* ensureBotDir(botId);
+          const filePath = path.join(dir, "memory.md");
+          const existed = yield* assertWritableFile(filePath, botId);
+          const previous = existed ? yield* fs.readFileString(filePath) : null;
+          const now = iso(yield* DateTime.now);
+          const revision = current.revision + 1;
+          const contentHash = yield* hashText(next);
+          const wrote = yield* Ref.make(false);
+          yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                yield* sql`
+                  INSERT INTO bot_home_revisions (
+                    bot_id, kind, revision, content, content_hash, created_at, source, thread_id
+                  )
+                  VALUES (${botId}, 'memory', ${revision}, ${next}, ${contentHash}, ${now}, 'agent',
+                    ${input.threadId ?? null})
+                `;
+                yield* sql`UPDATE bots SET updated_at = ${now} WHERE bot_id = ${botId}`;
+                yield* writeAtomically(filePath, next);
+                yield* Ref.set(wrote, true);
+              }),
+            )
+            .pipe(
+              Effect.catch((cause) =>
+                Ref.get(wrote).pipe(
+                  Effect.flatMap((didWrite) =>
+                    didWrite
+                      ? (previous === null
+                          ? fs.remove(filePath, { force: true })
+                          : writeAtomically(filePath, previous)
+                        ).pipe(Effect.ignore, Effect.andThen(Effect.fail(cause)))
+                      : Effect.fail(cause),
+                  ),
+                ),
+              ),
+            );
+          yield* notifyChanged;
+          return {
+            botId,
+            kind: "memory",
+            content: next,
+            revision,
+            contentHash,
+            updatedAt: now,
+          } satisfies BotHomeFile;
+        }),
+      );
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const listRevisions = Effect.fn("BotStore.listRevisions")(
+    function* (input: BotHomeFileRevisionsInput) {
+      yield* readBot(input.botId);
+      const rows = yield* sql<BotHomeRevisionRow>`
+        SELECT bot_id, kind, revision, content, content_hash, created_at, source, thread_id
+        FROM bot_home_revisions
+        WHERE bot_id = ${input.botId} AND kind = ${input.kind}
+        ORDER BY revision DESC
+        LIMIT ${HOME_REVISION_LIST_LIMIT}
+      `.pipe(NodeSqliteClient.readOnly);
+      return { revisions: rows.map(toRevision) } satisfies BotHomeFileRevisionsResult;
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const contextSnapshot = Effect.fn("BotStore.contextSnapshot")(
+    function* (botId: BotId) {
+      const bot = yield* readBot(botId);
+      return yield* locks.withLock(
+        botId,
+        Effect.gen(function* () {
+          const soulFile = yield* readFileLocked(bot, "soul");
+          const memoryFile = yield* readFileLocked(bot, "memory");
+          const soul = truncateContextText(soulFile.content, BOT_CONTEXT_SOUL_MAX_CHARS);
+          const memory = truncateContextText(memoryFile.content, BOT_CONTEXT_MEMORY_MAX_CHARS);
+          const snapshotBasis = {
+            botId: bot.id,
+            name: bot.name,
+            purpose: bot.purpose,
+            soul: { content: soul.content, revision: soulFile.revision },
+            memory: { content: memory.content, revision: memoryFile.revision },
+          };
+          const hash = yield* hashText(
+            lengthPrefixed([
+              snapshotBasis.botId,
+              snapshotBasis.name,
+              snapshotBasis.purpose,
+              String(snapshotBasis.soul.revision),
+              snapshotBasis.soul.content,
+              String(snapshotBasis.memory.revision),
+              snapshotBasis.memory.content,
+            ]),
+          );
+          return {
+            ...snapshotBasis,
+            hash,
+            truncated: soul.truncated || memory.truncated,
+          } satisfies BotContextSnapshot;
+        }),
+      );
+    },
+    (effect, botId) => effect.pipe(Effect.mapError(mapBotError(botId))),
+  );
+
+  const findThreadAssociation = Effect.fn("BotStore.findThreadAssociation")(
+    function* (threadId: ThreadId) {
+      const rows = yield* sql<BotThreadRow>`
+        SELECT thread_id, bot_id, kind, context_hash, updated_at
+        FROM bot_threads WHERE thread_id = ${threadId}
+      `.pipe(NodeSqliteClient.readOnly);
+      const row = rows[0];
+      return row === undefined ? null : toAssociation(row);
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
+  const recordThreadAssociation = Effect.fn("BotStore.recordThreadAssociation")(
+    function* (input: {
+      readonly threadId: ThreadId;
+      readonly botId: BotId;
+      readonly kind: BotThreadKind;
+      readonly contextHash?: string | null;
+    }) {
+      const now = iso(yield* DateTime.now);
+      yield* sql`
+        INSERT INTO bot_threads (thread_id, bot_id, kind, context_hash, updated_at)
+        VALUES (${input.threadId}, ${input.botId}, ${input.kind}, ${input.contextHash ?? null}, ${now})
+        ON CONFLICT (thread_id) DO UPDATE SET
+          bot_id = excluded.bot_id,
+          kind = CASE
+            WHEN bot_threads.bot_id = excluded.bot_id THEN bot_threads.kind
+            ELSE excluded.kind
+          END,
+          context_hash = COALESCE(excluded.context_hash, bot_threads.context_hash),
+          updated_at = excluded.updated_at
+        WHERE bot_threads.bot_id = excluded.bot_id
+      `;
+      const rows = yield* sql<{ readonly bot_id: string }>`
+        SELECT bot_id FROM bot_threads WHERE thread_id = ${input.threadId}
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) => storageError(cause, input.botId)),
+      );
+      if (rows[0]?.bot_id !== input.botId) {
+        return yield* new BotError({ reason: "bot_thread_conflict", botId: input.botId });
+      }
+      yield* notifyChanged;
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const removeThreadAssociation = Effect.fn("BotStore.removeThreadAssociation")(
+    function* (threadId: ThreadId) {
+      yield* sql`DELETE FROM bot_threads WHERE thread_id = ${threadId}`;
+      yield* notifyChanged;
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
+  const setHomeThread = Effect.fn("BotStore.setHomeThread")(
+    function* (input: {
+      readonly botId: BotId;
+      readonly threadId: ThreadId | null;
+      readonly contextHash?: string;
+    }) {
+      const now = iso(yield* DateTime.now);
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          if (input.threadId !== null && input.contextHash !== undefined) {
+            const existing = yield* sql<{ readonly bot_id: string }>`
+              SELECT bot_id FROM bot_threads WHERE thread_id = ${input.threadId}
+            `.pipe(
+              NodeSqliteClient.readOnly,
+              Effect.mapError((cause) => storageError(cause, input.botId)),
+            );
+            if (existing[0] !== undefined && existing[0].bot_id !== input.botId) {
+              return yield* new BotError({ reason: "bot_thread_conflict", botId: input.botId });
+            }
+          }
+          yield* sql`
+            UPDATE bots
+            SET home_thread_id = ${input.threadId}, updated_at = ${now}
+            WHERE bot_id = ${input.botId}
+          `;
+          if (input.threadId !== null && input.contextHash !== undefined) {
+            yield* sql`
+              INSERT INTO bot_threads (thread_id, bot_id, kind, context_hash, updated_at)
+              VALUES (${input.threadId}, ${input.botId}, 'home', ${input.contextHash}, ${now})
+              ON CONFLICT (thread_id) DO UPDATE SET
+                bot_id = excluded.bot_id,
+                kind = CASE
+                  WHEN bot_threads.bot_id = excluded.bot_id THEN bot_threads.kind
+                  ELSE excluded.kind
+                END,
+                context_hash = excluded.context_hash,
+                updated_at = excluded.updated_at
+              WHERE bot_threads.bot_id = excluded.bot_id
+            `;
+            const after = yield* sql<{ readonly bot_id: string }>`
+              SELECT bot_id FROM bot_threads WHERE thread_id = ${input.threadId}
+            `.pipe(
+              NodeSqliteClient.readOnly,
+              Effect.mapError((cause) => storageError(cause, input.botId)),
+            );
+            if (after[0]?.bot_id !== input.botId) {
+              return yield* new BotError({ reason: "bot_thread_conflict", botId: input.botId });
+            }
+          }
+        }),
+      );
+      yield* notifyChanged;
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  return BotStore.of({
+    list,
+    get,
+    find,
+    subscribe,
+    upsert,
+    delete: deleteBot,
+    readHomeFile,
+    writeHomeFile,
+    appendMemory,
+    listRevisions,
+    contextSnapshot,
+    findThreadAssociation,
+    recordThreadAssociation,
+    removeThreadAssociation,
+    setHomeThread,
+  });
+});
+
+export const layer = Layer.effect(BotStore, make);

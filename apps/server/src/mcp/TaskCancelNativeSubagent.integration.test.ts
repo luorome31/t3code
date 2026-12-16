@@ -1,3 +1,4 @@
+import * as BotService from "../bots/BotService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -53,6 +54,9 @@ import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+  Layer.provide(
+    Layer.mock(BotService.BotService)({ recordWorkerThreadFromParent: () => Effect.void }),
+  ),
 );
 
 const driver = ProviderDriverKind.make("claudeAgent");

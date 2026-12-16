@@ -1,3 +1,4 @@
+import * as BotService from "../../bots/BotService.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -72,6 +73,9 @@ import * as PeerLinks from "../../peer/PeerLinks.ts";
 const layerOrchestratorToolkit = McpHttpServer.layerOrchestratorToolkit.pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+  Layer.provide(
+    Layer.mock(BotService.BotService)({ recordWorkerThreadFromParent: () => Effect.void }),
+  ),
 );
 
 const declaredFailure = (result: McpSchema.CallToolResult) => {

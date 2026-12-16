@@ -4,6 +4,9 @@ import * as NodeUtil from "node:util";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it, vi } from "@effect/vitest";
 import {
+  type Bot,
+  BotId,
+  type BotContextSnapshot,
   CommandId,
   ProjectId,
   ProviderInstanceId,
@@ -29,6 +32,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as BotStore from "../bots/BotStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { OrchestratorDispatchError } from "../orchestration-v2/Orchestrator.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -220,6 +224,7 @@ it.effect(
                   isScratchProject: () => Effect.succeed(false),
                 }),
                 Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+                Layer.mock(BotStore.BotStore)({}),
                 Layer.mock(SecretRequests.SecretRequests)({}),
                 NodeCrypto.layer,
                 Scheduler.layer,
@@ -318,6 +323,7 @@ it.effect(
                   isScratchProject: () => Effect.succeed(false),
                 }),
                 Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+                Layer.mock(BotStore.BotStore)({}),
                 Layer.mock(SecretRequests.SecretRequests)({}),
                 NodeCrypto.layer,
                 Scheduler.layer,
@@ -370,6 +376,7 @@ it.effect("thread cleanup notifies subscribers and a finishing run cannot recrea
               ),
             getThreadShell: () => Effect.succeed(threadShell(ProjectId.make("project:test"))),
           }),
+          Layer.mock(BotStore.BotStore)({}),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
@@ -470,6 +477,7 @@ it.effect.each([
                 } as never),
               ),
           }),
+          Layer.mock(BotStore.BotStore)({}),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
@@ -541,6 +549,7 @@ it.effect("a one-time task is removed once its turn completes", () =>
                 Effect.as({ threadId: input.threadId, run, timedOut: false } as never),
               ),
           }),
+          Layer.mock(BotStore.BotStore)({}),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
@@ -614,6 +623,7 @@ it.effect("a paused one-time task run by hand before its time is kept", () =>
                 Effect.as({ threadId: input.threadId, run, timedOut: false } as never),
               ),
           }),
+          Layer.mock(BotStore.BotStore)({}),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
@@ -686,6 +696,7 @@ it.effect("a bound run follows its thread when promotion moves it mid-send", () 
             getThreadShell: () =>
               Ref.modify(shellProjects, ([next, ...rest]) => [threadShell(next ?? promoted), rest]),
           }),
+          Layer.mock(BotStore.BotStore)({}),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
@@ -752,6 +763,7 @@ it.effect("a fresh-session task launches one thread, then starts each later run 
                 },
               ]).pipe(Effect.as({} as never)),
           }),
+          Layer.mock(BotStore.BotStore)({}),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
@@ -835,6 +847,7 @@ it.effect("a refused dispatch records its refusal, and opaque causes stay generi
             sendToThread: () =>
               Ref.get(failure).pipe(Effect.flatMap((cause) => Effect.fail(refused(cause)))),
           }),
+          Layer.mock(BotStore.BotStore)({}),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
@@ -888,6 +901,7 @@ it.effect("a first run whose thread was deleted before it bound removes the task
             getThreadShell: () =>
               Effect.succeed({ deletedAt: DateTime.makeUnsafe("2026-11-03T00:00:00Z") } as never),
           }),
+          Layer.mock(BotStore.BotStore)({}),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
@@ -940,6 +954,7 @@ it.effect.each(["recreated under the same id", "moved to another project"] as co
                 ),
             }),
             Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+            Layer.mock(BotStore.BotStore)({}),
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
               namedProjectsRoot: "/projects",
@@ -998,6 +1013,7 @@ it.effect("refuses saving an enabled task above the policy ceiling", () =>
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getThreadShell: () => Effect.succeed(threadShell(ProjectId.make("project:test"))),
           }),
+          Layer.mock(BotStore.BotStore)({}),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
@@ -1078,6 +1094,7 @@ it.effect("checks a task's destination thread only when the destination changes"
             getThreadShell: (threadId) =>
               Ref.get(shells).pipe(Effect.map((all) => all.get(threadId) ?? null)),
           }),
+          Layer.mock(BotStore.BotStore)({}),
           Layer.mock(SecretRequests.SecretRequests)({
             consume: () => Ref.update(consumed, (count) => count + 1).pipe(Effect.as("secret")),
           }),
@@ -1158,6 +1175,7 @@ it.effect("a run interrupted right after it reserves the task does not block the
               ),
           }),
           Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+          Layer.mock(BotStore.BotStore)({}),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
@@ -1210,4 +1228,387 @@ it.effect("a run interrupted right after it reserves the task does not block the
       assert.equal(yield* Ref.get(launches), 1);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+const testBot = (overrides: Partial<Bot> = {}): Bot => ({
+  id: BotId.make("bot-scheduled"),
+  name: "Operator",
+  purpose: "Watch the repo",
+  homeProjectId: ProjectId.make("project:bot-home"),
+  modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" },
+  runtimeMode: "auto-accept-edits",
+  interactionMode: "plan",
+  workspaceStrategy: { type: "root" },
+  createdAt: "2026-11-01T00:00:00.000Z",
+  updatedAt: "2026-11-01T00:00:00.000Z",
+  ...overrides,
+});
+
+const testSnapshot = (
+  bot: Bot,
+  overrides: Partial<BotContextSnapshot> = {},
+): BotContextSnapshot => ({
+  botId: bot.id,
+  name: bot.name,
+  purpose: bot.purpose,
+  soul: { content: "Stay careful.", revision: 1 },
+  memory: { content: "Prod is fragile.", revision: 1 },
+  hash: "hash:1",
+  truncated: false,
+  ...overrides,
+});
+
+it.effect(
+  "bot tasks default to the bot's home project and settings and fail closed on non-Git worktrees",
+  () =>
+    Effect.gen(function* () {
+      const project = ProjectId.make("project:bot-home");
+      const otherProject = ProjectId.make("project:other");
+      const state = { bot: testBot(), nonGit: true };
+      const layer = ScheduledTaskService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            ManagedPolicy.layerTest(),
+            Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+              launch: () => Effect.die("unused"),
+              isNonGitProject: () => Effect.succeed(state.nonGit),
+            }),
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              getThreadShell: () => Effect.succeed(null),
+            }),
+            Layer.mock(BotStore.BotStore)({
+              find: (botId) => Effect.succeed(botId === state.bot.id ? state.bot : null),
+              contextSnapshot: () => Effect.succeed(testSnapshot(state.bot)),
+              findThreadAssociation: () => Effect.succeed(null),
+              recordThreadAssociation: () => Effect.void,
+            }),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+              namedProjectsRoot: "/projects",
+              isScratchProject: () => Effect.succeed(false),
+            }),
+            NodeCrypto.layer,
+            Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        const base = {
+          title: "Bot task",
+          prompt: "Check status",
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          botId: state.bot.id,
+        } as const;
+
+        const root = yield* service.upsert({ ...base, id: ScheduledTaskId.make("task:bot-root") });
+        assert.equal(root.task.projectId, project);
+        assert.equal(root.task.botId, state.bot.id);
+        assert.deepEqual(root.task.modelSelection, state.bot.modelSelection);
+        assert.equal(root.task.runtimeMode, "auto-accept-edits");
+        assert.equal(root.task.interactionMode, "plan");
+        assert.deepEqual(root.task.workspaceStrategy, { type: "root" });
+
+        const mismatch = yield* service
+          .upsert({
+            ...base,
+            id: ScheduledTaskId.make("task:bot-mismatch"),
+            projectId: otherProject,
+          })
+          .pipe(Effect.flip);
+        assert.equal(mismatch.message, "Bot tasks must run in the bot's home project.");
+
+        const missing = yield* service
+          .upsert({
+            ...base,
+            id: ScheduledTaskId.make("task:bot-missing"),
+            botId: BotId.make("bot-missing"),
+          })
+          .pipe(Effect.flip);
+        assert.equal(missing.message, "Bot bot-missing was not found.");
+
+        state.bot = testBot({
+          workspaceStrategy: { type: "worktree", baseRef: "main", startFromOrigin: true },
+        });
+        const worktreeRootBotTask = yield* service
+          .upsert({
+            ...base,
+            id: ScheduledTaskId.make("task:bot-worktree"),
+          })
+          .pipe(Effect.flip);
+        assert.equal(
+          worktreeRootBotTask.message,
+          "The bot's project is not a Git repository, so a worktree cannot be used.",
+        );
+
+        state.bot = testBot();
+        const explicitWorktree = yield* service
+          .upsert({
+            ...base,
+            id: ScheduledTaskId.make("task:bot-explicit-worktree"),
+            workspaceStrategy: { type: "worktree", baseRef: "main", startFromOrigin: true },
+          })
+          .pipe(Effect.flip);
+        assert.equal(
+          explicitWorktree.message,
+          "The bot's project is not a Git repository, so a worktree cannot be used.",
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("bot tasks inject full context once and only send changed context to bound threads", () =>
+  Effect.gen(function* () {
+    const bot = testBot();
+    const project = bot.homeProjectId;
+    const launched = ThreadId.make("thread:bot-launched");
+    const launches: Array<Record<string, unknown>> = [];
+    const sends: Array<{ threadId: ThreadId; text: string }> = [];
+    const associations = new Map<string, { botId: BotId; kind: string; contextHash: string }>();
+    const state = { snapshot: testSnapshot(bot) };
+    const layer = ScheduledTaskService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ManagedPolicy.layerTest(),
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+            launch: (input) => {
+              launches.push(input as never);
+              return Effect.succeed({ threadId: launched, resumed: false } as never);
+            },
+            isNonGitProject: () => Effect.succeed(false),
+          }),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadShell: (threadId) =>
+              Effect.succeed(threadId === launched ? threadShell(project) : null) as never,
+            sendToThread: (input) =>
+              Effect.sync(() => {
+                sends.push({ threadId: input.threadId, text: input.text });
+                return {} as never;
+              }),
+            getProjectThreadRecords: () => Effect.succeed({ runs: [] } as never),
+          }),
+          Layer.mock(BotStore.BotStore)({
+            find: (botId) => Effect.succeed(botId === bot.id ? bot : null),
+            contextSnapshot: () => Effect.succeed(state.snapshot),
+            findThreadAssociation: (threadId) => {
+              const stored = associations.get(threadId);
+              return Effect.succeed(
+                stored === undefined
+                  ? null
+                  : ({ ...stored, threadId, updatedAt: "2026-11-01T00:00:00.000Z" } as never),
+              );
+            },
+            recordThreadAssociation: (input) =>
+              Effect.sync(() => {
+                associations.set(input.threadId, {
+                  botId: input.botId,
+                  kind: input.kind,
+                  contextHash: input.contextHash ?? "",
+                });
+              }),
+          }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: () => Effect.succeed(false),
+          }),
+          NodeCrypto.layer,
+          Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const launchTask = yield* service.upsert({
+        id: ScheduledTaskId.make("task:bot-launch"),
+        title: "Launch",
+        prompt: "first prompt",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 60_000 },
+        botId: bot.id,
+      });
+      yield* service.runNow({ id: launchTask.task.id });
+      assert.lengthOf(launches, 1);
+      const launchInput = launches[0] as { initialMessage: { text: string } };
+      assert.include(launchInput.initialMessage.text, "# Bot Context");
+      assert.include(launchInput.initialMessage.text, "Stay careful.");
+      assert.include(launchInput.initialMessage.text, "Prod is fragile.");
+      assert.isTrue(launchInput.initialMessage.text.endsWith("## User message\nfirst prompt"));
+      assert.deepEqual(associations.get(launched), {
+        botId: bot.id,
+        kind: "scheduled",
+        contextHash: state.snapshot.hash,
+      });
+
+      const bound = yield* service.upsert({
+        id: ScheduledTaskId.make("task:bot-bound"),
+        title: "Bound",
+        prompt: "second prompt",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 60_000 },
+        botId: bot.id,
+        threadId: launched,
+      });
+      assert.equal(bound.task.threadId, launched);
+      yield* service.runNow({ id: bound.task.id });
+      assert.deepEqual(sends.at(-1), { threadId: launched, text: "second prompt" });
+
+      state.snapshot = testSnapshot(bot, {
+        soul: { content: "Stay extra careful.", revision: 2 },
+        hash: "hash:2",
+      });
+      yield* service.runNow({ id: bound.task.id });
+      const changed = sends.at(-1);
+      assert.equal(changed?.threadId, launched);
+      assert.include(changed?.text ?? "", "# Bot Context");
+      assert.include(changed?.text ?? "", "Stay extra careful.");
+      assert.isTrue(changed?.text.endsWith("## User message\nsecond prompt"));
+      assert.equal(associations.get(launched)?.contextHash, "hash:2");
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect(
+  "truncates bot context for long scheduled prompts and rejects prompts that cannot fit",
+  () =>
+    Effect.gen(function* () {
+      const bot = testBot();
+      const project = bot.homeProjectId;
+      const launched = ThreadId.make("thread:bot-long");
+      const launches: Array<{ initialMessage: { text: string } }> = [];
+      const sends: string[] = [];
+      const associations = new Map<string, { botId: BotId; kind: string; contextHash: string }>();
+      const snapshot = testSnapshot(bot, {
+        soul: { content: "s".repeat(30_000), revision: 1 },
+        memory: { content: "m".repeat(30_000), revision: 1 },
+        hash: "hash:large",
+      });
+      const layer = ScheduledTaskService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            ManagedPolicy.layerTest(),
+            Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+              launch: (input) => {
+                launches.push(input as never);
+                return Effect.succeed({ threadId: launched, resumed: false } as never);
+              },
+              isNonGitProject: () => Effect.succeed(false),
+            }),
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              getThreadShell: (threadId) =>
+                Effect.succeed(threadId === launched ? threadShell(project) : null) as never,
+              sendToThread: (input) =>
+                Effect.sync(() => {
+                  sends.push(input.text);
+                  return {} as never;
+                }),
+              getProjectThreadRecords: () => Effect.succeed({ runs: [] } as never),
+            }),
+            Layer.mock(BotStore.BotStore)({
+              find: (botId) => Effect.succeed(botId === bot.id ? bot : null),
+              contextSnapshot: () => Effect.succeed(snapshot),
+              findThreadAssociation: (threadId) => {
+                const stored = associations.get(threadId);
+                return Effect.succeed(
+                  stored === undefined
+                    ? null
+                    : ({ ...stored, threadId, updatedAt: "2026-11-01T00:00:00.000Z" } as never),
+                );
+              },
+              recordThreadAssociation: (input) =>
+                Effect.sync(() => {
+                  associations.set(input.threadId, {
+                    botId: input.botId,
+                    kind: input.kind,
+                    contextHash: input.contextHash ?? "",
+                  });
+                }),
+            }),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+              namedProjectsRoot: "/projects",
+              isScratchProject: () => Effect.succeed(false),
+            }),
+            NodeCrypto.layer,
+            Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        const longPrompt = "p".repeat(119_000);
+        const launchTask = yield* service.upsert({
+          id: ScheduledTaskId.make("task:bot-long"),
+          title: "Long",
+          prompt: longPrompt,
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          botId: bot.id,
+        });
+        const longRun = yield* service.runNow({ id: launchTask.task.id });
+        assert.equal(longRun.threadId, launched);
+        assert.lengthOf(launches, 1);
+        const text = launches[0]!.initialMessage.text;
+        assert.isTrue(text.length <= 120_000);
+        assert.include(text, "[… bot context truncated]");
+        assert.isTrue(text.endsWith(`## User message\n${longPrompt}`));
+
+        const tooLongPrompt = "q".repeat(120_000);
+        const oversized = yield* service.upsert({
+          id: ScheduledTaskId.make("task:bot-too-long"),
+          title: "Too long",
+          prompt: tooLongPrompt,
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          botId: bot.id,
+        });
+        const oversizedRun = yield* service.runNow({ id: oversized.task.id });
+        assert.isNull(oversizedRun.threadId);
+        assert.lengthOf(launches, 1);
+        const afterLaunchFailure = (yield* service.list()).tasks.find(
+          (task) => task.id === oversized.task.id,
+        );
+        assert.equal(afterLaunchFailure?.lastRunStatus, "failed");
+        assert.equal(
+          afterLaunchFailure?.lastRunError,
+          "The bot context and message exceed the provider input limit.",
+        );
+
+        const atLimitPrompt = "r".repeat(120_000);
+        const atLimit = yield* service.upsert({
+          id: ScheduledTaskId.make("task:bot-bound-at-limit"),
+          title: "Bound at limit",
+          prompt: atLimitPrompt,
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          botId: bot.id,
+          threadId: launched,
+        });
+        const atLimitRun = yield* service.runNow({ id: atLimit.task.id });
+        assert.equal(atLimitRun.threadId, launched);
+        assert.deepEqual(sends, [atLimitPrompt]);
+
+        const bound = yield* service.upsert({
+          id: ScheduledTaskId.make("task:bot-bound-long"),
+          title: "Bound long",
+          prompt: "q".repeat(120_001),
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          botId: bot.id,
+          threadId: launched,
+        });
+        const boundRun = yield* service.runNow({ id: bound.task.id });
+        assert.isNull(boundRun.threadId);
+        assert.lengthOf(sends, 1);
+        const afterBoundFailure = (yield* service.list()).tasks.find(
+          (task) => task.id === bound.task.id,
+        );
+        assert.equal(afterBoundFailure?.lastRunStatus, "failed");
+        assert.equal(
+          afterBoundFailure?.lastRunError,
+          "The bot context and message exceed the provider input limit.",
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

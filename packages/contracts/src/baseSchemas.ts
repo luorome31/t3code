@@ -313,6 +313,15 @@ export type TurnItemId = typeof TurnItemId.Type;
 export const RuntimeRequestId = makeEntityId("RuntimeRequestId");
 export type RuntimeRequestId = typeof RuntimeRequestId.Type;
 export const ScheduledTaskId = makeEntityId("ScheduledTaskId");
+export const BotId = Schema.String.check(
+  Schema.isMaxLength(128),
+  Schema.makeFilter((value) =>
+    /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value) && !/[\r\n]/.test(value)
+      ? true
+      : "Expected a single-line identifier containing letters, numbers, dot, underscore, or dash.",
+  ),
+).pipe(Schema.brand("BotId"));
+export type BotId = typeof BotId.Type;
 /** A one-use handle to a secret the user entered for an agent; the agent never sees the value. */
 export const SecretRef = makeEntityId("SecretRef");
 export type SecretRef = typeof SecretRef.Type;

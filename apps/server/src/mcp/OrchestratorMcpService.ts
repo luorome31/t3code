@@ -1,4 +1,5 @@
 import {
+  BotError,
   CommandId,
   type RunId,
   isProviderAvailable,
@@ -89,6 +90,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as BotService from "../bots/BotService.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import {
   subagentResultForRun,
@@ -288,6 +290,7 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     prompt: task.prompt,
     enabled: task.enabled,
     projectId: task.projectId,
+    ...(task.botId == null ? {} : { botId: task.botId }),
     boundThreadId: task.threadId,
     freshSession: scheduledTaskThreadMode(task) === "fresh_session",
     schedule: task.schedule,
@@ -1303,6 +1306,7 @@ const make = Effect.gen(function* () {
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
+  const bots = yield* BotService.BotService;
   const projects = yield* ProjectService.ProjectService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
@@ -2358,12 +2362,48 @@ const make = Effect.gen(function* () {
   return OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
-      const projectId = yield* resolveProjectTarget(parent, input.projectId);
+      const bot =
+        input.botId === undefined
+          ? null
+          : yield* bots
+              .find(input.botId)
+              .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
+      if (input.botId !== undefined && bot === null) {
+        return yield* failure(
+          "invalid_request",
+          new BotError({ reason: "not_found", botId: input.botId }).message,
+        );
+      }
+      if (bot !== null && input.projectId !== undefined && input.projectId !== bot.homeProjectId) {
+        return yield* failure(
+          "invalid_request",
+          new BotError({ reason: "project_mismatch", botId: bot.id }).message,
+        );
+      }
+      const projectId =
+        bot !== null
+          ? (input.projectId ?? bot.homeProjectId)
+          : yield* resolveProjectTarget(parent, input.projectId);
       yield* assertLiveCallerForOtherProject(scope, parent, projectId);
       const project = yield* requireProject(projectId);
+      const currentThreadOwnsBot =
+        bot !== null &&
+        parent !== undefined &&
+        parent.thread.projectId === projectId &&
+        (yield* bots.get(bot.id).pipe(
+          Effect.map((result) =>
+            result.threads.some(
+              (association) =>
+                association.threadId === parent.thread.id && association.botId === bot.id,
+            ),
+          ),
+          Effect.orElseSucceed(() => false),
+        ));
       const bindToCurrentThread =
         input.bindToCurrentThread ??
-        (parent !== undefined && parent.thread.projectId === projectId);
+        (parent !== undefined &&
+          parent.thread.projectId === projectId &&
+          (bot === null || currentThreadOwnsBot));
       if (bindToCurrentThread && (parent === undefined || parent.thread.projectId !== projectId)) {
         return yield* failure(
           "invalid_request",
@@ -2373,7 +2413,23 @@ const make = Effect.gen(function* () {
         );
       }
       const modelSelection =
-        parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
+        bot?.modelSelection ??
+        parent?.thread.modelSelection ??
+        (yield* projectDefaultModelSelection(project));
+      const runtimeMode =
+        bot === null || runtimeModeRank(bot.runtimeMode) > runtimeModeRank(limits.runtimeMode)
+          ? limits.runtimeMode
+          : bot.runtimeMode;
+      const interactionMode =
+        bot === null ||
+        interactionModeRank(bot.interactionMode) > interactionModeRank(limits.interactionMode)
+          ? limits.interactionMode
+          : bot.interactionMode;
+      const workspaceStrategy = bindToCurrentThread
+        ? ({ type: "root" } as const)
+        : bot !== null
+          ? bot.workspaceStrategy
+          : yield* scheduledTaskWorkspaceStrategy(false, projectId);
       // Never end on a lone high surrogate, which renders as a broken character.
       const derivedTitle = (input.prompt.split("\n")[0]?.trim() ?? "")
         .slice(0, 80)
@@ -2385,16 +2441,17 @@ const make = Effect.gen(function* () {
         enabled: input.enabled ?? true,
         schedule: input.schedule,
         projectId,
+        ...(input.botId === undefined ? {} : { botId: input.botId }),
         threadId: bindToCurrentThread && parent !== undefined ? parent.thread.id : null,
         threadMode: input.freshSession
           ? "fresh_session"
           : bindToCurrentThread
             ? "continue"
             : "new_thread",
-        workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
+        workspaceStrategy,
         modelSelection,
-        runtimeMode: limits.runtimeMode,
-        interactionMode: limits.interactionMode,
+        runtimeMode,
+        interactionMode,
         createdBy: "agent",
         creationSource: "mcp",
         // Scope the idempotency key by provider session so two callers
@@ -2474,11 +2531,21 @@ const make = Effect.gen(function* () {
             : input.bindToCurrentThread && parent !== undefined
               ? parent.thread.id
               : null;
+        const existingBot =
+          existing.botId == null
+            ? null
+            : yield* bots
+                .find(existing.botId)
+                .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
         // Reset the workspace only when the binding flips, so unbinding cannot leave runs in the shared checkout.
         const workspaceStrategy =
           (threadId === null) === (existing.threadId === null)
             ? existing.workspaceStrategy
-            : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
+            : threadId !== null
+              ? ({ type: "root" } as const)
+              : existingBot !== null
+                ? existingBot.workspaceStrategy
+                : yield* scheduledTaskWorkspaceStrategy(false, existing.projectId);
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           title: input.title ?? existing.title,
@@ -2941,6 +3008,12 @@ const make = Effect.gen(function* () {
           }
           const taskId = taskEvent.event.payload.id;
           const childThreadId = taskEvent.event.payload.childThreadId;
+          if (childThreadId !== null) {
+            yield* bots.recordWorkerThreadFromParent({
+              parentThreadId: scope.thread.threadId,
+              threadId: childThreadId,
+            });
+          }
           const childRunEvent = result.storedEvents.find(
             (stored) =>
               stored.event.type === "run.created" && stored.event.threadId === childThreadId,
@@ -3372,6 +3445,10 @@ const make = Effect.gen(function* () {
                     ),
                   ),
                 );
+              yield* bots.recordWorkerThreadFromParent({
+                parentThreadId: scope.thread.threadId,
+                threadId,
+              });
               return {
                 threadId,
                 link: formatThreadLink(
@@ -3817,6 +3894,7 @@ export const layer: Layer.Layer<
   | ProviderRegistry.ProviderRegistry
   | ProviderAdapterRegistry.ProviderAdapterRegistryV2
   | ScheduledTaskService.ScheduledTaskService
+  | BotService.BotService
   | ProjectService.ProjectService
   | SecretRequests.SecretRequests
   | ServerSettings.ServerSettingsService

@@ -1,3 +1,4 @@
+import * as BotService from "../bots/BotService.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -131,7 +132,12 @@ const layerTools = Layer.mergeAll(
       list: () => Effect.succeed([]),
     }),
   ),
-  Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
+  Layer.provide(
+    Layer.mergeAll(
+      Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+      Layer.mock(BotService.BotService)({ recordWorkerThreadFromParent: () => Effect.void }),
+    ),
+  ),
   Layer.provide(
     Layer.mock(ProjectService.ProjectService)({
       getById: (id) =>

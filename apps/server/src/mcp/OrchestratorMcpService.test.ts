@@ -1,7 +1,10 @@
+import * as BotService from "../bots/BotService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  type Bot,
+  BotId,
   CommandId,
   ContextTransferId,
   EnvironmentId,
@@ -85,6 +88,9 @@ const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+  Layer.provide(
+    Layer.mock(BotService.BotService)({ recordWorkerThreadFromParent: () => Effect.void }),
+  ),
 );
 
 describe("OrchestratorMcpService", () => {
@@ -3116,6 +3122,9 @@ describe("OrchestratorMcpService provider resolution", () => {
             }),
           ),
           Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+          Layer.provide(
+            Layer.mock(BotService.BotService)({ recordWorkerThreadFromParent: () => Effect.void }),
+          ),
         );
 
         yield* Effect.gen(function* () {
@@ -3923,6 +3932,9 @@ describe("OrchestratorMcpService provider resolution", () => {
           }),
         ),
         Layer.provide(
+          Layer.mock(BotService.BotService)({ recordWorkerThreadFromParent: () => Effect.void }),
+        ),
+        Layer.provide(
           Layer.mergeAll(
             NodeServices.layer,
             NodeCrypto.layer,
@@ -4152,6 +4164,9 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
         Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)(git)),
         Layer.provide(
+          Layer.mock(BotService.BotService)({ recordWorkerThreadFromParent: () => Effect.void }),
+        ),
+        Layer.provide(
           Layer.mergeAll(
             NodeServices.layer,
             NodeCrypto.layer,
@@ -4180,7 +4195,11 @@ describe("OrchestratorMcpService provider resolution", () => {
             Layer.mock(ScheduledTaskService.ScheduledTaskService)({
               list: () => Effect.succeed({ tasks: [task] }),
               upsert: (input) =>
-                Ref.update(saved, (strategies) => [...strategies, input.workspaceStrategy]).pipe(
+                Ref.update(saved, (strategies) =>
+                  input.workspaceStrategy === undefined
+                    ? strategies
+                    : [...strategies, input.workspaceStrategy],
+                ).pipe(
                   Effect.andThen(
                     inputs === undefined
                       ? Effect.void
@@ -4467,6 +4486,191 @@ describe("OrchestratorMcpService provider resolution", () => {
       }),
     );
   });
+  describe("scheduled tasks for a bot", () => {
+    const botProjectId = ProjectId.make("project:bot-mcp");
+    const otherProjectId = ProjectId.make("project:other-mcp");
+    const bot: Bot = {
+      id: BotId.make("bot-mcp"),
+      name: "Operator",
+      purpose: "Watch the repo",
+      homeProjectId: botProjectId,
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-opus-5-5",
+      },
+      runtimeMode: "full-access",
+      interactionMode: "plan",
+      workspaceStrategy: { type: "root" },
+      createdAt: "2026-10-05T00:00:00.000Z",
+      updatedAt: "2026-10-05T00:00:00.000Z",
+    };
+    const caller: McpInvocationScope = {
+      environmentId: EnvironmentId.make("environment:bot-mcp"),
+      requestNamespace: "client:bot-mcp",
+      thread: undefined,
+      client: {
+        sessionId: "bot-mcp",
+        label: "Claude Code",
+        access: "auto-accept-edits",
+      },
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 1,
+    };
+    const savedTask: ScheduledTask = {
+      id: ScheduledTaskId.make("scheduled-task:bot-mcp"),
+      title: "Bot task",
+      prompt: "Check the build",
+      enabled: true,
+      schedule: { type: "interval", everyMs: 3_600_000 },
+      projectId: botProjectId,
+      botId: bot.id,
+      threadId: null,
+      workspaceStrategy: { type: "root" },
+      modelSelection: bot.modelSelection,
+      runtimeMode: "approval-required",
+      interactionMode: "plan",
+      createdBy: "agent",
+      creationSource: "mcp",
+      createdAt: "2026-10-05T00:00:00.000Z",
+      updatedAt: "2026-10-05T00:00:00.000Z",
+      nextRunAt: null,
+      lastRunAt: null,
+      lastRunStatus: "never",
+      lastRunError: null,
+      runCount: 0,
+    };
+
+    const layerFor = (
+      botState: { current: Bot | null },
+      inputs: Ref.Ref<ReadonlyArray<ScheduledTaskUpsertInput>>,
+    ) =>
+      OrchestratorMcpService.layer.pipe(
+        Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
+        Layer.provide(
+          Layer.mock(GitVcsDriver.GitVcsDriver)({
+            resolvePrimaryRemoteName: () => Effect.die("Bot tasks must not resolve a base ref."),
+            resolveDefaultBranchName: () => Effect.die("Bot tasks must not resolve a base ref."),
+            resolveCommit: () => Effect.die("Bot tasks must not resolve a base ref."),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(BotService.BotService)({
+            find: (botId) =>
+              Effect.succeed(
+                botState.current !== null && botState.current.id === botId
+                  ? botState.current
+                  : null,
+              ),
+            recordWorkerThreadFromParent: () => Effect.void,
+          }),
+        ),
+        Layer.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              getThreadShell: () => Effect.succeed(null),
+            }),
+            ServerSettings.layerTest(),
+            Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+            Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+              list: () => Effect.succeed([]),
+            }),
+            Layer.mock(ProjectService.ProjectService)({
+              getById: (id) =>
+                Effect.succeedSome({
+                  id,
+                  workspaceRoot: "/repo/bot-mcp",
+                  defaultModelSelection: savedTask.modelSelection,
+                } as Project),
+            }),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+              list: () => Effect.succeed({ tasks: [] }),
+              upsert: (input) =>
+                Ref.update(inputs, (all) => [...all, input]).pipe(Effect.as({ task: savedTask })),
+            }),
+          ),
+        ),
+      );
+
+    it.effect("defaults to the bot's project, model, workspace, and capped modes", () =>
+      Effect.gen(function* () {
+        const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
+        const botState = { current: bot as Bot | null };
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(layerFor(botState, inputs)),
+        );
+        const schedule = { type: "interval", everyMs: 3_600_000 } as const;
+        yield* mcp.scheduleTask(caller, { botId: bot.id, prompt: "Check the build", schedule });
+        const first = (yield* Ref.get(inputs))[0]!;
+        assert.equal(first.projectId, botProjectId);
+        assert.equal(first.botId, bot.id);
+        assert.deepEqual(first.modelSelection, bot.modelSelection);
+        assert.equal(first.runtimeMode, "auto-accept-edits");
+        assert.equal(first.interactionMode, "plan");
+        assert.deepEqual(first.workspaceStrategy, { type: "root" });
+        assert.equal(first.createdBy, "agent");
+        assert.equal(first.creationSource, "mcp");
+
+        botState.current = {
+          ...bot,
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+        };
+        yield* mcp.scheduleTask(caller, { botId: bot.id, prompt: "Check lower", schedule });
+        const second = (yield* Ref.get(inputs))[1]!;
+        assert.equal(second.runtimeMode, "approval-required");
+        assert.equal(second.interactionMode, "default");
+
+        botState.current = {
+          ...bot,
+          workspaceStrategy: { type: "worktree", baseRef: "main", startFromOrigin: true },
+        };
+        yield* mcp.scheduleTask(caller, { botId: bot.id, prompt: "Check worktree", schedule });
+        const third = (yield* Ref.get(inputs))[2]!;
+        assert.deepEqual(third.workspaceStrategy, {
+          type: "worktree",
+          baseRef: "main",
+          startFromOrigin: true,
+        });
+      }),
+    );
+
+    it.effect("rejects an unknown bot and a project outside the bot's home project", () =>
+      Effect.gen(function* () {
+        const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
+        const botState = { current: bot as Bot | null };
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(layerFor(botState, inputs)),
+        );
+        const schedule = { type: "interval", everyMs: 3_600_000 } as const;
+        const missing = yield* mcp
+          .scheduleTask(caller, {
+            botId: BotId.make("bot-missing"),
+            prompt: "Check the build",
+            schedule,
+          })
+          .pipe(Effect.flip);
+        assert.equal(missing.code, "invalid_request");
+        assert.equal(missing.message, "Bot bot-missing was not found.");
+
+        const mismatch = yield* mcp
+          .scheduleTask(caller, {
+            botId: bot.id,
+            projectId: otherProjectId,
+            prompt: "Check the build",
+            schedule,
+          })
+          .pipe(Effect.flip);
+        assert.equal(mismatch.code, "invalid_request");
+        assert.equal(mismatch.message, "Bot tasks must run in the bot's home project.");
+        assert.deepEqual(yield* Ref.get(inputs), []);
+      }),
+    );
+  });
+
   it.effect(
     "reports the child run's selection after a restart and the thread selection before launch",
     () =>

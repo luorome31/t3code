@@ -403,6 +403,24 @@ import {
   TextGeneratorError,
 } from "./settings.ts";
 import {
+  BotDeleteInput,
+  BotDeleteResult,
+  BotError,
+  BotGetInput,
+  BotGetResult,
+  BotHomeFile,
+  BotHomeFileReadInput,
+  BotHomeFileRevisionsInput,
+  BotHomeFileRevisionsResult,
+  BotHomeFileWriteInput,
+  BotListInput,
+  BotListResult,
+  BotMutationResult,
+  BotSendInput,
+  BotSendResult,
+  BotUpsertInput,
+} from "./bot.ts";
+import {
   ScheduledTaskDeleteInput,
   ScheduledTaskDeleteResult,
   ScheduledTaskError,
@@ -586,6 +604,14 @@ export const WS_METHODS = {
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
 
+  botsSubscribe: "bots.subscribe",
+  botsGet: "bots.get",
+  botsUpsert: "bots.upsert",
+  botsDelete: "bots.delete",
+  botHomeFileRead: "bots.homeFile.read",
+  botHomeFileWrite: "bots.homeFile.write",
+  botHomeFileRevisions: "bots.homeFile.revisions",
+  botsSend: "bots.send",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
@@ -2184,6 +2210,55 @@ const WsSubscribeServerLifecycleRpc = Rpc.make(WS_METHODS.subscribeServerLifecyc
   stream: true,
 });
 
+const WsBotsSubscribeRpc = Rpc.make(WS_METHODS.botsSubscribe, {
+  payload: BotListInput,
+  success: BotListResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsBotsGetRpc = Rpc.make(WS_METHODS.botsGet, {
+  payload: BotGetInput,
+  success: BotGetResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsUpsertRpc = Rpc.make(WS_METHODS.botsUpsert, {
+  payload: BotUpsertInput,
+  success: BotMutationResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsDeleteRpc = Rpc.make(WS_METHODS.botsDelete, {
+  payload: BotDeleteInput,
+  success: BotDeleteResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotHomeFileReadRpc = Rpc.make(WS_METHODS.botHomeFileRead, {
+  payload: BotHomeFileReadInput,
+  success: BotHomeFile,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotHomeFileWriteRpc = Rpc.make(WS_METHODS.botHomeFileWrite, {
+  payload: BotHomeFileWriteInput,
+  success: BotHomeFile,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotHomeFileRevisionsRpc = Rpc.make(WS_METHODS.botHomeFileRevisions, {
+  payload: BotHomeFileRevisionsInput,
+  success: BotHomeFileRevisionsResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsSendRpc = Rpc.make(WS_METHODS.botsSend, {
+  payload: BotSendInput,
+  success: BotSendResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2290,6 +2365,14 @@ const WsSmalltalkMutateRpc = Rpc.make(WS_METHODS.smalltalkMutate, {
 });
 
 export const WsRpcGroup = RpcGroup.make(
+  WsBotsSubscribeRpc,
+  WsBotsGetRpc,
+  WsBotsUpsertRpc,
+  WsBotsDeleteRpc,
+  WsBotHomeFileReadRpc,
+  WsBotHomeFileWriteRpc,
+  WsBotHomeFileRevisionsRpc,
+  WsBotsSendRpc,
   WsSmalltalkSubscribeRpc,
   WsSmalltalkGetRpc,
   WsSmalltalkMutateRpc,

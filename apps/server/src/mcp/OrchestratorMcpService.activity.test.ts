@@ -1,3 +1,4 @@
+import * as BotService from "../bots/BotService.ts";
 import {
   EnvironmentId,
   NodeId,
@@ -41,6 +42,9 @@ import { liveThreadShell } from "./McpToolAccess.testkit.ts";
 const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+  Layer.provide(
+    Layer.mock(BotService.BotService)({ recordWorkerThreadFromParent: () => Effect.void }),
+  ),
 );
 
 const environmentId = EnvironmentId.make("environment-mcp-orchestrator-detail");

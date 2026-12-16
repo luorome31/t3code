@@ -1,3 +1,4 @@
+import * as BotService from "../bots/BotService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -188,6 +189,7 @@ it.effect.each([
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
             ServerSettings.layerTest(),
             Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+            Layer.mock(BotService.BotService)({ recordWorkerThreadFromParent: () => Effect.void }),
             NodeServices.layer,
             NodeCrypto.layer,
           ),

@@ -3,6 +3,8 @@ import {
   MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type ProjectId,
+  BotContextSnapshot,
+  BotError,
   ScheduledTask,
   ScheduledTaskError,
   ScheduledTaskId,
@@ -50,6 +52,8 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as BotStore from "../bots/BotStore.ts";
+import { formatBotContextWithinLimit } from "../bots/context.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -217,6 +221,7 @@ interface ScheduledTaskRow {
   readonly enabled: number;
   readonly schedule_json: string;
   readonly project_id: string;
+  readonly bot_id: string | null;
   readonly thread_id: string | null;
   readonly thread_mode: string;
   readonly workspace_strategy_json: string;
@@ -408,6 +413,7 @@ const decodeRow = Effect.fnUntraced(
       enabled: row.enabled === 1,
       schedule,
       projectId: row.project_id,
+      botId: row.bot_id ?? null,
       threadId: row.thread_id,
       threadMode: row.thread_mode,
       workspaceStrategy,
@@ -480,6 +486,7 @@ export const layer = Layer.effect(
     const mac = yield* Mac.Mac;
     const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    const botStore = yield* BotStore.BotStore;
     const serviceScope = yield* Effect.scope;
     const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
     const secretRequests = yield* SecretRequests.SecretRequests;
@@ -532,6 +539,7 @@ export const layer = Layer.effect(
         enabled,
         schedule_json,
         project_id,
+        bot_id,
         thread_id,
         thread_mode,
         workspace_strategy_json,
@@ -574,6 +582,7 @@ export const layer = Layer.effect(
         enabled,
         schedule_json,
         project_id,
+        bot_id,
         thread_id,
         thread_mode,
         workspace_strategy_json,
@@ -652,6 +661,7 @@ export const layer = Layer.effect(
           enabled,
           schedule_json,
           project_id,
+          bot_id,
           thread_id,
           thread_mode,
           workspace_strategy_json,
@@ -677,6 +687,7 @@ export const layer = Layer.effect(
           ${task.enabled ? 1 : 0},
           ${JSON.stringify(task.schedule)},
           ${task.projectId},
+          ${task.botId ?? null},
           ${task.threadId},
           ${scheduledTaskThreadMode(task)},
           ${JSON.stringify(task.workspaceStrategy)},
@@ -703,6 +714,7 @@ export const layer = Layer.effect(
           enabled = excluded.enabled,
           schedule_json = excluded.schedule_json,
           project_id = excluded.project_id,
+          bot_id = excluded.bot_id,
           -- A first run may bind the thread while this save is in flight; only a
           -- switch to new threads unbinds.
           thread_id = CASE
@@ -893,6 +905,53 @@ export const layer = Layer.effect(
       ),
     );
 
+    const botSnapshotForTask = Effect.fn("ScheduledTaskService.botSnapshotForTask")(function* (
+      taskId: ScheduledTaskId,
+      botId: NonNullable<ScheduledTask["botId"]>,
+    ) {
+      return yield* botStore
+        .contextSnapshot(botId)
+        .pipe(Effect.mapError((error) => taskError(error.message, { taskId, cause: error })));
+    });
+
+    const botTextForTask = Effect.fn("ScheduledTaskService.botTextForTask")(function* (
+      taskId: ScheduledTaskId,
+      botId: NonNullable<ScheduledTask["botId"]>,
+      snapshot: BotContextSnapshot,
+      text: string,
+    ) {
+      const formatted = formatBotContextWithinLimit(snapshot, text);
+      if (formatted === null) {
+        return yield* taskError(new BotError({ reason: "context_too_large", botId }).message, {
+          taskId,
+        });
+      }
+      return formatted.text;
+    });
+
+    const recordBotThread = Effect.fn("ScheduledTaskService.recordBotThread")(function* (input: {
+      readonly threadId: ThreadId;
+      readonly botId: NonNullable<ScheduledTask["botId"]>;
+      readonly contextHash: string;
+    }) {
+      yield* botStore
+        .recordThreadAssociation({
+          threadId: input.threadId,
+          botId: input.botId,
+          kind: "scheduled",
+          contextHash: input.contextHash,
+        })
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not associate scheduled task thread with bot.", {
+              botId: input.botId,
+              threadId: input.threadId,
+              cause,
+            }),
+          ),
+        );
+    });
+
     // A dispatch is recorded once the message is accepted; the provider can still
     // reject the turn after that, so follow the run and record its failure. A one-time
     // task whose turn completed at or after its runAt is spent, so it is removed; its
@@ -1065,8 +1124,9 @@ export const layer = Layer.effect(
             : `${active.id}:webhook:${webhook.deliveryId}`;
         const commandId = CommandId.make(`scheduled-task:${fireKey}`);
         const messageId = MessageId.make(`scheduled-task-message:${fireKey}`);
-        const prompt = webhook?.prompt ?? active.prompt;
+        const basePrompt = webhook?.prompt ?? active.prompt;
         const threadMode = scheduledTaskThreadMode(active);
+        const botId = active.botId ?? null;
 
         // A bound thread can move to another project (No project to a project) while
         // this fires. Follow it; one move needs at most two retries. Same ids replay safely.
@@ -1074,6 +1134,7 @@ export const layer = Layer.effect(
           threadId: ThreadId,
           projectId: ProjectId,
           retries: number,
+          text: string,
         ): ReturnType<typeof threadManagement.sendToThread> =>
           threadManagement
             .sendToThread({
@@ -1082,7 +1143,7 @@ export const layer = Layer.effect(
               threadId,
               messageId,
               scheduledTaskId: active.id,
-              text: prompt,
+              text,
               attachments: [],
               mode: "queue",
               ...(threadMode === "fresh_session" ? { freshContext: true } : {}),
@@ -1099,7 +1160,7 @@ export const layer = Layer.effect(
                         Effect.flatMap((shell) =>
                           shell === null || shell.projectId === projectId
                             ? Effect.fail(error)
-                            : sendBound(threadId, shell.projectId, retries - 1),
+                            : sendBound(threadId, shell.projectId, retries - 1, text),
                         ),
                       ),
               }),
@@ -1109,8 +1170,25 @@ export const layer = Layer.effect(
         const result =
           active.threadId === null
             ? yield* Effect.exit(
-                threadLaunch
-                  .launch({
+                Effect.gen(function* () {
+                  let launchPrompt = basePrompt;
+                  let contextHash: string | null = null;
+                  if (botId !== null) {
+                    const worktreeUnavailable =
+                      active.workspaceStrategy.type === "worktree" &&
+                      ((yield* managedFolders.isScratchProject(active.projectId)) ||
+                        (yield* threadLaunch.isNonGitProject(active.projectId)));
+                    if (worktreeUnavailable) {
+                      return yield* taskError(
+                        new BotError({ reason: "worktree_unavailable", botId }).message,
+                        { taskId: active.id },
+                      );
+                    }
+                    const snapshot = yield* botSnapshotForTask(active.id, botId);
+                    launchPrompt = yield* botTextForTask(active.id, botId, snapshot, basePrompt);
+                    contextHash = snapshot.hash;
+                  }
+                  const launched = yield* threadLaunch.launch({
                     commandId,
                     projectId: active.projectId,
                     title: active.title,
@@ -1121,25 +1199,78 @@ export const layer = Layer.effect(
                     initialMessage: {
                       messageId,
                       scheduledTaskId: active.id,
-                      text: prompt,
+                      text: launchPrompt,
                       attachments: [],
                     },
                     createdBy: active.createdBy,
                     creationSource: active.creationSource,
-                  })
-                  .pipe(
-                    Effect.map((launched) => launched.threadId),
-                    Effect.tap((threadId) =>
-                      threadMode === "new_thread" ? Effect.void : bindThread(active, threadId),
-                    ),
-                  ),
+                  });
+                  if (botId !== null && contextHash !== null) {
+                    yield* recordBotThread({
+                      threadId: launched.threadId,
+                      botId,
+                      contextHash,
+                    });
+                  }
+                  if (threadMode !== "new_thread") {
+                    yield* bindThread(active, launched.threadId);
+                  }
+                  return launched.threadId;
+                }),
               )
             : yield* Effect.exit(
-                // The stored selection only seeds fresh threads. A bound run
-                // follows the thread's current provider, so it passes none.
-                sendBound(ThreadId.make(active.threadId), active.projectId, 2).pipe(
-                  Effect.as(ThreadId.make(active.threadId)),
-                ),
+                Effect.gen(function* () {
+                  // The stored selection only seeds fresh threads. A bound run
+                  // follows the thread's current provider, so it passes none.
+                  const boundThreadId = ThreadId.make(active.threadId as string);
+                  let sendText = basePrompt;
+                  let contextHash: string | null = null;
+                  let needsAssociationWrite = false;
+                  if (botId !== null) {
+                    const snapshot = yield* botSnapshotForTask(active.id, botId);
+                    contextHash = snapshot.hash;
+                    const association = yield* botStore
+                      .findThreadAssociation(boundThreadId)
+                      .pipe(
+                        Effect.mapError((error) =>
+                          taskError(error.message, { taskId: active.id, cause: error }),
+                        ),
+                      );
+                    if (association !== null && association.botId !== botId) {
+                      return yield* taskError(
+                        new BotError({ reason: "bot_thread_conflict", botId }).message,
+                        { taskId: active.id },
+                      );
+                    }
+                    const storedHash =
+                      association !== null && association.botId === botId
+                        ? (association.contextHash ?? null)
+                        : null;
+                    const needsContext =
+                      threadMode === "fresh_session" || storedHash !== snapshot.hash;
+                    if (needsContext) {
+                      sendText = yield* botTextForTask(active.id, botId, snapshot, basePrompt);
+                    } else if (basePrompt.length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
+                      return yield* taskError(
+                        new BotError({ reason: "context_too_large", botId }).message,
+                        { taskId: active.id },
+                      );
+                    }
+                    needsAssociationWrite =
+                      association === null ||
+                      association.botId !== botId ||
+                      association.contextHash !== snapshot.hash;
+                  }
+                  yield* sendBound(boundThreadId, active.projectId, 2, sendText);
+                  if (botId !== null && contextHash !== null && needsAssociationWrite) {
+                    yield* recordBotThread({
+                      threadId: boundThreadId,
+                      botId,
+                      contextHash,
+                    });
+                  }
+                  return boundThreadId;
+                }),
               );
 
         const runSucceeded = result._tag === "Success";
@@ -1424,7 +1555,12 @@ export const layer = Layer.effect(
       );
 
     const requireDestinationThread = Effect.fn("ScheduledTaskService.requireDestinationThread")(
-      function* (threadId: ThreadId, projectId: ProjectId, taskId: ScheduledTaskId) {
+      function* (
+        threadId: ThreadId,
+        projectId: ProjectId,
+        taskId: ScheduledTaskId,
+        botId: NonNullable<ScheduledTask["botId"]> | null,
+      ) {
         const thread = yield* threadManagement
           .getThreadShell(threadId)
           .pipe(
@@ -1443,6 +1579,17 @@ export const layer = Layer.effect(
         }
         if (thread.projectId !== projectId) {
           return yield* taskError("That thread belongs to a different project.", { taskId });
+        }
+        if (botId !== null) {
+          const association = yield* botStore
+            .findThreadAssociation(threadId)
+            .pipe(Effect.mapError((error) => taskError(error.message, { taskId, cause: error })));
+          if (association !== null && association.botId !== botId) {
+            return yield* taskError(
+              new BotError({ reason: "bot_thread_conflict", botId }).message,
+              { taskId },
+            );
+          }
         }
       },
     );
@@ -1477,17 +1624,66 @@ export const layer = Layer.effect(
       // keep their run history, and so real load failures propagate instead
       // of silently resetting an existing row.
       const existingTask = yield* findTask(id);
+      const botId = input.botId === undefined ? (existingTask?.botId ?? null) : input.botId;
+      const bot =
+        botId === null
+          ? null
+          : yield* botStore
+              .find(botId)
+              .pipe(
+                Effect.mapError((error) => taskError(error.message, { taskId: id, cause: error })),
+              );
+      if (botId !== null && bot === null) {
+        return yield* taskError(new BotError({ reason: "not_found", botId }).message, {
+          taskId: id,
+        });
+      }
+      const projectId =
+        input.projectId ?? (bot !== null ? bot.homeProjectId : (existingTask?.projectId ?? null));
+      if (projectId === null) {
+        return yield* taskError("A scheduled task needs a project.", { taskId: id });
+      }
+      if (bot !== null && projectId !== bot.homeProjectId) {
+        return yield* taskError(
+          new BotError({ reason: "project_mismatch", botId: bot.id }).message,
+          { taskId: id },
+        );
+      }
+      const modelSelection =
+        input.modelSelection ?? existingTask?.modelSelection ?? bot?.modelSelection ?? null;
+      const runtimeMode =
+        input.runtimeMode ?? existingTask?.runtimeMode ?? bot?.runtimeMode ?? null;
+      const interactionMode =
+        input.interactionMode ?? existingTask?.interactionMode ?? bot?.interactionMode ?? null;
+      const requestedWorkspaceStrategy =
+        input.workspaceStrategy ??
+        existingTask?.workspaceStrategy ??
+        bot?.workspaceStrategy ??
+        null;
+      if (
+        modelSelection === null ||
+        runtimeMode === null ||
+        interactionMode === null ||
+        requestedWorkspaceStrategy === null
+      ) {
+        return yield* taskError("A scheduled task needs a workspace strategy, model, and modes.", {
+          taskId: id,
+        });
+      }
       const threadMode = resolveThreadMode(input, existingTask);
       const keptThreadId = input.threadId ?? existingTask?.threadId ?? null;
       // A bound thread belongs to its project, so moving the task leaves it for a new one.
       const movedOffThread =
         existingTask !== null &&
-        existingTask.projectId !== input.projectId &&
+        existingTask.projectId !== projectId &&
         keptThreadId === existingTask.threadId;
       const threadId = threadMode === "new_thread" || movedOffThread ? null : keptThreadId;
       // An unchanged destination is not rechecked, so a task on an archived thread stays editable.
-      if (threadId !== null && threadId !== existingTask?.threadId) {
-        yield* requireDestinationThread(threadId, input.projectId, id);
+      if (
+        threadId !== null &&
+        (threadId !== existingTask?.threadId || botId !== (existingTask?.botId ?? null))
+      ) {
+        yield* requireDestinationThread(threadId, projectId, id, botId);
       }
       // Refused on save rather than at run time; a disabled task can still be saved, so one
       // stored above the ceiling can be turned off before its mode is lowered. A task bound to a
@@ -1495,7 +1691,7 @@ export const layer = Layer.effect(
       // the save consumes a webhook secret.
       const modeDenial =
         input.enabled && threadId === null
-          ? managedRuntimeModeDenial(managedPolicy.summary, input.runtimeMode)
+          ? managedRuntimeModeDenial(managedPolicy.summary, runtimeMode)
           : undefined;
       if (modeDenial !== undefined) return yield* taskError(modeDenial, { taskId: id });
       // Keep the existing next_run_at when the schedule itself is untouched:
@@ -1546,7 +1742,7 @@ export const layer = Layer.effect(
                 signature?.secretRef === undefined
                   ? undefined
                   : yield* secretRequests
-                      .consume({ ref: signature.secretRef, projectId: input.projectId })
+                      .consume({ ref: signature.secretRef, projectId })
                       .pipe(
                         Effect.catch((error) =>
                           replay
@@ -1569,12 +1765,18 @@ export const layer = Layer.effect(
             })
           : { token: null, secret: null, secretChanged: true };
       // A folder that is not a Git repository, Scratch included, cannot hold a worktree.
-      const workspaceStrategy: ScheduledTask["workspaceStrategy"] =
-        input.workspaceStrategy.type === "worktree" &&
-        ((yield* managedFolders.isScratchProject(input.projectId)) ||
-          (yield* threadLaunch.isNonGitProject(input.projectId)))
-          ? { type: "root" }
-          : input.workspaceStrategy;
+      const worktreeUnavailable =
+        requestedWorkspaceStrategy.type === "worktree" &&
+        ((yield* managedFolders.isScratchProject(projectId)) ||
+          (yield* threadLaunch.isNonGitProject(projectId)));
+      if (worktreeUnavailable && botId !== null) {
+        return yield* taskError(new BotError({ reason: "worktree_unavailable", botId }).message, {
+          taskId: id,
+        });
+      }
+      const workspaceStrategy: ScheduledTask["workspaceStrategy"] = worktreeUnavailable
+        ? { type: "root" }
+        : requestedWorkspaceStrategy;
       const scheduleUnchanged =
         existingTask !== null &&
         existingTask.enabled === input.enabled &&
@@ -1587,13 +1789,14 @@ export const layer = Layer.effect(
         prompt: input.prompt,
         enabled: input.enabled,
         schedule,
-        projectId: input.projectId,
+        projectId,
+        botId,
         threadId,
         threadMode,
         workspaceStrategy,
-        modelSelection: input.modelSelection,
-        runtimeMode: input.runtimeMode,
-        interactionMode: input.interactionMode,
+        modelSelection,
+        runtimeMode,
+        interactionMode,
         createdBy: existingTask?.createdBy ?? input.createdBy ?? "user",
         creationSource: input.creationSource ?? "web",
         createdAt: existingTask?.createdAt ?? iso(now),

@@ -58,6 +58,7 @@ import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMoc
 import * as ServerSettings from "../serverSettings.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as BotStore from "../bots/BotStore.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
@@ -385,6 +386,7 @@ it.effect.each(
           harness.layer,
           NodeCrypto.layer,
           Scheduler.layer,
+          Layer.mock(BotStore.BotStore)({}),
           Layer.mock(SecretRequests.SecretRequests)({}),
           ManagedPolicy.layerTest(),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
@@ -452,6 +454,7 @@ it.effect(
           harness.layer,
           NodeCrypto.layer,
           Scheduler.layer,
+          Layer.mock(BotStore.BotStore)({}),
           Layer.mock(SecretRequests.SecretRequests)({}),
           ManagedPolicy.layerTest(),
         ),
@@ -531,6 +534,7 @@ it.effect("runs a thread-bound automation on the provider the thread uses now", 
         harness.layer,
         NodeCrypto.layer,
         Scheduler.layer,
+        Layer.mock(BotStore.BotStore)({}),
         Layer.mock(SecretRequests.SecretRequests)({}),
         ManagedPolicy.layerTest(),
       ),
@@ -1043,6 +1047,7 @@ function scratchHarness({ scratch = true }: { readonly scratch?: boolean } = {})
         harness.layer,
         NodeCrypto.layer,
         Scheduler.layer,
+        Layer.mock(BotStore.BotStore)({}),
         Layer.mock(SecretRequests.SecretRequests)({}),
         ManagedPolicy.layerTest(),
       ),
