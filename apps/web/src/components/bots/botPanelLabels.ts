@@ -1,18 +1,116 @@
 import { msg } from "gt-react";
-import type { BotAutomationRunState } from "@t3tools/client-runtime/bots";
+import { isTerminalBotRunStatus, type BotAutomationRunState } from "@t3tools/client-runtime/bots";
 import type {
+  BotFollowUpPolicy,
+  BotGroupDelivery,
+  BotGroupMemberExecutionStatus,
   BotHomeFileRevision,
   BotImportFileKind,
   BotImportLayout,
+  BotItemAssignee,
+  BotItemStatus,
   BotSuggestionActionKind,
   BotSuggestionEvidenceKind,
   BotSuggestionSource,
   BotSuggestionStatus,
   BotToolCapability,
   BotToolPolicyMode,
+  BotRunStatus,
   BotUpkeepFrequency,
+  ScheduledTask,
 } from "@t3tools/contracts";
 import type { BotAutomationReasonCode } from "./botIntelligence.logic";
+
+export const BOT_ITEM_STATUS_LABELS: Record<BotItemStatus, string> = {
+  open: msg("Planned", { $context: "bot item status" }),
+  in_progress: msg("In progress", { $context: "bot item status" }),
+  waiting: msg("Waiting", { $context: "bot item status" }),
+  needs_you: msg("Needs you", { $context: "bot item status" }),
+  done: msg("Done", { $context: "bot item status" }),
+  closed: msg("Closed", { $context: "bot item status" }),
+};
+
+export const BOT_ITEM_ASSIGNEE_LABELS: Record<BotItemAssignee, string> = {
+  bot: msg("Bot", { $context: "bot item assignee" }),
+  user: msg("You", { $context: "bot item assignee" }),
+};
+
+export function botItemStatusBadgeVariant(status: BotItemStatus) {
+  if (status === "needs_you") return "warning" as const;
+  if (status === "in_progress") return "info" as const;
+  if (status === "waiting") return "outline" as const;
+  if (status === "done" || status === "closed") return "success" as const;
+  return "secondary" as const;
+}
+
+export const BOT_RUN_STATUS_LABELS: Record<BotRunStatus, string> = {
+  queued: msg("Queued", { $context: "bot run status" }),
+  running: msg("Running", { $context: "bot run status" }),
+  needs_you: msg("Needs you", { $context: "bot run status" }),
+  waiting: msg("Waiting", { $context: "bot run status" }),
+  succeeded: msg("Succeeded", { $context: "bot run status" }),
+  failed: msg("Failed", { $context: "bot run status" }),
+  skipped: msg("Skipped", { $context: "bot run status" }),
+  cancelled: msg("Cancelled", { $context: "bot run status" }),
+};
+
+export function botRunStatusVariant(status: BotRunStatus) {
+  if (status === "failed") return "error" as const;
+  if (status === "succeeded") return "success" as const;
+  if (status === "running") return "info" as const;
+  if (status === "needs_you") return "warning" as const;
+  return isTerminalBotRunStatus(status) ? ("outline" as const) : ("secondary" as const);
+}
+
+export const BOT_GROUP_MEMBER_STATUS_LABELS: Record<BotGroupMemberExecutionStatus, string> = {
+  idle: msg("Idle", { $context: "bot group member status" }),
+  queued: msg("Queued", { $context: "bot group member status" }),
+  running: msg("Running", { $context: "bot group member status" }),
+  needs_you: msg("Needs you", { $context: "bot group member status" }),
+  waiting: msg("Waiting", { $context: "bot group member status" }),
+};
+
+export function botGroupMemberStatusVariant(status: BotGroupMemberExecutionStatus) {
+  if (status === "needs_you") return "warning" as const;
+  if (status === "running") return "info" as const;
+  if (status === "queued") return "secondary" as const;
+  return "outline" as const;
+}
+
+export const BOT_GROUP_DELIVERY_LABELS: Record<
+  NonNullable<BotGroupDelivery["delivery"]>,
+  string
+> = {
+  started: msg("Started", { $context: "bot group message delivery" }),
+  queued: msg("Queued", { $context: "bot group message delivery" }),
+  steered: msg("Steered", { $context: "bot group message delivery" }),
+  restarted: msg("Restarted", { $context: "bot group message delivery" }),
+};
+
+export const BOT_FOLLOW_UP_POLICY_LABELS: Record<BotFollowUpPolicy, string> = {
+  queue: msg("Queue", { $context: "bot busy follow-up policy" }),
+  steer: msg("Steer", { $context: "bot busy follow-up policy" }),
+};
+
+export const BOT_FOLLOW_UP_POLICY_DESCRIPTIONS: Record<BotFollowUpPolicy, string> = {
+  queue: msg("Wait for the current turn to finish before handling a new message."),
+  steer: msg("Send a new message into the turn the bot is already running."),
+};
+
+export const BOT_AUTOMATION_TASK_STATUS_LABELS: Record<ScheduledTask["lastRunStatus"], string> = {
+  never: msg("Never run", { $context: "bot automation status" }),
+  running: msg("Running", { $context: "bot automation status" }),
+  succeeded: msg("Succeeded", { $context: "bot automation status" }),
+  failed: msg("Failed", { $context: "bot automation status" }),
+  skipped: msg("Skipped", { $context: "bot automation status" }),
+};
+
+export function botAutomationTaskStatusVariant(status: ScheduledTask["lastRunStatus"]) {
+  if (status === "failed") return "error" as const;
+  if (status === "succeeded") return "success" as const;
+  if (status === "running") return "info" as const;
+  return "outline" as const;
+}
 
 export const BOT_AUTOMATION_STATUS_LABELS: Record<BotAutomationRunState, string> = {
   never: msg("Never run", { $context: "bot automation status" }),

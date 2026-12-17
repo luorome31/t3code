@@ -1,11 +1,24 @@
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
-import { isWebhookDedupeTemplate } from "@t3tools/contracts";
+import { DEFAULT_WEBHOOK_PROMPT } from "@t3tools/client-runtime/scheduled-task-webhook";
 import {
   EnvironmentId,
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
+  MIN_SCHEDULED_TASK_INTERVAL_MS,
+  SCHEDULED_TASK_PRECHECK_COMMAND_MAX_CHARS,
+  SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES,
+  SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS,
+  SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES,
+  SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS,
+  isValidIanaTimeZone,
+  isWebhookDedupeTemplate,
+  parseCronExpression,
+  parseRruleExpression,
   type ProjectId,
   ScheduledTaskId,
   type ScheduledTask,
+  type ScheduledTaskPrecheck,
+  type ScheduledTaskPrecheckInput,
+  type ScheduledTaskPrecheckResult,
   type ScheduledTaskSchedule,
   type ScheduledTaskThreadMode,
   type ScheduledTaskUpsertSchedule,
@@ -168,6 +181,12 @@ export interface DraftState {
   readonly filters: ReadonlyArray<WebhookFilterDraft>;
   /** The filter rows the form opened with. */
   readonly savedFilters: ReadonlyArray<WebhookFilterDraft>;
+  readonly precheckEnabled: boolean;
+  readonly precheckCommand: string;
+  readonly precheckTimeoutMs: string;
+  readonly precheckMaxOutputBytes: string;
+  /** The stored precheck when the form opened, for clear-on-disable semantics. */
+  readonly savedPrecheck: ScheduledTaskPrecheck | null;
 }
 
 export const WEBHOOK_SIGNATURE_DEFAULTS = {
@@ -176,13 +195,103 @@ export const WEBHOOK_SIGNATURE_DEFAULTS = {
   signaturePrefix: "sha256=",
 } as const;
 
+export function emptyScheduledTaskDraft(projectId = ""): DraftState {
+  return {
+    editingId: null,
+    title: "",
+    prompt: "",
+    enabled: true,
+    scheduleMode: "fixed",
+    intervalMinutes: "15",
+    timeOfDay: "09:00",
+    cronExpression: "",
+    rruleExpression: "",
+    scheduleTimeZone: "",
+    runAt: "",
+    savedRunAt: "",
+    weekdays: new Set([1, 2, 3, 4, 5]),
+    projectId,
+    threadId: "",
+    threadMode: "new_thread",
+    workspaceMode: "worktree",
+    baseRef: "",
+    startFromOrigin: true,
+    existingWorktreePath: "",
+    modelKey: "",
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    baseModelSelection: null,
+    signatureEnabled: false,
+    ...WEBHOOK_SIGNATURE_DEFAULTS,
+    signatureSecret: "",
+    maxDeliveryAgeMinutes: "",
+    replayKey: "",
+    coalesceKey: "",
+    coalesceWindowSeconds: "",
+    filters: [],
+    savedFilters: [],
+    precheckEnabled: false,
+    precheckCommand: "",
+    precheckTimeoutMs: "",
+    precheckMaxOutputBytes: "",
+    savedPrecheck: null,
+  };
+}
+
+export function isScheduleMode(value: unknown): value is ScheduleMode {
+  return (
+    value === "fixed" ||
+    value === "once" ||
+    value === "interval" ||
+    value === "webhook" ||
+    value === "cron" ||
+    value === "rrule"
+  );
+}
+
+export function switchScheduleDraftMode(
+  draft: DraftState,
+  mode: ScheduleMode,
+  nowMs: number = Date.now(),
+): DraftState {
+  const suggested =
+    mode === "once" && !draft.runAt ? new Date(Math.ceil(nowMs / 3_600_000) * 3_600_000) : null;
+  return {
+    ...draft,
+    scheduleMode: mode,
+    // Keep the instant too, so an hour that repeats when clocks go back stays exact.
+    ...(suggested === null
+      ? {}
+      : {
+          runAt: toDateTimeLocalValue(suggested),
+          savedRunAt: suggested.toISOString(),
+        }),
+    prompt: mode === "webhook" && !draft.prompt.trim() ? DEFAULT_WEBHOOK_PROMPT : draft.prompt,
+  };
+}
+
 /** Formats a date as a `datetime-local` input value in the browser's time zone. */
 export function toDateTimeLocalValue(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function scheduleDraftErrors(draft: DraftState, resolve: MessageResolver = m) {
+export interface ScheduledTaskDraftError {
+  readonly title: string;
+  readonly description: string;
+}
+
+const timeZoneError = (resolve: MessageResolver): ScheduledTaskDraftError => ({
+  title: resolve(msg("Invalid time zone")),
+  description: resolve(
+    msg("Enter an IANA time zone, such as America/New_York, or leave it blank."),
+  ),
+});
+
+export function scheduleDraftErrors(
+  draft: DraftState,
+  resolve: MessageResolver = m,
+): Array<ScheduledTaskDraftError> {
   const invalidRunTime = (description: string) => [
     { title: resolve(msg("Invalid run time")), description },
   ];
@@ -196,11 +305,60 @@ export function scheduleDraftErrors(draft: DraftState, resolve: MessageResolver 
   }
   if (draft.scheduleMode === "fixed" && !draft.timeOfDay)
     return invalidRunTime(resolve(msg("Pick a time.")));
-  if (
-    (draft.scheduleMode === "cron" && !draft.cronExpression.trim()) ||
-    (draft.scheduleMode === "rrule" && !draft.rruleExpression.trim())
-  )
-    return invalidRunTime(resolve(msg("Pick a valid schedule.")));
+  if (draft.scheduleMode === "cron") {
+    const expression = draft.cronExpression.trim();
+    if (!expression) return invalidRunTime(resolve(msg("Pick a valid schedule.")));
+    if (parseCronExpression(expression) === null)
+      return [
+        {
+          title: resolve(msg("Invalid cron expression")),
+          description: resolve(
+            msg("Use 5 fields: minute hour day-of-month month day-of-week, such as 0 9 * * 1-5."),
+          ),
+        },
+      ];
+    const timeZone = draft.scheduleTimeZone.trim();
+    if (timeZone && !isValidIanaTimeZone(timeZone)) return [timeZoneError(resolve)];
+    return [];
+  }
+  if (draft.scheduleMode === "rrule") {
+    const expression = draft.rruleExpression.trim();
+    if (!expression) return invalidRunTime(resolve(msg("Pick a valid schedule.")));
+    if (parseRruleExpression(expression) === null)
+      return [
+        {
+          title: resolve(msg("Invalid RRULE expression")),
+          description: resolve(
+            msg(
+              "Use FREQ=DAILY|WEEKLY|MONTHLY|YEARLY with INTERVAL, BYMONTH, BYMONTHDAY, BYDAY, BYHOUR, BYMINUTE, or WKST. WEEKLY needs BYDAY.",
+            ),
+          ),
+        },
+      ];
+    const timeZone = draft.scheduleTimeZone.trim();
+    if (timeZone && !isValidIanaTimeZone(timeZone)) return [timeZoneError(resolve)];
+    return [];
+  }
+  if (draft.scheduleMode === "interval") {
+    const text = draft.intervalMinutes.trim();
+    const minutes = Number(text);
+    const everyMs = Math.round(minutes * 60_000);
+    if (
+      !/^\d+(\.\d+)?$/.test(text) ||
+      !Number.isFinite(minutes) ||
+      minutes <= 0 ||
+      !Number.isSafeInteger(everyMs) ||
+      everyMs < MIN_SCHEDULED_TASK_INTERVAL_MS
+    ) {
+      return [
+        {
+          title: resolve(msg("Invalid interval")),
+          description: resolve(msg("Enter minutes, at least 1.")),
+        },
+      ];
+    }
+    return [];
+  }
   if (draft.scheduleMode !== "webhook") return [];
   if (parseMaxDeliveryAge(draft.maxDeliveryAgeMinutes) === undefined)
     return [
@@ -231,6 +389,128 @@ export function scheduleDraftErrors(draft: DraftState, resolve: MessageResolver 
       description: resolve(msg("Coalesce window must be whole seconds from 10 to 3600.")),
     });
   return errors;
+}
+
+export function precheckDraftErrors(
+  draft: DraftState,
+  resolve: MessageResolver = m,
+): Array<ScheduledTaskDraftError> {
+  if (!draft.precheckEnabled) return [];
+  const errors: Array<ScheduledTaskDraftError> = [];
+  const command = draft.precheckCommand.trim();
+  if (command.length === 0) {
+    errors.push({
+      title: resolve(msg("Precheck is incomplete")),
+      description: resolve(msg("Enter a command to run before each run, or turn precheck off.")),
+    });
+  } else if (command.length > SCHEDULED_TASK_PRECHECK_COMMAND_MAX_CHARS) {
+    errors.push({
+      title: resolve(msg("Invalid precheck command")),
+      description: resolve(
+        msg("Use at most {max} characters.", { max: SCHEDULED_TASK_PRECHECK_COMMAND_MAX_CHARS }),
+      ),
+    });
+  }
+  const timeoutText = draft.precheckTimeoutMs.trim();
+  if (timeoutText.length > 0) {
+    const timeout = Number(timeoutText);
+    if (
+      !/^\d+$/.test(timeoutText) ||
+      !Number.isInteger(timeout) ||
+      timeout < SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS ||
+      timeout > SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS
+    ) {
+      errors.push({
+        title: resolve(msg("Invalid precheck timeout")),
+        description: resolve(
+          msg("Enter whole milliseconds from {min} to {max}, or leave blank.", {
+            min: SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS,
+            max: SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS,
+          }),
+        ),
+      });
+    }
+  }
+  const outputText = draft.precheckMaxOutputBytes.trim();
+  if (outputText.length > 0) {
+    const output = Number(outputText);
+    if (
+      !/^\d+$/.test(outputText) ||
+      !Number.isInteger(output) ||
+      output < SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES ||
+      output > SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES
+    ) {
+      errors.push({
+        title: resolve(msg("Invalid precheck output limit")),
+        description: resolve(
+          msg("Enter whole bytes from {min} to {max}, or leave blank.", {
+            min: SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES,
+            max: SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES,
+          }),
+        ),
+      });
+    }
+  }
+  return errors;
+}
+
+export type PrecheckDraftResult =
+  | { readonly kind: "omitted" }
+  | { readonly kind: "clear" }
+  | { readonly kind: "set"; readonly precheck: ScheduledTaskPrecheckInput };
+
+export function precheckFromDraft(draft: DraftState): PrecheckDraftResult | null {
+  if (precheckDraftErrors(draft).length > 0) return null;
+  if (!draft.precheckEnabled) {
+    return draft.savedPrecheck === null ? { kind: "omitted" } : { kind: "clear" };
+  }
+  const timeoutText = draft.precheckTimeoutMs.trim();
+  const outputText = draft.precheckMaxOutputBytes.trim();
+  return {
+    kind: "set",
+    precheck: {
+      command: draft.precheckCommand.trim(),
+      ...(timeoutText.length === 0 ? {} : { timeoutMs: Number(timeoutText) }),
+      ...(outputText.length === 0 ? {} : { maxOutputBytes: Number(outputText) }),
+    },
+  };
+}
+
+/** The `precheck` property to spread into a task upsert, or null when invalid. */
+export function precheckInputPatch(
+  draft: DraftState,
+): { readonly precheck?: ScheduledTaskPrecheckInput | null } | null {
+  const result = precheckFromDraft(draft);
+  if (result === null) return null;
+  if (result.kind === "omitted") return {};
+  if (result.kind === "clear") return { precheck: null };
+  return { precheck: result.precheck };
+}
+
+export function precheckConfigSummary(
+  precheck: ScheduledTaskPrecheck,
+  resolve: MessageResolver = m,
+): string {
+  return resolve(
+    msg("Precheck: {command} · timeout {timeoutMs} ms · max output {maxOutputBytes} bytes", {
+      command: precheck.command,
+      timeoutMs: precheck.timeoutMs,
+      maxOutputBytes: precheck.maxOutputBytes,
+    }),
+  );
+}
+
+export function precheckResultLabel(
+  result: Pick<ScheduledTaskPrecheckResult, "status" | "exitCode">,
+  resolve: MessageResolver = m,
+): string {
+  if (result.status === "succeeded") return resolve(msg("Precheck passed"));
+  if (result.status === "skipped") {
+    return result.exitCode === null
+      ? resolve(msg("Precheck skipped"))
+      : resolve(msg("Precheck skipped (exit {code})", { code: result.exitCode }));
+  }
+  return resolve(msg("Precheck failed"));
 }
 
 const WEBHOOK_DELIVERY_LABELS: Record<string, string> = {
@@ -334,8 +614,10 @@ export function scheduleFromDraft(draft: DraftState): ScheduledTaskUpsertSchedul
     };
   }
   if (draft.scheduleMode === "interval") {
-    const everyMs = Math.round(Number(draft.intervalMinutes) * 60_000);
-    return { type: "interval", everyMs };
+    return {
+      type: "interval",
+      everyMs: Math.round(Number(draft.intervalMinutes.trim()) * 60_000),
+    };
   }
   const selectedEveryDay = draft.weekdays.size === 0 || draft.weekdays.size === 7;
   return {
@@ -359,7 +641,11 @@ export function taskToDraft(task: ScheduledTask): DraftState {
     enabled: task.enabled,
     scheduleMode: schedule.type === "fixed_time" ? "fixed" : schedule.type,
     intervalMinutes:
-      schedule.type === "interval" ? String(Math.max(1, schedule.everyMs / 60_000)) : "15",
+      schedule.type === "interval"
+        ? schedule.everyMs < MIN_SCHEDULED_TASK_INTERVAL_MS
+          ? "1"
+          : String(schedule.everyMs / 60_000)
+        : "15",
     // A time input shows nothing for an unpadded hour such as 9:05, which agents may save.
     timeOfDay: schedule.type === "fixed_time" ? schedule.timeOfDay.padStart(5, "0") : "09:00",
     cronExpression: schedule.type === "cron" ? schedule.expression : "",
@@ -407,6 +693,11 @@ export function taskToDraft(task: ScheduledTask): DraftState {
         : "",
     filters,
     savedFilters: filters,
+    precheckEnabled: task.precheck !== undefined,
+    precheckCommand: task.precheck?.command ?? "",
+    precheckTimeoutMs: task.precheck === undefined ? "" : String(task.precheck.timeoutMs),
+    precheckMaxOutputBytes: task.precheck === undefined ? "" : String(task.precheck.maxOutputBytes),
+    savedPrecheck: task.precheck ?? null,
   };
 }
 

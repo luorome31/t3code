@@ -19,8 +19,16 @@ import {
 
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { cn } from "../../lib/utils";
-import { ScheduledRelativeLabel } from "../settings/ScheduledTasksSettings";
-import { scheduleLabel } from "../settings/scheduledTasksSettings.logic";
+import {
+  ScheduledRelativeLabel,
+  SCHEDULED_TASK_RUN_STATUS_LABELS,
+} from "../settings/ScheduledTasksSettings";
+import {
+  precheckConfigSummary,
+  precheckResultLabel,
+  scheduleLabel,
+} from "../settings/scheduledTasksSettings.logic";
+import { SCHEDULED_TASK_CLIENT_CAPABILITIES } from "@t3tools/client-runtime/scheduled-task-capabilities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -50,6 +58,7 @@ function taskScheduleLine(
   return (
     <>
       {scheduleLabel(task.schedule, timeZone, task.nextRunAt, resolve)}
+      {task.precheck !== undefined ? ` · ${precheckConfigSummary(task.precheck, resolve)}` : ""}
       {task.blockedByPolicy !== undefined ? (
         ` · ${task.blockedByPolicy}`
       ) : task.enabled && task.nextRunAt !== null ? (
@@ -67,6 +76,10 @@ function taskScheduleLine(
           <T context="automation state">paused</T>
         </>
       )}
+      {task.lastPrecheck !== undefined
+        ? ` · ${precheckResultLabel(task.lastPrecheck, resolve)}`
+        : ""}
+      {task.lastRunError ? ` · ${task.lastRunError}` : ""}
     </>
   );
 }
@@ -79,7 +92,10 @@ export function ThreadAutomationsPanel(props: {
     serverEnvironment.runScheduledTaskNow.permissionAtom(props.environmentId),
   );
   const tasksQuery = useEnvironmentQuery(
-    serverEnvironment.scheduledTasksLive({ environmentId: props.environmentId, input: {} }),
+    serverEnvironment.scheduledTasksLive({
+      environmentId: props.environmentId,
+      input: { capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+    }),
     useMessages(),
   );
   const setTaskEnabled = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
@@ -118,7 +134,11 @@ export function ThreadAutomationsPanel(props: {
     setBusyTaskId(task.id);
     const result = await setTaskEnabled({
       environmentId: props.environmentId,
-      input: { id: task.id, enabled },
+      input: {
+        id: task.id,
+        enabled,
+        capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
+      },
     });
     setBusyTaskId(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -135,7 +155,7 @@ export function ThreadAutomationsPanel(props: {
     setBusyTaskId(task.id);
     const result = await runTaskNow({
       environmentId: props.environmentId,
-      input: { id: task.id },
+      input: { id: task.id, capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
     });
     setBusyTaskId(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -207,6 +227,14 @@ export function ThreadAutomationsPanel(props: {
                 <p className="text-muted-foreground">
                   {taskScheduleLine(task, tasksQuery.data?.timeZone, m)}
                 </p>
+                {task.lastRunStatus !== "never" ? (
+                  <p className="text-muted-foreground">
+                    {m(SCHEDULED_TASK_RUN_STATUS_LABELS[task.lastRunStatus])}
+                  </p>
+                ) : null}
+                {task.lastPrecheck?.error ? (
+                  <p className="text-muted-foreground">{task.lastPrecheck.error}</p>
+                ) : null}
               </TooltipPopup>
             </Tooltip>
             <Tooltip>

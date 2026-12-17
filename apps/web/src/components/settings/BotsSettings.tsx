@@ -65,6 +65,7 @@ import { buildThreadRouteParams } from "../../threadRoutes";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { BotAgentControls } from "../bots/BotAgentControls";
 import { BotAutomationsPanel } from "../bots/BotAutomationsPanel";
+import { BotGroupsSection } from "../bots/BotGroupsPanel";
 import { BotFormField as Field } from "../bots/BotFormField";
 import { BotImportDialog } from "../bots/BotImportDialog";
 import { BotLookAroundPanel } from "../bots/BotLookAroundPanel";
@@ -76,7 +77,11 @@ import { BotSuggestionsPanel } from "../bots/BotSuggestionsPanel";
 import { BotTemplateDialog } from "../bots/BotTemplateDialog";
 import { BotToolPolicyPanel } from "../bots/BotToolPolicyPanel";
 import { isBotRevisionConflictError } from "../bots/botPanelHelpers";
-import { BOT_HOME_FILE_REVISION_SOURCE_LABELS } from "../bots/botPanelLabels";
+import {
+  BOT_FOLLOW_UP_POLICY_DESCRIPTIONS as FOLLOW_UP_POLICY_DESCRIPTIONS,
+  BOT_FOLLOW_UP_POLICY_LABELS as FOLLOW_UP_POLICY_LABELS,
+  BOT_HOME_FILE_REVISION_SOURCE_LABELS,
+} from "../bots/botPanelLabels";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import {
   runtimeModeConfig,
@@ -161,16 +166,6 @@ const INTERACTION_MODE_LABELS: Record<ProviderInteractionMode, string> = {
 const INTERACTION_MODE_DESCRIPTIONS: Record<ProviderInteractionMode, string> = {
   default: msg("Let the bot act on requests directly."),
   plan: msg("Have the bot plan before making changes."),
-};
-
-const FOLLOW_UP_POLICY_LABELS: Record<BotFollowUpPolicy, string> = {
-  queue: msg("Queue", { $context: "bot busy follow-up policy" }),
-  steer: msg("Steer", { $context: "bot busy follow-up policy" }),
-};
-
-const FOLLOW_UP_POLICY_DESCRIPTIONS: Record<BotFollowUpPolicy, string> = {
-  queue: msg("Wait for the current turn to finish before handling a new message."),
-  steer: msg("Send a new message into the turn the bot is already running."),
 };
 
 const FILE_TITLES: Record<BotHomeFileKind, string> = {
@@ -406,6 +401,10 @@ function BotEnvironmentSection({
           />
         ))
       )}
+      {connected && botsEnabled && botsQuery.data ? (
+        // Groups may include any bot in the environment; pass every bot so member names resolve.
+        <BotGroupsSection environmentId={environmentId} bots={botsQuery.data.bots} />
+      ) : null}
     </SettingsSection>
   );
 }

@@ -20,6 +20,7 @@ import { Link } from "@tanstack/react-router";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironment } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
+import { SCHEDULED_TASK_CLIENT_CAPABILITIES } from "@t3tools/client-runtime/scheduled-task-capabilities";
 import { serverEnvironment } from "../../state/server";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { memo, use, useState, type ReactNode } from "react";
@@ -397,7 +398,12 @@ export function useScheduledTaskTitle(
   scheduledTaskId: ScheduledTaskId | undefined,
 ): string | undefined {
   const tasksQuery = useEnvironmentQuery(
-    scheduledTaskId ? serverEnvironment.scheduledTasksLive({ environmentId, input: {} }) : null,
+    scheduledTaskId
+      ? serverEnvironment.scheduledTasksLive({
+          environmentId,
+          input: { capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+        })
+      : null,
   );
   return tasksQuery.data?.tasks.find((task) => task.id === scheduledTaskId)?.title;
 }

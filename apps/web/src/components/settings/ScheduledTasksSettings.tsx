@@ -23,21 +23,19 @@ import type {
   ProjectId,
   ScheduledTask,
   ScheduledTaskId,
-  ScheduledTaskSchedule,
   ScheduledTaskThreadMode,
   ScheduledTaskUpsertInput,
   ScheduledTaskWebhookDeliverySummary,
   ThreadId,
 } from "@t3tools/contracts";
 import {
-  DEFAULT_WEBHOOK_PROMPT,
   emptyWebhookFilterDraft,
   parseWebhookFilterDrafts,
   removeWebhookFilterDraft,
   WEBHOOK_FILTER_OPS,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
-import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
+import { SCHEDULED_TASK_CLIENT_CAPABILITIES } from "@t3tools/client-runtime/scheduled-task-capabilities";
 import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
 import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
@@ -96,28 +94,34 @@ import { EnvironmentRow, useEnvironmentTransportLabel } from "./EnvironmentRow";
 import { SettingsGroup } from "./SettingsGroup";
 import { settingsScopeEnvironmentLabel, settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import {
-  WEBHOOK_SIGNATURE_DEFAULTS,
   changeDraftProject,
+  emptyScheduledTaskDraft,
   moveDraftToThread,
+  precheckConfigSummary,
+  precheckDraftErrors,
+  precheckInputPatch,
+  precheckResultLabel,
   scheduleDraftErrors,
   scheduledTaskDestinationThreads,
-  toDateTimeLocalValue,
+  switchScheduleDraftMode,
   webhookDeliveryLabel,
   defaultScheduledTaskProjectId,
   matchesScheduledTaskScope,
   scheduleFromDraft,
   scheduleLabel,
   scheduledTaskDefaultModel,
-  weekdayShortLabel,
   taskToDraft,
   unbindDraftFromThread,
   type DraftState,
-  type ScheduleMode,
   type WorkspaceMode,
 } from "./scheduledTasksSettings.logic";
+import {
+  ScheduleDefinitionFields,
+  ScheduleModeToggleGroup,
+  ScheduledTaskPrecheckFields,
+} from "./ScheduledTaskScheduleControls";
 import { Label } from "../ui/label";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from "../ui/menu";
-import { ToggleGroup, Toggle } from "../ui/toggle-group";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "../ui/empty";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { Badge } from "../ui/badge";
@@ -155,17 +159,6 @@ import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
 } from "./settingsLayout";
 
-const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
-const WEEKDAY_SHORT = [
-  msg("Su", { $context: "two-letter Sunday" }),
-  msg("Mo", { $context: "two-letter Monday" }),
-  msg("Tu", { $context: "two-letter Tuesday" }),
-  msg("We", { $context: "two-letter Wednesday" }),
-  msg("Th", { $context: "two-letter Thursday" }),
-  msg("Fr", { $context: "two-letter Friday" }),
-  msg("Sa", { $context: "two-letter Saturday" }),
-] as const;
-
 // Thread ids are trimmed, so the leading space keeps this from matching one.
 const NEW_THREAD_DESTINATION = " new-thread";
 
@@ -180,42 +173,6 @@ const SCOPE_SUMMARY_TEMPLATES: Record<string, string> = {
   "Loading scheduled tasks on": msg("Loading scheduled tasks on {environments}"),
   "Could not load scheduled tasks:": msg("Could not load scheduled tasks: {environments}"),
   "No tasks on": msg("No tasks on {environments}"),
-};
-
-const EMPTY_DRAFT: DraftState = {
-  editingId: null,
-  title: "",
-  prompt: "",
-  enabled: true,
-  scheduleMode: "fixed",
-  intervalMinutes: "15",
-  timeOfDay: "09:00",
-  cronExpression: "",
-  rruleExpression: "",
-  scheduleTimeZone: "",
-  runAt: "",
-  savedRunAt: "",
-  weekdays: new Set([1, 2, 3, 4, 5]),
-  projectId: "",
-  threadId: "",
-  threadMode: "new_thread",
-  workspaceMode: "worktree",
-  baseRef: "",
-  startFromOrigin: true,
-  existingWorktreePath: "",
-  modelKey: "",
-  runtimeMode: "full-access",
-  interactionMode: "default",
-  baseModelSelection: null,
-  signatureEnabled: false,
-  ...WEBHOOK_SIGNATURE_DEFAULTS,
-  signatureSecret: "",
-  maxDeliveryAgeMinutes: "",
-  replayKey: "",
-  coalesceKey: "",
-  coalesceWindowSeconds: "",
-  filters: [],
-  savedFilters: [],
 };
 
 function WebhookFiltersField({
@@ -393,7 +350,7 @@ function deliveryOutcomeVariant(outcome: string) {
   return "outline";
 }
 
-const RUN_STATUS_LABELS: Record<ScheduledTask["lastRunStatus"], string> = {
+export const SCHEDULED_TASK_RUN_STATUS_LABELS: Record<ScheduledTask["lastRunStatus"], string> = {
   never: msg("Never run"),
   running: msg("Running", { $context: "scheduled task run status" }),
   succeeded: msg("Succeeded"),
@@ -432,7 +389,10 @@ export function ScheduledTasksSettings(target: {
   );
   const linkedTasksQuery = useEnvironmentQuery(
     target.taskId !== undefined && linkedEnvironmentId !== undefined && linkedEnvironmentConnected
-      ? serverEnvironment.scheduledTasksLive({ environmentId: linkedEnvironmentId, input: {} })
+      ? serverEnvironment.scheduledTasksLive({
+          environmentId: linkedEnvironmentId,
+          input: { capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+        })
       : null,
   );
   const linkedTask = linkedTasksQuery.data?.tasks.find(
@@ -549,7 +509,10 @@ const scheduledTaskCreatePermissionsAtom = environmentAtomList(
 );
 
 const scheduledTasksListAtom = environmentAtomList("web-scheduled-tasks-list", (environmentId) =>
-  serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
+  serverEnvironment.scheduledTasksLive({
+    environmentId,
+    input: { capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+  }),
 );
 
 function ScheduledTaskEnvironmentList({
@@ -718,7 +681,7 @@ function ScheduledTaskEnvironmentSection({
     connected
       ? serverEnvironment.scheduledTasksLive({
           environmentId: environment.environmentId,
-          input: {},
+          input: { capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
         })
       : null,
     useMessages(),
@@ -823,9 +786,19 @@ function ScheduledTaskRow({
     setBusy(true);
     const result =
       action === "toggle"
-        ? await toggle({ environmentId, input: { id: task.id, enabled: !task.enabled } })
+        ? await toggle({
+            environmentId,
+            input: {
+              id: task.id,
+              enabled: !task.enabled,
+              capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
+            },
+          })
         : action === "run"
-          ? await run({ environmentId, input: { id: task.id } })
+          ? await run({
+              environmentId,
+              input: { id: task.id, capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+            })
           : await remove({ environmentId, input: { id: task.id } });
     setBusy(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -841,7 +814,16 @@ function ScheduledTaskRow({
   return (
     <SettingsRow
       title={task.title}
-      description={<span className="line-clamp-2">{task.prompt}</span>}
+      description={
+        <span className="block min-w-0">
+          <span className="line-clamp-2">{task.prompt}</span>
+          {task.precheck !== undefined ? (
+            <span className="block truncate text-xs text-muted-foreground">
+              {precheckConfigSummary(task.precheck, messages)}
+            </span>
+          ) : null}
+        </span>
+      }
       status={
         <div className="flex flex-wrap items-center gap-2">
           <span>
@@ -862,7 +844,21 @@ function ScheduledTaskRow({
           </span>
           {task.lastRunStatus !== "never" ? (
             <Badge variant={statusVariant(task.lastRunStatus)}>
-              {messages(RUN_STATUS_LABELS[task.lastRunStatus])}
+              {messages(SCHEDULED_TASK_RUN_STATUS_LABELS[task.lastRunStatus])}
+            </Badge>
+          ) : null}
+          {task.lastPrecheck !== undefined ? (
+            <Badge
+              variant={
+                task.lastPrecheck.status === "succeeded"
+                  ? "success"
+                  : task.lastPrecheck.status === "failed"
+                    ? "error"
+                    : "warning"
+              }
+              title={task.lastPrecheck.error ?? undefined}
+            >
+              {precheckResultLabel(task.lastPrecheck, messages)}
             </Badge>
           ) : null}
           {task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread" ? (
@@ -1189,7 +1185,10 @@ function WebhookEndpointField({
       )) ?? window.confirm(gt("Rotate this webhook URL? The current URL stops working."));
     if (!confirmed) return;
     setRotating(true);
-    const result = await rotate({ environmentId, input: { id: task.id } });
+    const result = await rotate({
+      environmentId,
+      input: { id: task.id, capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+    });
     setRotating(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       toastManager.add(
@@ -1473,7 +1472,6 @@ function ScheduledTaskEditorForm({
   readonly onClose: () => void;
 }) {
   const messages = useMessages();
-  const locale = useLocale();
   const gt = useGT();
   const { scope, connectedEnvironments } = useSettingsScope();
   const [environmentId, setEnvironmentId] = useState(initialEnvironmentId);
@@ -1487,7 +1485,12 @@ function ScheduledTaskEditorForm({
   const connected =
     environment?.connection.phase === "connected" && environment.serverConfig !== null;
   const tasksQuery = useEnvironmentQuery(
-    connected ? serverEnvironment.scheduledTasksLive({ environmentId, input: {} }) : null,
+    connected
+      ? serverEnvironment.scheduledTasksLive({
+          environmentId,
+          input: { capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+        })
+      : null,
     messages,
   );
   const allProjects = useProjects();
@@ -1513,10 +1516,7 @@ function ScheduledTaskEditorForm({
   const [draft, setDraft] = useState<DraftState>(() =>
     task
       ? taskToDraft(task)
-      : {
-          ...EMPTY_DRAFT,
-          projectId: defaultScheduledTaskProjectId(scopedProjects, scope),
-        },
+      : emptyScheduledTaskDraft(defaultScheduledTaskProjectId(scopedProjects, scope)),
   );
   // Pinned first. The chosen project stays listed after it is archived.
   const projects = scopedProjects
@@ -1532,7 +1532,6 @@ function ScheduledTaskEditorForm({
     draft.editingId !== null &&
     tasksQuery.data !== null &&
     !tasksQuery.data.tasks.some((entry) => entry.id === draft.editingId);
-  const runAtZone = scheduleTimeZoneLabel(tasksQuery.data?.timeZone);
   const liveTask = tasksQuery.data
     ? (tasksQuery.data.tasks.find((entry) => entry.id === draft.editingId) ?? null)
     : task;
@@ -1629,6 +1628,11 @@ function ScheduledTaskEditorForm({
       for (const error of scheduleDraftErrors(draft)) reportFailure(error.title, error.description);
       return;
     }
+    const precheckPatch = precheckInputPatch(draft);
+    if (precheckPatch === null) {
+      for (const error of precheckDraftErrors(draft)) reportFailure(error.title, error.description);
+      return;
+    }
     if (
       schedule.type === "webhook" &&
       schedule.signature &&
@@ -1637,13 +1641,6 @@ function ScheduledTaskEditorForm({
           !(liveTask?.schedule.type === "webhook" && liveTask.webhook?.hasSecret)))
     ) {
       reportFailure(gt("Signing secret is required"), gt("Enter the signature header and secret."));
-      return;
-    }
-    if (
-      schedule.type === "interval" &&
-      (!Number.isSafeInteger(schedule.everyMs) || schedule.everyMs < MIN_SCHEDULED_TASK_INTERVAL_MS)
-    ) {
-      reportFailure(gt("Invalid interval"), gt("Enter an interval of at least one minute."));
       return;
     }
     if (schedule.type === "once" && !offersOnce) {
@@ -1694,6 +1691,8 @@ function ScheduledTaskEditorForm({
         clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, draft.runtimeMode) ??
         draft.runtimeMode,
       interactionMode: draft.interactionMode,
+      ...precheckPatch,
+      capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
       creationSource: "web",
     };
     // Lock before React renders, and keep successful creates locked until the form closes.
@@ -1711,29 +1710,14 @@ function ScheduledTaskEditorForm({
     onClose();
   };
 
-  const advancedSchedule: ScheduledTaskSchedule | null =
-    draft.scheduleMode === "cron"
-      ? {
-          type: "cron",
-          expression: draft.cronExpression,
-          ...(draft.scheduleTimeZone.trim() ? { timeZone: draft.scheduleTimeZone.trim() } : {}),
-        }
-      : draft.scheduleMode === "rrule"
-        ? {
-            type: "rrule",
-            expression: draft.rruleExpression,
-            ...(draft.scheduleTimeZone.trim() ? { timeZone: draft.scheduleTimeZone.trim() } : {}),
-          }
-        : null;
-
   return (
     <>
       <DialogHeader>
         <DialogTitle>{draft.editingId ? gt("Edit task") : gt("New task")}</DialogTitle>
         <DialogDescription>
           <T>
-            Run a prompt automatically on an interval, at a fixed time, once at a set date, or when
-            a webhook is called.
+            Run a prompt automatically on an interval, at a fixed time, on a cron or RRULE schedule,
+            once at a set date, or when a webhook is called.
           </T>
         </DialogDescription>
       </DialogHeader>
@@ -1994,58 +1978,13 @@ function ScheduledTaskEditorForm({
               <Label>
                 <T>Schedule</T>
               </Label>
-              <ToggleGroup
-                aria-label={gt("Schedule type")}
-                value={[draft.scheduleMode]}
-                onValueChange={(values) => {
-                  const mode = values[0] as ScheduleMode | undefined;
-                  if (
-                    mode === "fixed" ||
-                    mode === "once" ||
-                    mode === "interval" ||
-                    mode === "webhook"
-                  )
-                    setDraft((current) => {
-                      const suggested =
-                        mode === "once" && !current.runAt
-                          ? new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000)
-                          : null;
-                      return {
-                        ...current,
-                        scheduleMode: mode,
-                        // Keep the instant too, so an hour that repeats when clocks go back stays exact.
-                        ...(suggested === null
-                          ? {}
-                          : {
-                              runAt: toDateTimeLocalValue(suggested),
-                              savedRunAt: suggested.toISOString(),
-                            }),
-                        prompt:
-                          mode === "webhook" && !current.prompt.trim()
-                            ? DEFAULT_WEBHOOK_PROMPT
-                            : current.prompt,
-                      };
-                    });
-                }}
-              >
-                <Toggle value="fixed">
-                  <T>At a time</T>
-                </Toggle>
-                {offersOnce || draft.scheduleMode === "once" ? (
-                  <Toggle value="once">
-                    <T>Once</T>
-                  </Toggle>
-                ) : null}
-                <Toggle value="interval">
-                  <T>Every interval</T>
-                </Toggle>
-                <Toggle
-                  value="webhook"
-                  disabled={webhookDenial !== undefined && draft.scheduleMode !== "webhook"}
-                >
-                  <T>On webhook</T>
-                </Toggle>
-              </ToggleGroup>
+              <ScheduleModeToggleGroup
+                mode={draft.scheduleMode}
+                offersOnce={offersOnce}
+                includeWebhook
+                webhookDisabled={webhookDenial !== undefined}
+                onChange={(mode) => setDraft((current) => switchScheduleDraftMode(current, mode))}
+              />
             </div>
 
             {webhookDenial !== undefined ? (
@@ -2244,113 +2183,20 @@ function ScheduledTaskEditorForm({
                   </div>
                 ) : null}
               </div>
-            ) : advancedSchedule !== null ? (
-              <div className="space-y-1 rounded-md border border-border/60 px-3 py-2">
-                <p className="text-xs font-medium text-muted-foreground">
-                  <T>Advanced schedule</T>
-                </p>
-                <p className="text-sm">
-                  {scheduleLabel(
-                    advancedSchedule,
-                    tasksQuery.data?.timeZone,
-                    task?.nextRunAt,
-                    messages,
-                    locale,
-                  )}
-                </p>
-              </div>
-            ) : draft.scheduleMode === "once" ? (
-              <div className="flex items-center gap-2">
-                <Label htmlFor="scheduled-task-run-at">
-                  <T>Run on</T>
-                </Label>
-                <Input
-                  type="datetime-local"
-                  id="scheduled-task-run-at"
-                  nativeInput
-                  className="w-56"
-                  value={draft.runAt}
-                  onChange={(event) =>
-                    setDraft((current) => ({ ...current, runAt: event.target.value }))
-                  }
-                />
-              </div>
-            ) : draft.scheduleMode === "fixed" ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-2">
-                  <Label htmlFor="scheduled-task-time">
-                    <T>Run at</T>
-                  </Label>
-                  <Input
-                    type="time"
-                    id="scheduled-task-time"
-                    aria-describedby={
-                      runAtZone === undefined ? undefined : "scheduled-task-time-zone"
-                    }
-                    nativeInput
-                    className="w-32"
-                    value={draft.timeOfDay}
-                    onChange={(event) =>
-                      setDraft((current) => ({ ...current, timeOfDay: event.target.value }))
-                    }
-                  />
-                  {runAtZone === undefined ? null : (
-                    <span id="scheduled-task-time-zone" className="text-xs text-muted-foreground">
-                      {runAtZone}
-                    </span>
-                  )}
-                  <span className="text-xs text-muted-foreground">
-                    <T context="between the run time and the weekday buttons, as in Run at 9:00 on Mon Wed">
-                      on
-                    </T>
-                  </span>
-                </div>
-                <ToggleGroup
-                  multiple
-                  variant="outline"
-                  size="sm"
-                  aria-label={gt("Days to run")}
-                  value={[...draft.weekdays].map(String)}
-                  onValueChange={(values) => {
-                    if (values.length === 0) return;
-                    setDraft((current) => ({
-                      ...current,
-                      weekdays: new Set(values.map(Number)),
-                    }));
-                  }}
-                >
-                  {WEEKDAY_ORDER.map((day) => (
-                    <Toggle
-                      key={day}
-                      value={String(day)}
-                      aria-label={weekdayShortLabel(day, locale)}
-                    >
-                      {messages(WEEKDAY_SHORT[day])}
-                    </Toggle>
-                  ))}
-                </ToggleGroup>
-              </div>
             ) : (
-              <div className="flex items-center gap-2">
-                <Label htmlFor="scheduled-task-interval">
-                  <T>Run every</T>
-                </Label>
-                <Input
-                  type="number"
-                  id="scheduled-task-interval"
-                  nativeInput
-                  min={1}
-                  step="any"
-                  className="w-24"
-                  value={draft.intervalMinutes}
-                  onChange={(event) =>
-                    setDraft((current) => ({ ...current, intervalMinutes: event.target.value }))
-                  }
-                />
-                <span className="text-xs text-muted-foreground">minutes</span>
-              </div>
+              <ScheduleDefinitionFields
+                draft={draft}
+                onChange={setDraft}
+                timeZone={tasksQuery.data?.timeZone}
+              />
             )}
           </div>
+
+          <ScheduledTaskPrecheckFields
+            draft={draft}
+            onChange={setDraft}
+            lastPrecheck={liveTask?.lastPrecheck}
+          />
 
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0 space-y-1">

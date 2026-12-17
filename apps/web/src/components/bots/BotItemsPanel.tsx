@@ -25,7 +25,7 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import {
   CheckCircle2Icon,
   CircleDotIcon,
@@ -64,20 +64,11 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/men
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Textarea } from "../ui/textarea";
-
-const STATUS_LABELS: Record<BotItemStatus, string> = {
-  open: msg("Planned", { $context: "bot item status" }),
-  in_progress: msg("In progress", { $context: "bot item status" }),
-  waiting: msg("Waiting", { $context: "bot item status" }),
-  needs_you: msg("Needs you", { $context: "bot item status" }),
-  done: msg("Done", { $context: "bot item status" }),
-  closed: msg("Closed", { $context: "bot item status" }),
-};
-
-const ASSIGNEE_LABELS: Record<BotItemAssignee, string> = {
-  bot: msg("Bot", { $context: "bot item assignee" }),
-  user: msg("You", { $context: "bot item assignee" }),
-};
+import {
+  BOT_ITEM_ASSIGNEE_LABELS as ASSIGNEE_LABELS,
+  BOT_ITEM_STATUS_LABELS as STATUS_LABELS,
+  botItemStatusBadgeVariant as itemStatusBadgeVariant,
+} from "./botPanelLabels";
 
 const STATUS_OPTIONS: ReadonlyArray<BotItemStatus> = [
   "open",
@@ -102,14 +93,6 @@ function reportFailure(title: string, cause: unknown) {
       description: errorText(cause),
     }),
   );
-}
-
-function itemStatusBadgeVariant(status: BotItemStatus) {
-  if (status === "needs_you") return "warning" as const;
-  if (status === "in_progress") return "info" as const;
-  if (status === "waiting") return "outline" as const;
-  if (status === "done" || status === "closed") return "success" as const;
-  return "secondary" as const;
 }
 
 export function BotItemsPanel({

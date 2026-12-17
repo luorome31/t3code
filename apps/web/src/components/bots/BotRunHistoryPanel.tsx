@@ -1,18 +1,16 @@
-import { isTerminalBotRunStatus, orderBotRuns } from "@t3tools/client-runtime/bots";
+import { orderBotRuns } from "@t3tools/client-runtime/bots";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type {
-  Bot,
-  BotRun,
-  BotRunSourceKind,
-  BotRunStatus,
-  EnvironmentId,
-} from "@t3tools/contracts";
+import type { Bot, BotRun, BotRunSourceKind, EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { msg, T, useLocale, useMessages } from "gt-react";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { Badge } from "../ui/badge";
+import {
+  BOT_RUN_STATUS_LABELS as STATUS_LABELS,
+  botRunStatusVariant as statusVariant,
+} from "./botPanelLabels";
 
 const SOURCE_LABELS: Record<BotRunSourceKind, string> = {
   manual: msg("Manual", { $context: "bot run source" }),
@@ -20,25 +18,6 @@ const SOURCE_LABELS: Record<BotRunSourceKind, string> = {
   mention: msg("Mention", { $context: "bot run source" }),
   handoff: msg("Handoff", { $context: "bot run source" }),
 };
-
-const STATUS_LABELS: Record<BotRunStatus, string> = {
-  queued: msg("Queued", { $context: "bot run status" }),
-  running: msg("Running", { $context: "bot run status" }),
-  needs_you: msg("Needs you", { $context: "bot run status" }),
-  waiting: msg("Waiting", { $context: "bot run status" }),
-  succeeded: msg("Succeeded", { $context: "bot run status" }),
-  failed: msg("Failed", { $context: "bot run status" }),
-  skipped: msg("Skipped", { $context: "bot run status" }),
-  cancelled: msg("Cancelled", { $context: "bot run status" }),
-};
-
-function statusVariant(status: BotRunStatus) {
-  if (status === "failed") return "error" as const;
-  if (status === "succeeded") return "success" as const;
-  if (status === "running") return "info" as const;
-  if (status === "needs_you") return "warning" as const;
-  return isTerminalBotRunStatus(status) ? ("outline" as const) : ("secondary" as const);
-}
 
 export function BotRunHistoryPanel({
   environmentId,

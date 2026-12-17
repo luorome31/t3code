@@ -59,8 +59,30 @@ const state = vi.hoisted(() => ({
   connected: true,
   tasksLoaded: true,
   secondary: false,
+  tasks: null as ScheduledTask[] | null,
+  useProviders: false,
   remove: vi.fn(),
+  upsert: vi.fn(),
 }));
+
+const providersAtom = Atom.make([
+  {
+    instanceId: ProviderInstanceId.make("codex"),
+    driver: "codex",
+    displayName: "Codex",
+    enabled: true,
+    installed: true,
+    version: "test-version",
+    status: "ready",
+    availability: "available",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-09-17T00:00:00.000Z",
+    models: [{ slug: "gpt-5.4", name: "GPT-5.4", isDefault: true, isLegacy: false }],
+    skills: [],
+    slashCommands: [],
+    setup: { canAuthenticate: true, canInstall: false },
+  },
+] as never);
 const secondaryId = EnvironmentId.make("secondary");
 const permissions = new Map<string, Atom.Writable<boolean>>();
 
@@ -68,6 +90,9 @@ function setup() {
   state.connected = true;
   state.tasksLoaded = true;
   state.remove.mockReset().mockReturnValue(Effect.succeed({ id: task.id }));
+  state.upsert.mockReset().mockReturnValue(Effect.succeed({ task }));
+  state.tasks = null;
+  state.useProviders = false;
   state.secondary = false;
   permissions.clear();
   permissions.set(environmentId, Atom.make(true));
@@ -123,6 +148,10 @@ vi.mock(import("../../state/server"), async (original) => {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
+      providersValueAtom: ((environmentId: EnvironmentId) =>
+        state.useProviders
+          ? providersAtom
+          : actual.serverEnvironment.providersValueAtom(environmentId)) as never,
       deleteScheduledTask: {
         ...actual.serverEnvironment.deleteScheduledTask,
         run: state.remove,
@@ -130,6 +159,7 @@ vi.mock(import("../../state/server"), async (original) => {
       upsertScheduledTask: {
         ...actual.serverEnvironment.upsertScheduledTask,
         permissionAtom: (id: string | null) => permissions.get(id ?? "")!,
+        run: state.upsert,
       },
     },
   };
@@ -148,7 +178,10 @@ vi.mock(import("../../state/query"), async (original) => ({
     data:
       request === null || request === threadFamilyRead
         ? request
-        : { tasks: state.tasksLoaded ? [task] : [] },
+        : {
+            tasks: state.tasksLoaded ? (state.tasks ?? [task]) : [],
+            timeZone: "UTC",
+          },
     error: null,
     isPending: false,
     refresh: vi.fn(),
@@ -262,6 +295,109 @@ describe("ScheduledTasksSettings", () => {
     await expect
       .element(page.getByRole("dialog").getByRole("button", { name: "gpt-5.5", exact: true }))
       .toBeDisabled();
+  });
+
+  it("saves a cron schedule with time zone and precheck settings", async () => {
+    setup();
+    state.useProviders = true;
+    await using screen = await render(<ScheduledTasksSettings />);
+    await userEvent.click(screen.getByRole("button", { name: "New task" }));
+    const dialog = page.getByRole("dialog");
+    await userEvent.fill(dialog.getByRole("textbox", { name: "Name" }), "Morning triage");
+    await userEvent.fill(dialog.getByRole("textbox", { name: "Prompt" }), "Check the queue");
+    await userEvent.click(dialog.getByLabelText("Workspace"));
+    await userEvent.click(page.getByRole("option", { name: "Use the project checkout" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Cron" }));
+    await userEvent.fill(dialog.getByLabelText("Cron expression"), "0 9 * * 1-5");
+    await expect.element(dialog.getByText(/Cron 0 9 \* \* 1-5/)).toBeVisible();
+    await userEvent.fill(dialog.getByLabelText(/^Time zone/), "America/New_York");
+    await expect.element(dialog.getByText(/Cron 0 9 \* \* 1-5/)).toBeVisible();
+    await userEvent.click(dialog.getByRole("switch", { name: "Run a precheck command" }));
+    await userEvent.fill(dialog.getByLabelText("Command"), "test -f ready");
+    await userEvent.fill(dialog.getByLabelText(/^Timeout/), "5000");
+    await userEvent.fill(dialog.getByLabelText(/^Max output/), "4096");
+    await userEvent.click(dialog.getByRole("button", { name: "Create task" }));
+    await vi.waitFor(() =>
+      expect(state.upsert).toHaveBeenCalledWith(expect.anything(), {
+        environmentId,
+        input: expect.objectContaining({
+          title: "Morning triage",
+          prompt: "Check the queue",
+          schedule: {
+            type: "cron",
+            expression: "0 9 * * 1-5",
+            timeZone: "America/New_York",
+          },
+          precheck: { command: "test -f ready", timeoutMs: 5000, maxOutputBytes: 4096 },
+          capabilities: ["cron", "rrule", "precheck"],
+        }),
+      }),
+    );
+  });
+
+  it("shows skipped precheck results and preserves cron/precheck drafts when editing", async () => {
+    setup();
+    state.useProviders = true;
+    const cronTask: ScheduledTask = {
+      ...task,
+      id: ScheduledTaskId.make("cron-task"),
+      title: "Hourly health",
+      schedule: { type: "cron", expression: "0 * * * *", timeZone: "UTC" },
+      lastRunStatus: "skipped",
+      lastRunError: "Precheck failed: missing marker",
+      precheck: { command: "test -f ready", timeoutMs: 5000, maxOutputBytes: 4096 },
+      lastPrecheck: {
+        status: "skipped",
+        exitCode: 1,
+        output: "missing marker",
+        outputTruncated: false,
+        error: null,
+        ranAt: "2026-09-17T01:00:00.000Z",
+      },
+    };
+    state.tasks = [cronTask];
+    await using screen = await render(<ScheduledTasksSettings />);
+    await expect.element(screen.getByText(/Cron 0 \* \* \* \* UTC/)).toBeVisible();
+    await expect
+      .element(
+        screen.getByText("Precheck: test -f ready · timeout 5000 ms · max output 4096 bytes"),
+      )
+      .toBeVisible();
+    await expect.element(screen.getByText("Skipped", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Precheck skipped (exit 1)")).toBeVisible();
+    await expect.element(screen.getByText("Precheck failed: missing marker")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Hourly health" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Edit", exact: true }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByLabelText("Cron expression")).toHaveValue("0 * * * *");
+    await expect.element(dialog.getByLabelText(/^Time zone/)).toHaveValue("UTC");
+    await expect
+      .element(dialog.getByRole("switch", { name: "Run a precheck command" }))
+      .toBeChecked();
+    await expect.element(dialog.getByLabelText("Command")).toHaveValue("test -f ready");
+    await expect.element(dialog.getByLabelText(/^Timeout/)).toHaveValue(5000);
+    await expect.element(dialog.getByLabelText(/^Max output/)).toHaveValue(4096);
+    await expect.element(dialog.getByText("Last precheck")).toBeVisible();
+    await expect.element(dialog.getByText("Precheck skipped (exit 1)")).toBeVisible();
+    await expect
+      .element(dialog.getByLabelText("Last precheck output"))
+      .toHaveValue("missing marker");
+
+    await userEvent.click(dialog.getByRole("switch", { name: "Run a precheck command" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Save task" }));
+    await vi.waitFor(() =>
+      expect(state.upsert).toHaveBeenCalledWith(expect.anything(), {
+        environmentId,
+        input: expect.objectContaining({
+          id: cronTask.id,
+          requireExisting: true,
+          schedule: { type: "cron", expression: "0 * * * *", timeZone: "UTC" },
+          precheck: null,
+          capabilities: ["cron", "rrule", "precheck"],
+        }),
+      }),
+    );
   });
 
   it("keeps an editor the user opened when the linked task loads later", async () => {
