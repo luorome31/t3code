@@ -17,7 +17,6 @@ import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
   clampManagedRuntimeMode,
-  isBotError,
   resolveEnvironmentMachineKind,
   type Bot,
   type BotFollowUpPolicy,
@@ -37,7 +36,9 @@ import { Link } from "@tanstack/react-router";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react";
 import {
   BotIcon,
+  FolderInputIcon,
   HomeIcon,
+  LayoutTemplateIcon,
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
@@ -45,7 +46,7 @@ import {
   SendIcon,
   Trash2Icon,
 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { m } from "../../i18n/messages";
@@ -64,8 +65,18 @@ import { buildThreadRouteParams } from "../../threadRoutes";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { BotAgentControls } from "../bots/BotAgentControls";
 import { BotAutomationsPanel } from "../bots/BotAutomationsPanel";
+import { BotFormField as Field } from "../bots/BotFormField";
+import { BotImportDialog } from "../bots/BotImportDialog";
+import { BotLookAroundPanel } from "../bots/BotLookAroundPanel";
+import { BotMemoryUpkeepPanel } from "../bots/BotMemoryUpkeepPanel";
 import { BotItemsPanel } from "../bots/BotItemsPanel";
 import { BotRunHistoryPanel } from "../bots/BotRunHistoryPanel";
+import { BotSkillsPanel } from "../bots/BotSkillsPanel";
+import { BotSuggestionsPanel } from "../bots/BotSuggestionsPanel";
+import { BotTemplateDialog } from "../bots/BotTemplateDialog";
+import { BotToolPolicyPanel } from "../bots/BotToolPolicyPanel";
+import { isBotRevisionConflictError } from "../bots/botPanelHelpers";
+import { BOT_HOME_FILE_REVISION_SOURCE_LABELS } from "../bots/botPanelLabels";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import {
   runtimeModeConfig,
@@ -86,11 +97,11 @@ import {
 } from "../ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Input } from "../ui/input";
-import { Label } from "../ui/label";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -167,39 +178,10 @@ const FILE_TITLES: Record<BotHomeFileKind, string> = {
   memory: msg("Memory (memory.md)"),
 };
 
-const REVISION_SOURCE_LABELS: Record<BotHomeFileRevision["source"], string> = {
-  user: msg("User", { $context: "bot home file revision source" }),
-  agent: msg("Agent", { $context: "bot home file revision source" }),
-};
-
 const botCreatePermissionsAtom = environmentAtomList(
   "web-bot-create-permissions",
   serverEnvironment.upsertBot.permissionAtom,
 );
-
-function Field({
-  label,
-  hint,
-  htmlFor,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  htmlFor?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label className="flex items-baseline justify-between" htmlFor={htmlFor}>
-        <span>{label}</span>
-        {hint ? (
-          <span className="font-normal text-2xs text-muted-foreground/80">{hint}</span>
-        ) : null}
-      </Label>
-      {children}
-    </div>
-  );
-}
 
 export function BotsSettings() {
   const setting = useSearchableSetting();
@@ -212,6 +194,11 @@ export function BotsSettings() {
   const [home, setHome] = useState<{
     readonly environmentId: EnvironmentId;
     readonly botId: Bot["id"];
+  } | null>(null);
+  const [templateEnvironmentId, setTemplateEnvironmentId] = useState<EnvironmentId | null>(null);
+  const [importing, setImporting] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly bot: Bot;
   } | null>(null);
   const defaultEnvironment = environment ?? connectedEnvironments[0];
   const createPermissions = useAtomValue(
@@ -233,18 +220,31 @@ export function BotsSettings() {
         {...setting("bots")}
         variant="plain"
         headerAction={
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            disabled={!creationEnvironment}
-            onClick={() =>
-              creationEnvironment &&
-              setEditor({ environmentId: creationEnvironment.environmentId, bot: null })
-            }
-          >
-            <PlusIcon />
-            <T>New bot</T>
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              disabled={!creationEnvironment}
+              onClick={() =>
+                creationEnvironment && setTemplateEnvironmentId(creationEnvironment.environmentId)
+              }
+            >
+              <LayoutTemplateIcon />
+              <T>From template</T>
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              disabled={!creationEnvironment}
+              onClick={() =>
+                creationEnvironment &&
+                setEditor({ environmentId: creationEnvironment.environmentId, bot: null })
+              }
+            >
+              <PlusIcon />
+              <T>New bot</T>
+            </Button>
+          </div>
         }
       >
         {scope.kind === "unavailable" ? (
@@ -273,6 +273,7 @@ export function BotsSettings() {
                 environment={entry}
                 onEdit={(bot) => setEditor({ environmentId: entry.environmentId, bot })}
                 onOpenHome={(botId) => setHome({ environmentId: entry.environmentId, botId })}
+                onImport={(bot) => setImporting({ environmentId: entry.environmentId, bot })}
               />
             ))}
           </div>
@@ -293,6 +294,21 @@ export function BotsSettings() {
           onClose={() => setHome(null)}
         />
       ) : null}
+      {templateEnvironmentId ? (
+        <BotTemplateDialog
+          key={templateEnvironmentId}
+          initialEnvironmentId={templateEnvironmentId}
+          onClose={() => setTemplateEnvironmentId(null)}
+        />
+      ) : null}
+      {importing ? (
+        <BotImportDialog
+          key={`${importing.environmentId}:${importing.bot.id}`}
+          environmentId={importing.environmentId}
+          bot={importing.bot}
+          onClose={() => setImporting(null)}
+        />
+      ) : null}
     </SettingsPageContainer>
   );
 }
@@ -301,10 +317,12 @@ function BotEnvironmentSection({
   environment,
   onEdit,
   onOpenHome,
+  onImport,
 }: {
   readonly environment: ReturnType<typeof useSettingsScope>["environments"][number];
   readonly onEdit: (bot: Bot) => void;
   readonly onOpenHome: (botId: Bot["id"]) => void;
+  readonly onImport: (bot: Bot) => void;
 }) {
   const messages = useMessages();
   const gt = useGT();
@@ -384,6 +402,7 @@ function BotEnvironmentSection({
             )}
             onEdit={() => onEdit(bot)}
             onOpenHome={() => onOpenHome(bot.id)}
+            onImport={() => onImport(bot)}
           />
         ))
       )}
@@ -397,12 +416,14 @@ function BotRow({
   project,
   onEdit,
   onOpenHome,
+  onImport,
 }: {
   readonly environmentId: EnvironmentId;
   readonly bot: Bot;
   readonly project: { readonly title: string } | undefined;
   readonly onEdit: () => void;
   readonly onOpenHome: () => void;
+  readonly onImport: () => void;
 }) {
   const messages = useMessages();
   const gt = useGT();
@@ -488,6 +509,10 @@ function BotRow({
               <MenuItem onClick={onEdit}>
                 <PencilIcon />
                 <T>Edit</T>
+              </MenuItem>
+              <MenuItem onClick={onImport}>
+                <FolderInputIcon />
+                <T>Import folder…</T>
               </MenuItem>
               <MenuSeparator />
               <MenuItem onClick={() => void handleDelete()}>
@@ -1029,6 +1054,7 @@ function BotHomeDialog({
     messages,
   );
   const bot = botQuery.data?.bot ?? null;
+  const [tab, setTab] = useState<"home" | "intelligence" | "tools">("home");
   return (
     <Dialog
       open
@@ -1048,39 +1074,80 @@ function BotHomeDialog({
               <T>Send messages, manage files, and view this bot's threads.</T>
             )}
           </DialogDescription>
+          {bot ? (
+            <ToggleGroup
+              aria-label={gt("Bot home section")}
+              value={[tab]}
+              onValueChange={(values) => {
+                const next = values[0];
+                if (next === "home" || next === "intelligence" || next === "tools") {
+                  setTab(next);
+                }
+              }}
+            >
+              <Toggle value="home">
+                <T>Home</T>
+              </Toggle>
+              <Toggle value="intelligence">
+                <T>Intelligence</T>
+              </Toggle>
+              <Toggle value="tools">
+                <T>Skills &amp; tools</T>
+              </Toggle>
+            </ToggleGroup>
+          ) : null}
         </DialogHeader>
         <DialogPanel>
-          {botQuery.error ? (
-            <p className="text-sm text-destructive" role="status">
-              {botQuery.error}
-            </p>
-          ) : !bot ? (
-            <p className="text-sm text-muted-foreground" role="status">
-              <T>Loading bot…</T>
-            </p>
+          {!bot ? (
+            botQuery.error ? (
+              <p className="text-sm text-destructive" role="status">
+                {botQuery.error}
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground" role="status">
+                <T>Loading bot…</T>
+              </p>
+            )
           ) : (
-            <div className="space-y-6">
-              <BotAgentControls
-                environmentId={environmentId}
-                bot={bot}
-                onChanged={() => botQuery.refresh()}
-              />
-              <BotSendForm
-                environmentId={environmentId}
-                botId={botId}
-                onSent={() => botQuery.refresh()}
-              />
-              <BotItemsPanel environmentId={environmentId} botId={botId} />
-              <BotAutomationsPanel environmentId={environmentId} bot={bot} />
-              <BotRunHistoryPanel environmentId={environmentId} botId={botId} />
-              <BotThreadsSection
-                environmentId={environmentId}
-                botId={botId}
-                associations={botQuery.data?.threads ?? []}
-              />
-              <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="soul" />
-              <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="memory" />
-            </div>
+            <>
+              {botQuery.error ? (
+                <p className="text-sm text-destructive" role="status">
+                  {botQuery.error}
+                </p>
+              ) : null}
+              {/* Keep all tabs mounted so drafts and unsent messages survive tab switches. */}
+              <div hidden={tab !== "home"} className="space-y-6">
+                <BotAgentControls
+                  environmentId={environmentId}
+                  bot={bot}
+                  onChanged={() => botQuery.refresh()}
+                />
+                <BotSendForm
+                  environmentId={environmentId}
+                  botId={botId}
+                  onSent={() => botQuery.refresh()}
+                />
+                <BotItemsPanel environmentId={environmentId} botId={botId} />
+                <BotAutomationsPanel environmentId={environmentId} bot={bot} />
+                <BotRunHistoryPanel environmentId={environmentId} botId={botId} />
+                <BotThreadsSection
+                  environmentId={environmentId}
+                  botId={botId}
+                  associations={botQuery.data?.threads ?? []}
+                />
+                <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="soul" />
+                <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="memory" />
+              </div>
+              <div hidden={tab !== "intelligence"} className="space-y-6">
+                <BotLookAroundPanel environmentId={environmentId} bot={bot} />
+                <BotSuggestionsPanel environmentId={environmentId} bot={bot} />
+                <BotMemoryUpkeepPanel environmentId={environmentId} bot={bot} />
+              </div>
+              <div hidden={tab !== "tools"} className="space-y-6">
+                <BotSkillsPanel environmentId={environmentId} bot={bot} />
+                <BotToolPolicyPanel environmentId={environmentId} bot={bot} />
+              </div>
+            </>
           )}
         </DialogPanel>
       </DialogPopup>
@@ -1391,7 +1458,7 @@ function BotHomeFileEditorBody({
     timeStyle: "short",
   });
   const describeFailure = (cause: unknown) => {
-    if (isBotError(cause) && cause.reason === "revision_conflict") {
+    if (isBotRevisionConflictError(cause)) {
       setConflict(true);
       return gt("{file} changed since you loaded it. Reload the latest version before saving.", {
         file: messages(FILE_TITLES[kind]),
@@ -1509,7 +1576,7 @@ function BotHomeFileEditorBody({
                       ) : null}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {messages(REVISION_SOURCE_LABELS[revision.source])} ·{" "}
+                      {messages(BOT_HOME_FILE_REVISION_SOURCE_LABELS[revision.source])} ·{" "}
                       {dateFormat.format(new Date(revision.createdAt))}
                     </p>
                   </div>

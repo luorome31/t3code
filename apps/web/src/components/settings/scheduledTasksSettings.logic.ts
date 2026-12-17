@@ -66,6 +66,18 @@ export function scheduleLabel(
       ? resolve(msg("Every {minutes} min", { minutes }))
       : resolve(msg("Every {seconds} sec", { seconds: Math.round(schedule.everyMs / 1000) }));
   }
+  if (schedule.type === "cron") {
+    const zone = scheduleTimeZoneLabel(schedule.timeZone ?? timeZone, runAt);
+    return zone === undefined
+      ? resolve(msg("Cron {expression}", { expression: schedule.expression }))
+      : resolve(msg("Cron {expression} {zone}", { expression: schedule.expression, zone }));
+  }
+  if (schedule.type === "rrule") {
+    const zone = scheduleTimeZoneLabel(schedule.timeZone ?? timeZone, runAt);
+    return zone === undefined
+      ? resolve(msg("RRULE {expression}", { expression: schedule.expression }))
+      : resolve(msg("RRULE {expression} {zone}", { expression: schedule.expression, zone }));
+  }
   const weekdays = schedule.weekdays ?? [];
   const time = schedule.timeOfDay;
   const zone = scheduleTimeZoneLabel(timeZone, runAt);
@@ -112,7 +124,7 @@ export function validateScheduledTasksSearch(raw: Record<string, unknown>) {
   };
 }
 
-export type ScheduleMode = "fixed" | "once" | "interval" | "webhook";
+export type ScheduleMode = "fixed" | "once" | "interval" | "webhook" | "cron" | "rrule";
 export type WorkspaceMode = "root" | "worktree" | "existing_worktree";
 
 export interface DraftState {
@@ -123,6 +135,9 @@ export interface DraftState {
   readonly scheduleMode: ScheduleMode;
   readonly intervalMinutes: string;
   readonly timeOfDay: string;
+  readonly cronExpression: string;
+  readonly rruleExpression: string;
+  readonly scheduleTimeZone: string;
   /** Local date and time as a `datetime-local` input value, such as 2026-11-02T15:00. */
   readonly runAt: string;
   /** The stored ISO run time, sent back unchanged when the field was not edited. */
@@ -181,6 +196,11 @@ export function scheduleDraftErrors(draft: DraftState, resolve: MessageResolver 
   }
   if (draft.scheduleMode === "fixed" && !draft.timeOfDay)
     return invalidRunTime(resolve(msg("Pick a time.")));
+  if (
+    (draft.scheduleMode === "cron" && !draft.cronExpression.trim()) ||
+    (draft.scheduleMode === "rrule" && !draft.rruleExpression.trim())
+  )
+    return invalidRunTime(resolve(msg("Pick a valid schedule.")));
   if (draft.scheduleMode !== "webhook") return [];
   if (parseMaxDeliveryAge(draft.maxDeliveryAgeMinutes) === undefined)
     return [
@@ -297,6 +317,22 @@ export function scheduleFromDraft(draft: DraftState): ScheduledTaskUpsertSchedul
         : {}),
     };
   }
+  if (draft.scheduleMode === "cron") {
+    const timeZone = draft.scheduleTimeZone.trim();
+    return {
+      type: "cron",
+      expression: draft.cronExpression.trim(),
+      ...(timeZone ? { timeZone } : {}),
+    };
+  }
+  if (draft.scheduleMode === "rrule") {
+    const timeZone = draft.scheduleTimeZone.trim();
+    return {
+      type: "rrule",
+      expression: draft.rruleExpression.trim(),
+      ...(timeZone ? { timeZone } : {}),
+    };
+  }
   if (draft.scheduleMode === "interval") {
     const everyMs = Math.round(Number(draft.intervalMinutes) * 60_000);
     return { type: "interval", everyMs };
@@ -326,6 +362,10 @@ export function taskToDraft(task: ScheduledTask): DraftState {
       schedule.type === "interval" ? String(Math.max(1, schedule.everyMs / 60_000)) : "15",
     // A time input shows nothing for an unpadded hour such as 9:05, which agents may save.
     timeOfDay: schedule.type === "fixed_time" ? schedule.timeOfDay.padStart(5, "0") : "09:00",
+    cronExpression: schedule.type === "cron" ? schedule.expression : "",
+    rruleExpression: schedule.type === "rrule" ? schedule.expression : "",
+    scheduleTimeZone:
+      schedule.type === "cron" || schedule.type === "rrule" ? (schedule.timeZone ?? "") : "",
     runAt: schedule.type === "once" ? toDateTimeLocalValue(new Date(schedule.runAt)) : "",
     savedRunAt: schedule.type === "once" ? schedule.runAt : "",
     weekdays,

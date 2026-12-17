@@ -23,6 +23,7 @@ import type {
   ProjectId,
   ScheduledTask,
   ScheduledTaskId,
+  ScheduledTaskSchedule,
   ScheduledTaskThreadMode,
   ScheduledTaskUpsertInput,
   ScheduledTaskWebhookDeliverySummary,
@@ -189,6 +190,9 @@ const EMPTY_DRAFT: DraftState = {
   scheduleMode: "fixed",
   intervalMinutes: "15",
   timeOfDay: "09:00",
+  cronExpression: "",
+  rruleExpression: "",
+  scheduleTimeZone: "",
   runAt: "",
   savedRunAt: "",
   weekdays: new Set([1, 2, 3, 4, 5]),
@@ -394,6 +398,7 @@ const RUN_STATUS_LABELS: Record<ScheduledTask["lastRunStatus"], string> = {
   running: msg("Running", { $context: "scheduled task run status" }),
   succeeded: msg("Succeeded"),
   failed: msg("Failed", { $context: "scheduled task run status" }),
+  skipped: msg("Skipped", { $context: "scheduled task run status" }),
 };
 
 function statusVariant(status: ScheduledTask["lastRunStatus"]) {
@@ -1706,6 +1711,21 @@ function ScheduledTaskEditorForm({
     onClose();
   };
 
+  const advancedSchedule: ScheduledTaskSchedule | null =
+    draft.scheduleMode === "cron"
+      ? {
+          type: "cron",
+          expression: draft.cronExpression,
+          ...(draft.scheduleTimeZone.trim() ? { timeZone: draft.scheduleTimeZone.trim() } : {}),
+        }
+      : draft.scheduleMode === "rrule"
+        ? {
+            type: "rrule",
+            expression: draft.rruleExpression,
+            ...(draft.scheduleTimeZone.trim() ? { timeZone: draft.scheduleTimeZone.trim() } : {}),
+          }
+        : null;
+
   return (
     <>
       <DialogHeader>
@@ -2223,6 +2243,21 @@ function ScheduledTaskEditorForm({
                     </Field>
                   </div>
                 ) : null}
+              </div>
+            ) : advancedSchedule !== null ? (
+              <div className="space-y-1 rounded-md border border-border/60 px-3 py-2">
+                <p className="text-xs font-medium text-muted-foreground">
+                  <T>Advanced schedule</T>
+                </p>
+                <p className="text-sm">
+                  {scheduleLabel(
+                    advancedSchedule,
+                    tasksQuery.data?.timeZone,
+                    task?.nextRunAt,
+                    messages,
+                    locale,
+                  )}
+                </p>
               </div>
             ) : draft.scheduleMode === "once" ? (
               <div className="flex items-center gap-2">

@@ -424,11 +424,44 @@ it("rejects dedupe templates without a request placeholder", () => {
   expect(scheduleFromDraft({ ...draft, coalesceKey: "{{body.bad" })).toBeNull();
 });
 
-it("appends the server zone only to fixed-time schedule labels", () => {
+it("appends the server zone only to fixed-time and cron schedule labels", () => {
   expect(scheduleLabel({ type: "fixed_time", timeOfDay: "16:31" }, "Etc/UTC")).toBe(
     "Daily at 16:31 UTC",
   );
   expect(scheduleLabel({ type: "fixed_time", timeOfDay: "09:00" })).toBe("Daily at 09:00");
   expect(scheduleLabel({ type: "interval", everyMs: 60_000 }, "Etc/UTC")).toBe("Every 1 min");
   expect(scheduleLabel({ type: "webhook", signature: null }, "Etc/UTC")).toBe("On webhook");
+  expect(
+    scheduleLabel({ type: "cron", expression: "0 9 * * 1-5", timeZone: "UTC" }, "America/New_York"),
+  ).toBe("Cron 0 9 * * 1-5 UTC");
+  expect(scheduleLabel({ type: "cron", expression: "0 9 * * 1-5" }, "Etc/UTC")).toBe(
+    "Cron 0 9 * * 1-5 UTC",
+  );
+  expect(scheduleLabel({ type: "rrule", expression: "FREQ=DAILY;BYHOUR=9" })).toBe(
+    "RRULE FREQ=DAILY;BYHOUR=9",
+  );
+});
+
+it("round-trips cron and rrule schedules through the editor draft", () => {
+  const cronDraft = taskToDraft({
+    ...legacyTask,
+    schedule: { type: "cron", expression: "0 9 * * 1-5", timeZone: "America/New_York" },
+  });
+  expect(cronDraft.scheduleMode).toBe("cron");
+  expect(scheduleFromDraft(cronDraft)).toEqual({
+    type: "cron",
+    expression: "0 9 * * 1-5",
+    timeZone: "America/New_York",
+  });
+  expect(scheduleFromDraft({ ...cronDraft, cronExpression: " " })).toBeNull();
+
+  const rruleDraft = taskToDraft({
+    ...legacyTask,
+    schedule: { type: "rrule", expression: "FREQ=DAILY;BYHOUR=9" },
+  });
+  expect(rruleDraft.scheduleMode).toBe("rrule");
+  expect(scheduleFromDraft(rruleDraft)).toEqual({
+    type: "rrule",
+    expression: "FREQ=DAILY;BYHOUR=9",
+  });
 });

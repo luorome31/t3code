@@ -53,6 +53,7 @@ const TASK_STATUS_LABELS: Record<ScheduledTask["lastRunStatus"], string> = {
   running: msg("Running", { $context: "bot automation status" }),
   succeeded: msg("Succeeded", { $context: "bot automation status" }),
   failed: msg("Failed", { $context: "bot automation status" }),
+  skipped: msg("Skipped", { $context: "bot automation status" }),
 };
 
 function statusVariant(status: ScheduledTask["lastRunStatus"]) {
