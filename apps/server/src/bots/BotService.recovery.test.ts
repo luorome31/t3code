@@ -277,3 +277,54 @@ it.effect(
     }).pipe(Effect.provide(layer));
   },
 );
+
+it.effect("recovers a bot run whose message steered an existing orchestration run", () => {
+  const threadId = ThreadId.make("thread:steered-recovery");
+  const steeredMessageId = MessageId.make("message:steered");
+  const originalMessageId = MessageId.make("message:original");
+  const orchestrationRunId = RunId.make("run:steered");
+  const layer = makeLayer({
+    seed: (store) =>
+      Effect.gen(function* () {
+        yield* store.upsert({ ...botInput, id: botId });
+        yield* store.recordRun({
+          botId,
+          sourceKind: "manual",
+          sourceMessageId: steeredMessageId,
+          commandId: CommandId.make("command:steered"),
+          threadId,
+          modelSelection: botInput.modelSelection,
+          status: "running",
+          startedAt: "2026-11-01T00:00:00.000Z",
+        });
+      }),
+    getThreadRecords: () =>
+      Effect.succeed({
+        thread: { id: threadId, projectId, deletedAt: null },
+        runs: [
+          {
+            id: orchestrationRunId,
+            userMessageId: originalMessageId,
+            status: "completed",
+            ordinal: 1,
+            completedAt: null,
+          },
+        ],
+        messages: [
+          {
+            id: steeredMessageId,
+            runId: orchestrationRunId,
+            role: "user",
+          },
+        ],
+      } as never),
+    waitForThread: () => Effect.die("unexpected waitForThread for a terminal steered run"),
+  });
+  return Effect.gen(function* () {
+    const store = yield* BotStore.BotStore;
+    const runs = (yield* store.listRuns({ botId })).runs;
+    assert.lengthOf(runs, 1);
+    assert.equal(runs[0]?.status, "succeeded");
+    assert.isNull(runs[0]?.error ?? null);
+  }).pipe(Effect.provide(layer));
+});

@@ -52,6 +52,7 @@ import {
   type BotGroupRoomView,
   type BotGroupUpsertServiceInput,
   type BotId,
+  type OrchestrationV2ThreadProjection,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -74,6 +75,7 @@ import * as BotGroupStore from "./BotGroupStore.ts";
 import {
   answerablePendingRuntimeRequest,
   mapItemReplyToRuntimeResponse,
+  unownedAnswerablePendingRuntimeRequest,
 } from "./itemReplyRuntime.ts";
 import {
   formatBotGroupRoomPrompt,
@@ -181,6 +183,7 @@ const make = Effect.gen(function* () {
   const groupLocks = yield* KeyedLock.make<BotGroupId>();
   const itemHandoffLocks = yield* KeyedLock.make<BotGroupItemId>();
   const itemReplyLocks = yield* KeyedLock.make<BotGroupItemId>();
+  const itemRequestReconcileLocks = yield* KeyedLock.make<"item-request-associations">();
   const scheduledTasks = yield* Effect.serviceOption(ScheduledTaskService.ScheduledTaskService);
   const serviceScope = yield* Effect.scope;
 
@@ -221,51 +224,190 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const isWaitingGroupItem = (item: Pick<BotGroupItem, "status">) =>
+    item.status === "waiting" || item.status === "needs_you";
+
   const syncGroupItemRequestAssociation = Effect.fn(
     "BotGroupService.syncGroupItemRequestAssociation",
   )(function* (item: BotGroupItem) {
-    const waiting = item.status === "waiting" || item.status === "needs_you";
-    if (!waiting || item.sourceThreadId === undefined) return;
-    const projection = yield* readThreadProjection(item.sourceThreadId);
-    const pending = projection === null ? null : answerablePendingRuntimeRequest(projection);
-    const association =
-      pending === null ? null : { threadId: item.sourceThreadId, requestId: pending.request.id };
-    const existing = yield* groups.findItemRequest(item.id);
-    if (
-      association === null
-        ? existing === null
-        : existing !== null &&
-          existing.threadId === association.threadId &&
-          existing.requestId === association.requestId
-    ) {
-      return;
-    }
-    yield* groups.setItemRequestAssociation({ itemId: item.id, association }).pipe(Effect.ignore);
+    yield* itemReplyLocks.withLock(
+      item.id,
+      Effect.gen(function* () {
+        const current = yield* groups.findItem(item.id);
+        if (
+          current === null ||
+          !isWaitingGroupItem(current) ||
+          current.sourceThreadId === undefined
+        ) {
+          return;
+        }
+        if ((yield* groups.findItemRequest(current.id)) !== null) return;
+        const projection = yield* readThreadProjection(current.sourceThreadId);
+        if (projection === null) return;
+        const associations = yield* groups.listItemRequestAssociations();
+        const claimed = new Set(
+          associations
+            .filter((association) => association.item.id !== current.id)
+            .map((association) => association.requestId),
+        );
+        const pending = unownedAnswerablePendingRuntimeRequest(projection, claimed);
+        if (pending === null) return;
+        yield* groups
+          .setItemRequestAssociation({
+            itemId: current.id,
+            association: {
+              threadId: current.sourceThreadId,
+              requestId: pending.request.id,
+            },
+          })
+          .pipe(Effect.ignore);
+      }),
+    );
   });
 
   const reconcileGroupItemRequestAssociations = Effect.fn(
     "BotGroupService.reconcileGroupItemRequestAssociations",
   )(function* () {
-    const associations = yield* groups.listItemRequestAssociations();
-    for (const association of associations) {
-      const projection = yield* readThreadProjection(association.threadId);
-      const request = projection?.runtimeRequests.find(
-        (candidate) => candidate.id === association.requestId,
-      );
-      if (request === undefined || request.status === "pending") continue;
-      yield* groups
-        .reconcileItemRuntimeRequest({
-          itemId: association.item.id,
-          requestId: association.requestId,
-          status: request.status === "resolved" ? "in_progress" : "open",
-        })
-        .pipe(Effect.ignore);
-    }
-    const items = (yield* groups.listItems({})).items;
-    for (const item of items) {
-      if (item.status !== "waiting" && item.status !== "needs_you") continue;
-      yield* syncGroupItemRequestAssociation(item).pipe(Effect.ignore);
-    }
+    yield* itemRequestReconcileLocks.withLock(
+      "item-request-associations",
+      Effect.gen(function* () {
+        const projections = new Map<
+          ThreadId,
+          {
+            readonly loaded: boolean;
+            readonly projection: Pick<
+              OrchestrationV2ThreadProjection,
+              "runtimeRequests" | "turnItems"
+            > | null;
+          }
+        >();
+        const loadProjection = (threadId: ThreadId) => {
+          const cached = projections.get(threadId);
+          if (cached !== undefined) return Effect.succeed(cached);
+          return threadManagement.getThreadProjection(threadId).pipe(
+            Effect.map((projection) => ({
+              loaded: true as const,
+              projection:
+                projection === null || projection === undefined
+                  ? null
+                  : {
+                      runtimeRequests: projection.runtimeRequests,
+                      turnItems: projection.turnItems,
+                    },
+            })),
+            Effect.catch((cause) =>
+              Effect.logDebug("Could not read a bot group item thread projection.", {
+                threadId,
+                cause,
+              }).pipe(Effect.as({ loaded: false as const, projection: null })),
+            ),
+            Effect.tap((entry) =>
+              Effect.sync(() => {
+                projections.set(threadId, entry);
+              }),
+            ),
+          );
+        };
+        const associations = yield* groups.listItemRequestAssociations();
+        for (const association of associations) {
+          yield* itemReplyLocks
+            .withLock(
+              association.item.id,
+              Effect.gen(function* () {
+                const currentItem = yield* groups.findItem(association.item.id);
+                if (currentItem === null || !isWaitingGroupItem(currentItem)) return;
+                const currentAssociation = yield* groups.findItemRequest(association.item.id);
+                if (
+                  currentAssociation === null ||
+                  currentAssociation.threadId !== association.threadId ||
+                  currentAssociation.requestId !== association.requestId
+                ) {
+                  return;
+                }
+                const loaded = yield* loadProjection(association.threadId);
+                if (!loaded.loaded || loaded.projection === null) return;
+                const request = loaded.projection.runtimeRequests.find(
+                  (candidate) => candidate.id === association.requestId,
+                );
+                if (request === undefined || request.status === "pending") return;
+                yield* groups
+                  .reconcileItemRuntimeRequest({
+                    itemId: currentItem.id,
+                    requestId: association.requestId,
+                    status: request.status === "resolved" ? "in_progress" : "open",
+                  })
+                  .pipe(Effect.ignore);
+              }),
+            )
+            .pipe(Effect.ignore);
+        }
+        const freshAssociations = yield* groups.listItemRequestAssociations();
+        const owners = new Map<string, BotGroupItemId>();
+        for (const association of freshAssociations) {
+          const owner = owners.get(association.requestId);
+          if (owner === undefined) {
+            owners.set(association.requestId, association.item.id);
+            continue;
+          }
+          if (owner === association.item.id) continue;
+          yield* itemReplyLocks
+            .withLock(
+              association.item.id,
+              Effect.gen(function* () {
+                const currentItem = yield* groups.findItem(association.item.id);
+                if (currentItem === null || !isWaitingGroupItem(currentItem)) return;
+                const currentAssociation = yield* groups.findItemRequest(association.item.id);
+                if (
+                  currentAssociation === null ||
+                  currentAssociation.threadId !== association.threadId ||
+                  currentAssociation.requestId !== association.requestId
+                ) {
+                  return;
+                }
+                yield* groups
+                  .setItemRequestAssociation({ itemId: currentItem.id, association: null })
+                  .pipe(Effect.ignore);
+              }),
+            )
+            .pipe(Effect.ignore);
+        }
+        const items = (yield* groups.listItems({})).items;
+        const claimed = new Set(owners.keys());
+        for (const item of items) {
+          if (!isWaitingGroupItem(item)) continue;
+          yield* itemReplyLocks
+            .withLock(
+              item.id,
+              Effect.gen(function* () {
+                const current = yield* groups.findItem(item.id);
+                if (
+                  current === null ||
+                  !isWaitingGroupItem(current) ||
+                  current.sourceThreadId === undefined
+                ) {
+                  return;
+                }
+                if ((yield* groups.findItemRequest(current.id)) !== null) return;
+                const loaded = yield* loadProjection(current.sourceThreadId);
+                if (!loaded.loaded || loaded.projection === null) return;
+                const pending = unownedAnswerablePendingRuntimeRequest(loaded.projection, claimed);
+                if (pending === null) return;
+                claimed.add(pending.request.id);
+                yield* groups
+                  .setItemRequestAssociation({
+                    itemId: current.id,
+                    association: {
+                      threadId: current.sourceThreadId,
+                      requestId: pending.request.id,
+                    },
+                  })
+                  .pipe(Effect.ignore);
+              }),
+            )
+            .pipe(Effect.ignore);
+        }
+      }),
+    );
   });
 
   const requireProject = Effect.fn("BotGroupService.requireProject")(function* (
@@ -285,6 +427,7 @@ const make = Effect.gen(function* () {
       readonly botId: BotId;
       readonly projectId: BotGroupUpsertServiceInput["homeProjectId"];
       readonly threadId: string;
+      readonly sourceMessageIds: ReadonlyArray<string>;
     }>,
   ) {
     const failures: Array<RemovedThreadFailure> = [];
@@ -293,12 +436,29 @@ const make = Effect.gen(function* () {
       (entry) =>
         Effect.gen(function* () {
           const threadId = entry.threadId as ThreadId;
-          yield* Effect.gen(function* () {
-            const records = yield* threadManagement.getProjectThreadRecords(
-              { projectId: entry.projectId, threadId },
-              ["runs"],
+          const sourceMessageIds = new Set(entry.sourceMessageIds);
+          if (sourceMessageIds.size === 0) return;
+          const records = yield* threadManagement
+            .getProjectThreadRecords({ projectId: entry.projectId, threadId }, ["runs"])
+            .pipe(
+              Effect.map((projection) => projection.runs),
+              Effect.catchCause((cause) => {
+                if (isMissingThreadError(Cause.squash(cause))) return Effect.succeed([]);
+                failures.push({
+                  botId: entry.botId,
+                  threadId: entry.threadId,
+                  operation: "queued-run.cancel",
+                  cause,
+                });
+                return Effect.logWarning(
+                  "Could not read work for a removed bot group member thread.",
+                  { botId: entry.botId, threadId: entry.threadId, cause },
+                ).pipe(Effect.as([]));
+              }),
             );
-            for (const run of records.runs) {
+          const ownedRuns = records.filter((run) => sourceMessageIds.has(run.userMessageId));
+          yield* Effect.gen(function* () {
+            for (const run of ownedRuns) {
               if (run.status !== "queued") continue;
               yield* threadManagement.dispatch({
                 type: "queued-run.cancel",
@@ -322,12 +482,19 @@ const make = Effect.gen(function* () {
               );
             }),
           );
+          const latestActive = records
+            .filter((run) => ThreadManagementService.isActiveRun(run))
+            .toSorted((left, right) => right.ordinal - left.ordinal)[0];
+          if (latestActive === undefined || !ownedRuns.some((run) => run.id === latestActive.id)) {
+            return;
+          }
           yield* random.uuidV4().pipe(
             Effect.flatMap((uuid) =>
               threadManagement.interruptThread({
                 projectId: entry.projectId,
                 commandId: CommandId.make(`bot-group-removed:${uuid}`),
                 threadId,
+                runId: latestActive.id,
                 reason: "Bot was removed from the group.",
               }),
             ),
@@ -1227,7 +1394,15 @@ const make = Effect.gen(function* () {
           return yield* new BotError({ reason: "invalid_group_item" });
         }
         const text = input.text.trim();
-        const association = yield* groups.findItemRequest(item.id);
+        const storedAssociation = yield* groups.findItemRequest(item.id);
+        const association =
+          storedAssociation !== null &&
+          (yield* groups.listItemRequestAssociations()).some(
+            (candidate) =>
+              candidate.item.id !== item.id && candidate.requestId === storedAssociation.requestId,
+          )
+            ? null
+            : storedAssociation;
         let pending = null as ReturnType<typeof answerablePendingRuntimeRequest>;
         let requestThreadId: ThreadId | undefined;
         let associatedStatus: string | null = null;
@@ -1251,7 +1426,13 @@ const make = Effect.gen(function* () {
         } else if (item.sourceThreadId !== undefined) {
           const projection = yield* readThreadProjection(item.sourceThreadId);
           if (projection !== null) {
-            pending = answerablePendingRuntimeRequest(projection);
+            const associations = yield* groups.listItemRequestAssociations();
+            const claimed = new Set(
+              associations
+                .filter((candidate) => candidate.item.id !== item.id)
+                .map((candidate) => candidate.requestId),
+            );
+            pending = unownedAnswerablePendingRuntimeRequest(projection, claimed);
             if (pending !== null) requestThreadId = item.sourceThreadId;
           }
         }

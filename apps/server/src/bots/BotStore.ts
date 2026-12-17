@@ -1,5 +1,6 @@
 import {
   BOT_CONTEXT_MEMORY_MAX_CHARS,
+  BOT_HANDOFF_NOTE_MAX_CHARS,
   BOT_CONTEXT_SOUL_MAX_CHARS,
   BOT_MEMORY_MAX_CHARS,
   BOT_SKILL_FILE_MAX_BYTES,
@@ -2119,7 +2120,7 @@ const make = Effect.gen(function* () {
                   botId,
                   from: "user",
                   to: "bot",
-                  note: input.text,
+                  note: input.text.slice(0, BOT_HANDOFF_NOTE_MAX_CHARS),
                   createdAt: now,
                 };
           const result: BotItemReplyResult = {

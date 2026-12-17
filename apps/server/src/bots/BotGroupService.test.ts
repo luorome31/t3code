@@ -104,6 +104,7 @@ interface Captures {
   readonly interrupts: Array<{
     readonly threadId: ThreadId;
     readonly projectId: ProjectId;
+    readonly runId: RunId | undefined;
     readonly reason: string | undefined;
   }>;
   readonly disabledTasks: Array<{ readonly groupId: BotGroupId; readonly botId: BotId }>;
@@ -122,6 +123,17 @@ const makeLayer = (options?: {
   readonly queuedCancelFailure?: boolean;
   readonly scheduledTasks?: ReadonlyArray<Record<string, unknown>>;
   readonly failLaunchOnCall?: number;
+  readonly initialRunStatus?: string;
+  readonly extraRuns?: (input: {
+    readonly threadId: ThreadId;
+    readonly messageId: string;
+    readonly runId: RunId;
+  }) => ReadonlyArray<{
+    readonly id: RunId;
+    readonly userMessageId: string;
+    readonly ordinal: number;
+    readonly status: string;
+  }>;
   readonly getThreadProjection?: (threadId: ThreadId) => Effect.Effect<unknown>;
   readonly domainEvents?: Stream.Stream<unknown>;
 }) => {
@@ -173,13 +185,16 @@ const makeLayer = (options?: {
         }
         const threadId = ThreadId.make(`thread:worker-${captures.launches.length + 1}`);
         const runId = RunId.make(`run:worker-${captures.launches.length + 1}`);
+        const messageId = input.initialMessage?.messageId ?? `message:${threadId}`;
+        const status = options?.initialRunStatus ?? "queued";
         threadRuns.set(threadId, [
           {
             id: runId,
-            userMessageId: input.initialMessage?.messageId ?? `message:${threadId}`,
+            userMessageId: messageId,
             ordinal: 1,
-            status: "queued",
+            status,
           },
+          ...(options?.extraRuns?.({ threadId, messageId, runId }) ?? []),
         ]);
         captures.launches.push({
           threadId,
@@ -201,7 +216,7 @@ const makeLayer = (options?: {
               {
                 id: runId,
                 ordinal: 1,
-                status: "queued",
+                status,
               },
             ],
           },
@@ -255,6 +270,7 @@ const makeLayer = (options?: {
         captures.interrupts.push({
           threadId: input.threadId,
           projectId: input.projectId,
+          runId: input.runId,
           reason: input.reason,
         });
         return options?.interruptFailure
@@ -1089,11 +1105,7 @@ it.effect(
         const removed = yield* groups.removeMember({ groupId, botId: alpha });
         assert.deepEqual(removed.group.memberBotIds, [beta]);
         assert.deepEqual(captures.disabledTasks, [{ groupId, botId: alpha }]);
-        assert.isTrue(
-          captures.interrupts.some(
-            (entry) => entry.threadId === alphaThread && entry.projectId === projectId,
-          ),
-        );
+        assert.lengthOf(captures.interrupts, 0);
         assert.isTrue(captures.queuedCancels.some((entry) => entry.threadId === alphaThread));
         const runs = (yield* store.listRuns({ botId: alpha, groupId, roomId: room.id })).runs;
         assert.isTrue(runs.length > 0);
@@ -1168,7 +1180,10 @@ it.effect("group item handoff forwards caller mode ceilings", () =>
 
 it.effect("member removal surfaces interruption failures after cleaning up remaining state", () =>
   Effect.gen(function* () {
-    const { layer, captures } = makeLayer({ interruptFailure: true });
+    const { layer, captures } = makeLayer({
+      interruptFailure: true,
+      initialRunStatus: "running",
+    });
     return yield* Effect.gen(function* () {
       const groups = yield* BotGroupService.BotGroupService;
       const store = yield* BotStore.BotStore;
@@ -1191,9 +1206,8 @@ it.effect("member removal surfaces interruption failures after cleaning up remai
       assert.deepEqual((yield* groups.get({ groupId })).group.memberBotIds, [beta]);
       assert.lengthOf(captures.interrupts, 1);
       assert.equal(captures.interrupts[0]?.threadId, alphaThread);
-      assert.deepEqual(captures.queuedCancels, [
-        { threadId: alphaThread, runId: RunId.make(`run:worker-1`) },
-      ]);
+      assert.equal(captures.interrupts[0]?.runId, RunId.make(`run:worker-1`));
+      assert.lengthOf(captures.queuedCancels, 0);
       assert.deepEqual(captures.disabledTasks, [{ groupId, botId: alpha }]);
       const runs = (yield* store.listRuns({ botId: alpha, groupId })).runs;
       assert.isTrue(runs.every((run) => run.status === "cancelled"));
@@ -1201,35 +1215,31 @@ it.effect("member removal surfaces interruption failures after cleaning up remai
   }),
 );
 
-it.effect(
-  "member removal reports queued cancellation failures and still interrupts and cleans up",
-  () =>
-    Effect.gen(function* () {
-      const { layer, captures } = makeLayer({ queuedCancelFailure: true });
-      return yield* Effect.gen(function* () {
-        const groups = yield* BotGroupService.BotGroupService;
-        const store = yield* BotStore.BotStore;
-        const alpha = BotId.make("bot-alpha");
-        const beta = BotId.make("bot-beta");
-        yield* createBot(store, alpha, "Alpha");
-        yield* createBot(store, beta, "Beta");
-        const groupId = BotGroupId.make("group-queued-cancel-failure");
-        yield* createGroup(groups, { id: groupId, memberBotIds: [alpha, beta] });
-        const { room } = yield* groups.roomUpsert({ groupId, name: "Room" });
-        yield* groups.sendMessage({ roomId: room.id, text: "@Alpha queued" });
-        const alphaThread = captures.launches[0]!.threadId;
-        const removed = yield* groups.removeMember({ groupId, botId: alpha }).pipe(Effect.flip);
-        assert.isTrue(isBotError(removed));
-        if (isBotError(removed)) assert.equal(removed.reason, "storage");
-        assert.deepEqual((yield* groups.get({ groupId })).group.memberBotIds, [beta]);
-        assert.lengthOf(captures.queuedCancels, 1);
-        assert.lengthOf(captures.interrupts, 1);
-        assert.equal(captures.interrupts[0]?.threadId, alphaThread);
-        assert.deepEqual(captures.disabledTasks, [{ groupId, botId: alpha }]);
-        const runs = (yield* store.listRuns({ botId: alpha, groupId })).runs;
-        assert.isTrue(runs.every((run) => run.status === "cancelled"));
-      }).pipe(Effect.provide(layer));
-    }),
+it.effect("member removal reports queued cancellation failures and still cleans up", () =>
+  Effect.gen(function* () {
+    const { layer, captures } = makeLayer({ queuedCancelFailure: true });
+    return yield* Effect.gen(function* () {
+      const groups = yield* BotGroupService.BotGroupService;
+      const store = yield* BotStore.BotStore;
+      const alpha = BotId.make("bot-alpha");
+      const beta = BotId.make("bot-beta");
+      yield* createBot(store, alpha, "Alpha");
+      yield* createBot(store, beta, "Beta");
+      const groupId = BotGroupId.make("group-queued-cancel-failure");
+      yield* createGroup(groups, { id: groupId, memberBotIds: [alpha, beta] });
+      const { room } = yield* groups.roomUpsert({ groupId, name: "Room" });
+      yield* groups.sendMessage({ roomId: room.id, text: "@Alpha queued" });
+      const removed = yield* groups.removeMember({ groupId, botId: alpha }).pipe(Effect.flip);
+      assert.isTrue(isBotError(removed));
+      if (isBotError(removed)) assert.equal(removed.reason, "storage");
+      assert.deepEqual((yield* groups.get({ groupId })).group.memberBotIds, [beta]);
+      assert.lengthOf(captures.queuedCancels, 1);
+      assert.lengthOf(captures.interrupts, 0);
+      assert.deepEqual(captures.disabledTasks, [{ groupId, botId: alpha }]);
+      const runs = (yield* store.listRuns({ botId: alpha, groupId })).runs;
+      assert.isTrue(runs.every((run) => run.status === "cancelled"));
+    }).pipe(Effect.provide(layer));
+  }),
 );
 
 it.effect(
@@ -2102,6 +2112,162 @@ it.effect("group quiet default changes refresh bot live subscribers", () =>
         (association) => association.threadId === workerThreadId,
       );
       assert.equal(associations[0]?.quiet, false);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("member removal leaves unrelated thread work queued and active", () =>
+  Effect.gen(function* () {
+    const { layer, captures } = makeLayer({
+      initialRunStatus: "queued",
+      extraRuns: () => [
+        {
+          id: RunId.make("run:unrelated-queued"),
+          userMessageId: "message:unrelated-queued",
+          ordinal: 2,
+          status: "queued",
+        },
+        {
+          id: RunId.make("run:unrelated-active"),
+          userMessageId: "message:unrelated-active",
+          ordinal: 3,
+          status: "running",
+        },
+      ],
+    });
+    return yield* Effect.gen(function* () {
+      const groups = yield* BotGroupService.BotGroupService;
+      const store = yield* BotStore.BotStore;
+      const alpha = BotId.make("bot-alpha");
+      const beta = BotId.make("bot-beta");
+      yield* createBot(store, alpha, "Alpha");
+      yield* createBot(store, beta, "Beta");
+      const groupId = BotGroupId.make("group-scoped-removal");
+      yield* createGroup(groups, { id: groupId, memberBotIds: [alpha, beta] });
+      const { room } = yield* groups.roomUpsert({ groupId, name: "Room" });
+      yield* groups.sendMessage({ roomId: room.id, text: "@Alpha handle this" });
+      const alphaThread = captures.launches[0]!.threadId;
+
+      yield* groups.removeMember({ groupId, botId: alpha });
+      assert.deepEqual(captures.queuedCancels, [
+        { threadId: alphaThread, runId: RunId.make("run:worker-1") },
+      ]);
+      assert.lengthOf(captures.interrupts, 0);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("keeps each pending group runtime request available to only one waiting item", () =>
+  Effect.gen(function* () {
+    const sourceThreadId = ThreadId.make("thread:group-request-claim");
+    const requestId = RuntimeRequestId.make("runtime-request-group-claim");
+    const projection = {
+      runtimeRequests: [
+        {
+          id: requestId,
+          nodeId: "node-1",
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "command",
+          status: "pending",
+          responseCapability: { type: "live", providerSessionId: "session-1" },
+          createdAt: { epochMillis: 0 },
+        },
+      ],
+      turnItems: [
+        {
+          type: "approval_request",
+          requestKind: "command",
+          requestId,
+          options: [{ decision: "accept", label: "Approve" }],
+        },
+      ],
+    };
+    const { layer, captures } = makeLayer({
+      getThreadProjection: (threadId) =>
+        Effect.succeed(threadId === sourceThreadId ? projection : null),
+    });
+    return yield* Effect.gen(function* () {
+      const groups = yield* BotGroupService.BotGroupService;
+      const store = yield* BotStore.BotStore;
+      const groupStore = yield* BotGroupStore.BotGroupStore;
+      const alpha = BotId.make("bot-alpha");
+      yield* createBot(store, alpha, "Alpha");
+      const groupId = BotGroupId.make("group-request-claim");
+      yield* createGroup(groups, { id: groupId, memberBotIds: [alpha] });
+      const { room } = yield* groups.roomUpsert({ groupId, name: "Room" });
+      const first = yield* groups.itemUpsert({
+        groupId,
+        roomId: room.id,
+        title: "First request",
+        status: "needs_you",
+        waitingReason: "Waiting for approval",
+        assignee: { kind: "bot", botId: alpha },
+        sourceThreadId,
+      });
+      const second = yield* groups.itemUpsert({
+        groupId,
+        roomId: room.id,
+        title: "Second request",
+        status: "needs_you",
+        waitingReason: "Waiting for approval",
+        assignee: { kind: "bot", botId: alpha },
+        sourceThreadId,
+      });
+      assert.equal((yield* groupStore.findItemRequest(first.item.id))?.requestId, requestId);
+      assert.isNull(yield* groupStore.findItemRequest(second.item.id));
+
+      const secondReply = yield* groups.itemReply({
+        itemId: second.item.id,
+        text: "Approve",
+        clientRequestId: "group-claim-second",
+      });
+      assert.isUndefined(secondReply.resolvedRuntimeRequestId);
+      assert.lengthOf(
+        captures.dispatches.filter((command) => command.type === "runtime-request.respond"),
+        0,
+      );
+
+      const firstReply = yield* groups.itemReply({
+        itemId: first.item.id,
+        text: "Approve",
+        clientRequestId: "group-claim-first",
+      });
+      assert.equal(firstReply.resolvedRuntimeRequestId, requestId);
+      assert.lengthOf(
+        captures.dispatches.filter((command) => command.type === "runtime-request.respond"),
+        1,
+      );
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("accepts group replies longer than a handoff note", () =>
+  Effect.gen(function* () {
+    const { layer } = makeLayer();
+    return yield* Effect.gen(function* () {
+      const groups = yield* BotGroupService.BotGroupService;
+      const store = yield* BotStore.BotStore;
+      const groupStore = yield* BotGroupStore.BotGroupStore;
+      const alpha = BotId.make("bot-alpha");
+      yield* createBot(store, alpha, "Alpha");
+      const groupId = BotGroupId.make("group-long-reply");
+      yield* createGroup(groups, { id: groupId, memberBotIds: [alpha] });
+      const created = yield* groups.itemUpsert({
+        groupId,
+        title: "Long group reply",
+        status: "needs_you",
+        waitingReason: "Waiting for details",
+        assignee: { kind: "user" },
+      });
+      const longText = "y".repeat(1_001);
+      const replied = yield* groupStore.completeItemReply({
+        itemId: created.item.id,
+        text: longText,
+        payload: { assignee: { kind: "bot", botId: alpha } },
+      });
+      assert.equal(replied.item.status, "in_progress");
+      assert.equal(replied.handoff?.note, longText.slice(0, 1_000));
     }).pipe(Effect.provide(layer));
   }),
 );

@@ -1520,3 +1520,302 @@ it.effect("enforces caller mode ceilings without downgrading omitted bot default
     assert.lengthOf(dispatches, 1);
   }).pipe(Effect.provide(testLayer({ dispatches, shell })));
 });
+
+it.effect("keeps each pending runtime request available to only one waiting item", () => {
+  const dispatches: Array<OrchestrationV2ServerCommand> = [];
+  const launches: Array<CapturedLaunch> = [];
+  const sourceThreadId = ThreadId.make("thread:claimed-request-source");
+  const requestId = RuntimeRequestId.make("runtime-request-claimed");
+  const projection = {
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId: "node-1",
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command",
+        status: "pending",
+        responseCapability: { type: "live", providerSessionId: "session-1" },
+        createdAt: { epochMillis: 0 },
+      },
+    ],
+    turnItems: [
+      {
+        type: "approval_request",
+        requestKind: "command",
+        requestId,
+        options: [{ decision: "accept", label: "Allow" }],
+      },
+    ],
+  };
+  return Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const store = yield* BotStore.BotStore;
+    yield* service.upsert(botInput);
+    const first = yield* service.upsertItem({
+      botId,
+      title: "First approval",
+      status: "needs_you",
+      waitingReason: "Approve command",
+      sourceThreadId,
+    });
+    const second = yield* service.upsertItem({
+      botId,
+      title: "Second approval",
+      status: "needs_you",
+      waitingReason: "Approve command too",
+      sourceThreadId,
+    });
+    assert.equal((yield* store.findItemRequest(first.item.id))?.requestId, requestId);
+    assert.isNull(yield* store.findItemRequest(second.item.id));
+
+    const secondReply = yield* service.replyItem({
+      itemId: second.item.id,
+      text: "Approve",
+      clientRequestId: "second-claim-reply",
+    });
+    assert.isUndefined(secondReply.resolvedRuntimeRequestId);
+    assert.lengthOf(dispatches, 0);
+    assert.lengthOf(launches, 1);
+
+    const firstReply = yield* service.replyItem({
+      itemId: first.item.id,
+      text: "Approve",
+      clientRequestId: "first-claim-reply",
+    });
+    assert.equal(firstReply.resolvedRuntimeRequestId, requestId);
+    assert.lengthOf(dispatches, 1);
+    const respond = dispatches[0];
+    assert.equal(respond?.type, "runtime-request.respond");
+    if (respond?.type === "runtime-request.respond") {
+      assert.equal(respond.requestId, requestId);
+      assert.equal(respond.decision, "accept");
+    }
+  }).pipe(
+    Effect.provide(
+      testLayer({
+        dispatches,
+        launches,
+        getThreadProjection: (threadId) =>
+          Effect.succeed(threadId === sourceThreadId ? projection : null),
+      }),
+    ),
+  );
+});
+
+it.effect("keeps waiting item request associations across transient projection failures", () => {
+  const sourceThreadId = ThreadId.make("thread:transient-request-source");
+  const requestId = RuntimeRequestId.make("runtime-request-transient");
+  let mode: "fail" | "pending" | "resolved" = "pending";
+  const projection = () => ({
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId: "node-1",
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command",
+        status: mode === "resolved" ? "resolved" : "pending",
+        responseCapability: { type: "live", providerSessionId: "session-1" },
+        createdAt: { epochMillis: 0 },
+      },
+    ],
+    turnItems: [
+      {
+        type: "approval_request",
+        requestKind: "command",
+        requestId,
+        options: [{ decision: "accept", label: "Allow" }],
+      },
+    ],
+  });
+  return Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const store = yield* BotStore.BotStore;
+    yield* service.upsert(botInput);
+    const waiting = yield* service.upsertItem({
+      botId,
+      title: "Approve transiently",
+      status: "needs_you",
+      waitingReason: "Approve command",
+      sourceThreadId,
+    });
+    assert.equal((yield* store.findItemRequest(waiting.item.id))?.requestId, requestId);
+
+    mode = "fail";
+    yield* service.listItems({ botId });
+    assert.equal((yield* store.findItemRequest(waiting.item.id))?.requestId, requestId);
+  }).pipe(
+    Effect.provide(
+      testLayer({
+        getThreadProjection: (threadId) =>
+          threadId === sourceThreadId
+            ? mode === "fail"
+              ? Effect.die("projection unavailable")
+              : Effect.sync(projection)
+            : Effect.succeed(null),
+      }),
+    ),
+  );
+});
+
+it.effect("reads one projection snapshot when reconciling waiting item requests", () => {
+  const sourceThreadId = ThreadId.make("thread:single-snapshot-source");
+  const requestId = RuntimeRequestId.make("runtime-request-snapshot");
+  let reads = 0;
+  let mode: "flip" | "resolved" = "flip";
+  const projection = (status: string) => ({
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId: "node-1",
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command",
+        status,
+        responseCapability: { type: "live", providerSessionId: "session-1" },
+        createdAt: { epochMillis: 0 },
+      },
+    ],
+    turnItems: [
+      {
+        type: "approval_request",
+        requestKind: "command",
+        requestId,
+        options: [{ decision: "accept", label: "Allow" }],
+      },
+    ],
+  });
+  return Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const store = yield* BotStore.BotStore;
+    yield* service.upsert(botInput);
+    const waiting = yield* service.upsertItem({
+      botId,
+      title: "Approve snapshot",
+      status: "needs_you",
+      waitingReason: "Approve command",
+      sourceThreadId,
+    });
+    reads = 0;
+    mode = "flip";
+    yield* service.listItems({ botId });
+    assert.equal(reads, 1);
+    assert.equal((yield* store.findItemRequest(waiting.item.id))?.requestId, requestId);
+  }).pipe(
+    Effect.provide(
+      testLayer({
+        getThreadProjection: (threadId) => {
+          if (threadId !== sourceThreadId) return Effect.succeed(null);
+          reads += 1;
+          if (mode === "flip") {
+            mode = "resolved";
+            return Effect.succeed(projection("pending"));
+          }
+          return Effect.succeed(projection("resolved"));
+        },
+      }),
+    ),
+  );
+});
+
+it.effect("reconciles an item reply only after its in-flight completion commits", () => {
+  const dispatches: Array<OrchestrationV2ServerCommand> = [];
+  const sourceThreadId = ThreadId.make("thread:reply-race-source");
+  const requestId = RuntimeRequestId.make("runtime-request-reply-race");
+  let status = "pending";
+  return Effect.gen(function* () {
+    const eventGate = yield* Deferred.make<void>();
+    const releaseDispatch = yield* Deferred.make<void>();
+    const dispatchStarted = yield* Deferred.make<void>();
+    const layer = testLayer({
+      dispatches,
+      onDispatch: (command) =>
+        command.type === "runtime-request.respond"
+          ? Deferred.succeed(dispatchStarted, undefined).pipe(
+              Effect.andThen(Deferred.await(releaseDispatch)),
+            )
+          : Effect.void,
+      domainEvents: Stream.fromEffect(Deferred.await(eventGate)).pipe(
+        Stream.map(() => ({ type: "runtime-request.updated" })),
+      ),
+      getThreadProjection: (threadId) =>
+        Effect.succeed(
+          threadId === sourceThreadId
+            ? {
+                runtimeRequests: [
+                  {
+                    id: requestId,
+                    nodeId: "node-1",
+                    providerTurnId: null,
+                    nativeRequestRef: null,
+                    kind: "command",
+                    status,
+                    responseCapability: { type: "live", providerSessionId: "session-1" },
+                    createdAt: { epochMillis: 0 },
+                  },
+                ],
+                turnItems: [
+                  {
+                    type: "approval_request",
+                    requestKind: "command",
+                    requestId,
+                    options: [{ decision: "accept", label: "Allow" }],
+                  },
+                ],
+              }
+            : null,
+        ),
+    });
+    yield* Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      yield* service.upsert(botInput);
+      const waiting = yield* service.upsertItem({
+        botId,
+        title: "Approve during reconcile",
+        status: "needs_you",
+        waitingReason: "Approve command",
+        sourceThreadId,
+      });
+      const replyFiber = yield* service
+        .replyItem({
+          itemId: waiting.item.id,
+          text: "Approve",
+          clientRequestId: "reply-race-1",
+        })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.await(dispatchStarted);
+      status = "resolved";
+      yield* Deferred.succeed(eventGate, undefined);
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(releaseDispatch, undefined);
+      const replied = yield* Fiber.join(replyFiber);
+      assert.equal(replied.item.status, "in_progress");
+      assert.equal(replied.resolvedRuntimeRequestId, requestId);
+      assert.lengthOf(dispatches, 1);
+    }).pipe(Effect.provide(layer));
+  });
+});
+
+it.effect("accepts replies longer than a handoff note", () => {
+  const launches: Array<CapturedLaunch> = [];
+  return Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    yield* service.upsert(botInput);
+    const waiting = yield* service.upsertItem({
+      botId,
+      title: "Long reply",
+      status: "needs_you",
+      waitingReason: "Need more detail",
+    });
+    yield* service.handoffItem({ itemId: waiting.item.id, to: "user" });
+    const longText = "x".repeat(1_001);
+    const replied = yield* service.replyItem({
+      itemId: waiting.item.id,
+      text: longText,
+      clientRequestId: "long-reply-1",
+    });
+    assert.equal(replied.item.status, "in_progress");
+    assert.equal(replied.handoff?.note, longText.slice(0, 1_000));
+  }).pipe(Effect.provide(testLayer({ launches })));
+});

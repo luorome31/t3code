@@ -1,5 +1,6 @@
 import {
   BOT_GROUP_MAX_MEMBERS,
+  BOT_HANDOFF_NOTE_MAX_CHARS,
   BotError,
   BotGroupId,
   BotGroupItemHandoffId,
@@ -139,6 +140,7 @@ export interface BotGroupRemovalEffects {
     readonly botId: BotId;
     readonly projectId: ProjectId;
     readonly threadId: string;
+    readonly sourceMessageIds: ReadonlyArray<string>;
   }>;
 }
 
@@ -494,6 +496,7 @@ const make = Effect.gen(function* () {
       readonly botId: BotId;
       readonly projectId: ProjectId;
       readonly threadId: string;
+      readonly sourceMessageIds: ReadonlyArray<string>;
     }> = [];
     for (const botId of input.removedBotIds) {
       const botRows = yield* sql<{ readonly home_project_id: string }>`
@@ -503,6 +506,7 @@ const make = Effect.gen(function* () {
       const cancelled = yield* sql<{
         readonly run_id: string;
         readonly thread_id: string | null;
+        readonly source_message_id: string | null;
       }>`
         UPDATE bot_runs
         SET status = 'cancelled',
@@ -511,16 +515,27 @@ const make = Effect.gen(function* () {
             updated_at = ${input.now}
         WHERE bot_id = ${botId} AND group_id = ${input.groupId}
           AND status IN ('queued', 'running', 'waiting', 'needs_you')
-        RETURNING run_id, thread_id
+        RETURNING run_id, thread_id, source_message_id
       `;
-      const seenThreads = new Set<string>();
-      for (const run of cancelled) {
-        if (run.thread_id === null || seenThreads.has(run.thread_id)) continue;
-        seenThreads.add(run.thread_id);
-        if (projectId !== "") {
-          interrupted.push({ botId, projectId, threadId: run.thread_id });
+      const byThread = new Map<
+        string,
+        {
+          readonly botId: BotId;
+          readonly projectId: ProjectId;
+          readonly threadId: string;
+          readonly sourceMessageIds: Array<string>;
         }
+      >();
+      for (const run of cancelled) {
+        if (run.thread_id === null || projectId === "") continue;
+        let entry = byThread.get(run.thread_id);
+        if (entry === undefined) {
+          entry = { botId, projectId, threadId: run.thread_id, sourceMessageIds: [] };
+          byThread.set(run.thread_id, entry);
+        }
+        if (run.source_message_id !== null) entry.sourceMessageIds.push(run.source_message_id);
       }
+      interrupted.push(...byThread.values());
       yield* sql`
         UPDATE bot_group_items
         SET assignee_kind = 'user',
@@ -913,6 +928,7 @@ const make = Effect.gen(function* () {
                 const cancelled = yield* sql<{
                   readonly bot_id: string;
                   readonly thread_id: string | null;
+                  readonly source_message_id: string | null;
                 }>`
                 UPDATE bot_runs
                 SET status = 'cancelled',
@@ -921,27 +937,40 @@ const make = Effect.gen(function* () {
                     updated_at = ${now}
                 WHERE room_id = ${input.roomId}
                   AND status IN ('queued', 'running', 'waiting', 'needs_you')
-                RETURNING bot_id, thread_id
+                RETURNING bot_id, thread_id, source_message_id
               `;
-                const effects: Array<{
-                  readonly botId: BotId;
-                  readonly projectId: ProjectId;
-                  readonly threadId: string;
-                }> = [];
+                const byKey = new Map<
+                  string,
+                  {
+                    readonly botId: BotId;
+                    readonly projectId: ProjectId;
+                    readonly threadId: string;
+                    readonly sourceMessageIds: Array<string>;
+                  }
+                >();
                 for (const run of cancelled) {
                   if (run.thread_id === null) continue;
                   const botRows = yield* sql<{ readonly home_project_id: string }>`
                   SELECT home_project_id FROM bots WHERE bot_id = ${run.bot_id}
                 `.pipe(NodeSqliteClient.readOnly);
                   const projectId = botRows[0]?.home_project_id;
-                  if (projectId !== undefined) {
-                    effects.push({
+                  if (projectId === undefined) continue;
+                  const key = `${run.bot_id}\u0000${run.thread_id}`;
+                  let entry = byKey.get(key);
+                  if (entry === undefined) {
+                    entry = {
                       botId: run.bot_id as BotId,
                       projectId: projectId as ProjectId,
                       threadId: run.thread_id,
-                    });
+                      sourceMessageIds: [],
+                    };
+                    byKey.set(key, entry);
+                  }
+                  if (run.source_message_id !== null) {
+                    entry.sourceMessageIds.push(run.source_message_id);
                   }
                 }
+                const effects = [...byKey.values()];
                 yield* sql`
                 UPDATE scheduled_tasks
                 SET enabled = 0, next_run_at = NULL, updated_at = ${now}
@@ -1676,7 +1705,7 @@ const make = Effect.gen(function* () {
                   groupId: current.groupId,
                   from: current.assignee,
                   to: nextAssignee,
-                  note: input.text,
+                  note: input.text.slice(0, BOT_HANDOFF_NOTE_MAX_CHARS),
                   createdAt: now,
                 };
           const result: BotGroupItemReplyResult = {
