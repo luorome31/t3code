@@ -149,10 +149,12 @@ const groupService = Effect.fn("botsMcp.groupService")(function* () {
 const assertGroupMembership = Effect.fn("botsMcp.assertGroupMembership")(function* (
   groupId: BotGroupId | undefined,
   toolName: string,
-  capability: BotToolCapability,
+  capability: BotToolCapability | ReadonlyArray<BotToolCapability>,
   write: boolean,
 ) {
-  yield* assertBotTool({}, toolName, capability, write);
+  for (const required of typeof capability === "string" ? [capability] : capability) {
+    yield* assertBotTool({}, toolName, required, write);
+  }
   const caller = yield* callerBotId();
   if (caller === null) return;
   if (groupId === undefined) {
@@ -634,7 +636,12 @@ const handlers = {
   ),
   bot_group_room_list: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
-      yield* assertGroupMembership(input.groupId, "bot_group_room_list", "messaging", false);
+      yield* assertGroupMembership(
+        input.groupId,
+        "bot_group_room_list",
+        ["messaging", "items"],
+        false,
+      );
       const groups = yield* groupService();
       return yield* groups.roomsList(input).pipe(Effect.mapError(botFailure));
     }),

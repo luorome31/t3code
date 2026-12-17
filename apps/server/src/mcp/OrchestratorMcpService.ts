@@ -59,6 +59,7 @@ import {
   type RuntimeMode,
   type ScheduledTask,
   ScheduledTaskId,
+  type ScheduledTaskError,
   type ScheduledTaskUpsertInput,
   scheduledTaskThreadMode,
   type ServerProvider,
@@ -250,6 +251,11 @@ function failure(code: OrchestratorMcpFailure["code"], message: string): Orchest
   return new OrchestratorMcpFailure({ code, message });
 }
 
+const hasPrecheckFullAccess = (limits: {
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+}) => limits.runtimeMode === "full-access" && limits.interactionMode === "default";
+
 const requirePrecheckFullAccess = (
   limits: {
     readonly runtimeMode: RuntimeMode;
@@ -257,7 +263,7 @@ const requirePrecheckFullAccess = (
   },
   action: string,
 ) =>
-  limits.runtimeMode === "full-access" && limits.interactionMode === "default"
+  hasPrecheckFullAccess(limits)
     ? Effect.void
     : Effect.fail(
         failure(
@@ -265,6 +271,11 @@ const requirePrecheckFullAccess = (
           `${action} needs a full-access/default caller: prechecks run shell commands as the server user.`,
         ),
       );
+
+const mapScheduledTaskUpsertError = (action: string, error: ScheduledTaskError) =>
+  error.message === ScheduledTaskService.SCHEDULED_TASK_PRECHECK_ACCESS_MESSAGE
+    ? failure("capability_denied", error.message)
+    : failure("orchestration_error", `${action}: ${error.message}`);
 
 export function threadManagementFailure(error: unknown): OrchestratorMcpFailure {
   if (!isThreadManagementError(error)) return failure("orchestration_error", errorMessage(error));
@@ -2515,11 +2526,11 @@ const make = Effect.gen(function* () {
         ...(commandId === undefined ? {} : { commandId }),
       };
       const { task } = yield* scheduledTasks
-        .upsert(upsertInput)
+        .upsert(upsertInput, {
+          precheckAccess: hasPrecheckFullAccess(limits) ? "full" : "restricted",
+        })
         .pipe(
-          Effect.mapError((error) =>
-            failure("orchestration_error", `Could not schedule task: ${error.message}`),
-          ),
+          Effect.mapError((error) => mapScheduledTaskUpsertError("Could not schedule task", error)),
         );
       return yield* summarizeScheduledTask(scope, { parent, limits }, task);
     }),
@@ -2646,10 +2657,12 @@ const make = Effect.gen(function* () {
           creationSource: existing.creationSource,
         };
         const { task } = yield* scheduledTasks
-          .upsert(upsertInput)
+          .upsert(upsertInput, {
+            precheckAccess: hasPrecheckFullAccess(limits) ? "full" : "restricted",
+          })
           .pipe(
             Effect.mapError((error) =>
-              failure("orchestration_error", `Could not update scheduled task: ${error.message}`),
+              mapScheduledTaskUpsertError("Could not update scheduled task", error),
             ),
           );
         return scheduledTaskSummary(task, false);

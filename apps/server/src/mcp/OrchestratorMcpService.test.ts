@@ -19,6 +19,7 @@ import {
   OrchestratorMcpTarget,
   type OrchestrationV2ThreadShell,
   type ScheduledTask,
+  ScheduledTaskError,
   type ScheduledTaskUpsertInput,
   ScheduledTaskId,
   ProjectId,
@@ -4166,6 +4167,10 @@ describe("OrchestratorMcpService provider resolution", () => {
       tasks: ReadonlyArray<ScheduledTask>,
       shell: OrchestrationV2ThreadShell,
       upserted: Ref.Ref<ReadonlyArray<ScheduledTaskUpsertInput>>,
+      upsertOptions?: Ref.Ref<
+        ReadonlyArray<ScheduledTaskService.ScheduledTaskUpsertOptions | undefined>
+      >,
+      raceState?: { readonly current: boolean },
     ) =>
       OrchestratorMcpService.layer.pipe(
         Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
@@ -4207,10 +4212,19 @@ describe("OrchestratorMcpService provider resolution", () => {
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
             Layer.mock(ScheduledTaskService.ScheduledTaskService)({
               list: () => Effect.succeed({ tasks }),
-              upsert: (input) =>
-                Ref.update(upserted, (all) => [...all, input]).pipe(
-                  Effect.as({ task: tasks[0] ?? baseTask() }),
-                ),
+              upsert: (input, options) =>
+                Effect.gen(function* () {
+                  yield* Ref.update(upserted, (all) => [...all, input]);
+                  if (upsertOptions !== undefined) {
+                    yield* Ref.update(upsertOptions, (all) => [...all, options]);
+                  }
+                  if (raceState?.current === true && options?.precheckAccess === "restricted") {
+                    return yield* new ScheduledTaskError({
+                      message: ScheduledTaskService.SCHEDULED_TASK_PRECHECK_ACCESS_MESSAGE,
+                    });
+                  }
+                  return { task: tasks[0] ?? baseTask() };
+                }),
             }),
           ),
         ),
@@ -4221,10 +4235,14 @@ describe("OrchestratorMcpService provider resolution", () => {
     ) =>
       Effect.gen(function* () {
         const upserted = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
+        const upsertOptions = yield* Ref.make<
+          ReadonlyArray<ScheduledTaskService.ScheduledTaskUpsertOptions | undefined>
+        >([]);
+        const raceState = { current: false };
         const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.provide(layer(tasks, shell, upserted)),
+          Effect.provide(layer(tasks, shell, upserted, upsertOptions, raceState)),
         );
-        return { mcp, upserted } as const;
+        return { mcp, upserted, upsertOptions, raceState } as const;
       });
 
     it.effect(
@@ -4359,6 +4377,40 @@ describe("OrchestratorMcpService provider resolution", () => {
             [precheck],
           );
         }),
+    );
+
+    it.effect("passes caller precheck access into upsert and maps race-time denials", () =>
+      Effect.gen(function* () {
+        const restricted = yield* makeService([baseTask()]);
+        yield* restricted.mcp.scheduleTask(clientScope("approval-required"), {
+          projectId,
+          prompt: "Check",
+          schedule,
+        });
+        assert.deepEqual(yield* Ref.get(restricted.upsertOptions), [
+          { precheckAccess: "restricted" },
+        ]);
+
+        const full = yield* makeService([baseTask()]);
+        yield* full.mcp.scheduleTask(clientScope("full-access"), {
+          projectId,
+          prompt: "Check",
+          schedule,
+        });
+        assert.deepEqual(yield* Ref.get(full.upsertOptions), [{ precheckAccess: "full" }]);
+
+        const raced = yield* makeService([baseTask()]);
+        raced.raceState.current = true;
+        const denied = yield* raced.mcp
+          .scheduleTask(clientScope("approval-required"), {
+            projectId,
+            prompt: "Check",
+            schedule,
+          })
+          .pipe(Effect.flip);
+        assert.equal(denied.code, "capability_denied");
+        assert.equal(denied.message, ScheduledTaskService.SCHEDULED_TASK_PRECHECK_ACCESS_MESSAGE);
+      }),
     );
 
     it.effect("requires full access when an idempotent create keeps an existing precheck", () =>

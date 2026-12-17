@@ -1055,6 +1055,7 @@ it.effect("group tools scope bot callers to membership and deny human-only mutat
     const itemLists: Array<unknown> = [];
     const messagesLists: Array<unknown> = [];
     const humanOnlyCalls: Array<string> = [];
+    let deniedCapability: string | null = null;
     const dependencies = Layer.mergeAll(
       Layer.succeed(McpInvocationContext.McpInvocationContext, threadScope),
       Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -1062,7 +1063,10 @@ it.effect("group tools scope bot callers to membership and deny human-only mutat
       }),
       Layer.mock(BotService.BotService)({
         threadBotId: (id) => Effect.succeed(id === threadId ? botId : null),
-        assertToolAllowed: () => Effect.void,
+        assertToolAllowed: (input) =>
+          input.capability === deniedCapability
+            ? Effect.fail(new BotError({ reason: "tool_denied", botId }))
+            : Effect.void,
       }),
       Layer.mock(BotGroupService.BotGroupService)({
         list: () => Effect.succeed({ groups: [groupA, groupB] }),
@@ -1217,6 +1221,14 @@ it.effect("group tools scope bot callers to membership and deny human-only mutat
         },
       ],
     });
+    deniedCapability = "items";
+    expect(yield* call("bot_group_room_list", { groupId: groupIdA })).toMatchObject({
+      code: "capability_denied",
+    });
+    expect(yield* call("bot_group_item_list", { groupId: groupIdA })).toMatchObject({
+      code: "capability_denied",
+    });
+    deniedCapability = null;
     expect(yield* call("bot_group_messages", { roomId })).toMatchObject({
       code: "capability_denied",
     });
