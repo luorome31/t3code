@@ -248,8 +248,8 @@ export function startThreadNotifications(
       environmentThreadShells.pendingSubagentRequestsAtom(environmentId),
     );
     const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
-    const quietBotThreadIdsForEnvironment = quietBotThreadIdsByEnvironment.get(environmentId);
-    if (quietBotThreadIdsForEnvironment === undefined) return;
+    const quietBotThreadIdsForEnvironment =
+      quietBotThreadIdsByEnvironment.get(environmentId) ?? new Set<ThreadId>();
     const changed: Array<[NotificationState | undefined, NotificationState]> = [];
     for (const rawThread of threads) {
       if (

@@ -189,7 +189,7 @@ export interface DraftState {
   readonly savedPrecheck: ScheduledTaskPrecheck | null;
 }
 
-export const WEBHOOK_SIGNATURE_DEFAULTS = {
+const WEBHOOK_SIGNATURE_DEFAULTS = {
   signatureHeader: "x-hub-signature-256",
   signatureEncoding: "hex",
   signaturePrefix: "sha256=",
@@ -271,7 +271,7 @@ export function switchScheduleDraftMode(
 }
 
 /** Formats a date as a `datetime-local` input value in the browser's time zone. */
-export function toDateTimeLocalValue(date: Date): string {
+function toDateTimeLocalValue(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }

@@ -213,7 +213,8 @@ export function BotMemoryUpkeepPanel({
     )}`;
     const confirmed = (await requestConfirmDialog(message)) ?? window.confirm(message);
     if (!confirmed) return;
-    applyRequestId.current ??= randomUUID();
+    const clientRequestId = applyRequestId.current ?? randomUUID();
+    applyRequestId.current = clientRequestId;
     setBusy("apply");
     setError(null);
     setApplyResult(null);
@@ -225,7 +226,7 @@ export function BotMemoryUpkeepPanel({
         botId: bot.id,
         content: proposal,
         expectedRevision: memory.revision,
-        clientRequestId: applyRequestId.current,
+        clientRequestId,
       },
     });
     setBusy(null);

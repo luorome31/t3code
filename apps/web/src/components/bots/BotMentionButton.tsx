@@ -103,14 +103,15 @@ export function BotMentionButton({
     }
     setBusy(true);
     setError(null);
-    requestIdRef.current ??= randomUUID();
+    const clientRequestId = requestIdRef.current ?? randomUUID();
+    requestIdRef.current = clientRequestId;
     const response = await mention({
       environmentId,
       input: {
         targetBotId: selectedBotId,
         sourceThreadId: threadId,
         text: trimmed,
-        clientRequestId: requestIdRef.current,
+        clientRequestId,
       },
     });
     setBusy(false);

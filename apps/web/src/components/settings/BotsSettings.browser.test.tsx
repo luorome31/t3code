@@ -1202,7 +1202,9 @@ function environment() {
     environmentId,
     label: "Laptop",
     connection: { phase: "connected" },
-    serverConfig: { environment: { platform: "linux", capabilities: {} } },
+    serverConfig: {
+      environment: { platform: "linux", capabilities: { scheduledTaskPrecheck: true } },
+    },
   };
 }
 

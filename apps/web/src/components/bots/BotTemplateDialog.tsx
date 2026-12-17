@@ -166,11 +166,12 @@ export function BotTemplateDialog({
       setError(gt("Select a model."));
       return;
     }
-    requestId.current ??= randomUUID();
+    const clientRequestId = requestId.current ?? randomUUID();
+    requestId.current = clientRequestId;
     const input = botTemplateCreateInput(
       { templateId: selectedTemplateId, name, projectId: selectedProjectId },
       activeSelection,
-      requestId.current ?? undefined,
+      clientRequestId ?? undefined,
     );
     if (input === null) {
       setError(gt("Check the template, name, project, and model."));

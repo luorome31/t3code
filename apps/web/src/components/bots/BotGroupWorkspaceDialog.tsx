@@ -262,7 +262,8 @@ export function BotGroupWorkspaceDialog({
       return;
     }
     const mentionIds = botGroupMessageMentionIds(messageText, members, explicitMentionIds);
-    const requestId = (sendRequestId.current ??= randomUUID());
+    const requestId = sendRequestId.current ?? randomUUID();
+    sendRequestId.current = requestId;
     setSending(true);
     setComposerError(null);
     const result = await sendMessageCommand({
@@ -778,12 +779,13 @@ function BotGroupAddMemberDialog({
       );
       return;
     }
-    requestIdRef.current ??= randomUUID();
+    const clientRequestId = requestIdRef.current ?? randomUUID();
+    requestIdRef.current = clientRequestId;
     setError(null);
     setSaving(true);
     const result = await addMember({
       environmentId,
-      input: { groupId, botId: bot.id, clientRequestId: requestIdRef.current },
+      input: { groupId, botId: bot.id, clientRequestId },
     });
     setSaving(false);
     if (result._tag === "Failure") {
@@ -909,11 +911,12 @@ function BotGroupRoomDialog({
       setError(botGroupRoomIssueMessage(issues[0]!, gt));
       return;
     }
-    requestIdRef.current ??= randomUUID();
+    const clientRequestId = requestIdRef.current ?? randomUUID();
+    requestIdRef.current = clientRequestId;
     const input = botGroupRoomDraftToUpsertInput(
       draft,
       groupId,
-      room === null ? requestIdRef.current : undefined,
+      room === null ? clientRequestId : undefined,
     );
     if (input === null) {
       setError(gt("Add a room name."));

@@ -35,7 +35,10 @@ import {
   WEBHOOK_FILTER_OPS,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
-import { SCHEDULED_TASK_CLIENT_CAPABILITIES } from "@t3tools/client-runtime/scheduled-task-capabilities";
+import {
+  SCHEDULED_TASK_CLIENT_CAPABILITIES,
+  scheduledTaskPrecheckSupported,
+} from "@t3tools/client-runtime/scheduled-task-capabilities";
 import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
 import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
@@ -1482,6 +1485,9 @@ function ScheduledTaskEditorForm({
     task?.schedule.type === "once";
   const offersThreadModes =
     environment?.serverConfig?.environment.capabilities.scheduledTaskThreadModes === true;
+  const offersPrecheck = scheduledTaskPrecheckSupported(
+    environment?.serverConfig?.environment.capabilities,
+  );
   const connected =
     environment?.connection.phase === "connected" && environment.serverConfig !== null;
   const tasksQuery = useEnvironmentQuery(
@@ -1626,6 +1632,13 @@ function ScheduledTaskEditorForm({
     const schedule = scheduleFromDraft(draft);
     if (schedule === null) {
       for (const error of scheduleDraftErrors(draft)) reportFailure(error.title, error.description);
+      return;
+    }
+    if (draft.precheckEnabled && !offersPrecheck) {
+      reportFailure(
+        gt("Precheck is not available here"),
+        gt("This environment runs an older T3 Code. Update it to run precheck commands."),
+      );
       return;
     }
     const precheckPatch = precheckInputPatch(draft);
@@ -2195,6 +2208,7 @@ function ScheduledTaskEditorForm({
           <ScheduledTaskPrecheckFields
             draft={draft}
             onChange={setDraft}
+            supported={offersPrecheck}
             lastPrecheck={liveTask?.lastPrecheck}
           />
 

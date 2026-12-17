@@ -1,7 +1,7 @@
 import {
   botItemHandoffInput,
   botItemHandoffTargets,
-  botItemReplyPlan,
+  botItemReplyInput,
   botItemStatusChangeInput,
   botItemStatusTransitions,
   botItemSuggestedReplies,
@@ -121,7 +121,7 @@ export function BotItemsPanel({
     label: "bot item handoff",
     reportFailure: false,
   });
-  const sendMessage = useAtomCommand(serverEnvironment.sendBotMessage, {
+  const replyItem = useAtomCommand(serverEnvironment.replyToBotItem, {
     label: "bot item reply",
     reportFailure: false,
   });
@@ -162,44 +162,21 @@ export function BotItemsPanel({
 
   const reply = async (item: BotItem, text: string) => {
     if (!guard()) return;
-    const plan = botItemReplyPlan(item, text);
-    if (plan === null) return;
+    const trimmed = text.trim();
+    if (trimmed.length === 0) return;
     setBusyItemId(item.id);
     setActionError(null);
-    const replyKey = `${item.id}:${text}`;
+    const replyKey = `${item.id}:${trimmed}`;
     const requestId = replyRequestIds.current.get(replyKey) ?? randomUUID();
     replyRequestIds.current.set(replyKey, requestId);
-    const sent = await sendMessage({
+    const result = await replyItem({
       environmentId,
-      input: { botId: plan.send.botId, text: plan.send.text, clientRequestId: requestId },
+      input: botItemReplyInput(item.id, trimmed, requestId),
     });
-    if (sent._tag === "Failure") {
-      setBusyItemId(null);
-      if (!isAtomCommandInterrupted(sent)) {
-        setActionError(errorText(squashAtomCommandFailure(sent)));
-      }
-      return;
-    }
-    const transition = plan.handoff
-      ? await handoffItem({
-          environmentId,
-          input: botItemHandoffInput(
-            plan.handoff.itemId,
-            plan.handoff.to,
-            plan.handoff.note,
-            requestId,
-          ),
-        })
-      : plan.upsert
-        ? await upsertItem({
-            environmentId,
-            input: { ...plan.upsert, clientRequestId: requestId },
-          })
-        : null;
     setBusyItemId(null);
-    if (transition?._tag === "Failure") {
-      if (!isAtomCommandInterrupted(transition)) {
-        setActionError(errorText(squashAtomCommandFailure(transition)));
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        setActionError(errorText(squashAtomCommandFailure(result)));
       }
       return;
     }
@@ -566,7 +543,9 @@ function BotItemDialog({
       return;
     }
     setError(null);
-    requestIdRef.current ??= randomUUID();
+    if (requestIdRef.current === null) {
+      requestIdRef.current = randomUUID();
+    }
     onSave({
       botId,
       ...(item === null ? {} : { id: item.id }),

@@ -1,4 +1,7 @@
-import { SCHEDULED_TASK_CLIENT_CAPABILITIES } from "@t3tools/client-runtime/scheduled-task-capabilities";
+import {
+  SCHEDULED_TASK_CLIENT_CAPABILITIES,
+  scheduledTaskPrecheckSupported,
+} from "@t3tools/client-runtime/scheduled-task-capabilities";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -423,6 +426,9 @@ function BotGroupAutomationDialog({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const offersOnce = environment?.serverConfig?.environment.capabilities.oneTimeSchedules === true;
+  const offersPrecheck = scheduledTaskPrecheckSupported(
+    environment?.serverConfig?.environment.capabilities,
+  );
 
   const submit = async () => {
     if (saving || !canEdit || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
@@ -441,6 +447,10 @@ function BotGroupAutomationDialog({
     const schedule = scheduleFromDraft(draft);
     if (schedule === null) {
       setError(scheduleDraftErrors(draft)[0]?.description ?? gt("Pick a valid schedule."));
+      return;
+    }
+    if (draft.precheckEnabled && !offersPrecheck) {
+      setError(gt("This environment runs an older T3 Code. Update it to run precheck commands."));
       return;
     }
     const precheckPatch = precheckInputPatch(draft);
@@ -577,6 +587,7 @@ function BotGroupAutomationDialog({
             <ScheduledTaskPrecheckFields
               draft={draft}
               onChange={setDraft}
+              supported={offersPrecheck}
               lastPrecheck={task?.lastPrecheck}
             />
             <div className="flex items-center justify-between gap-4">

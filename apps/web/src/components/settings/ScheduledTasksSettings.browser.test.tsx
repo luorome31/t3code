@@ -60,6 +60,7 @@ const state = vi.hoisted(() => ({
   tasksLoaded: true,
   secondary: false,
   tasks: null as ScheduledTask[] | null,
+  precheckSupported: true,
   useProviders: false,
   remove: vi.fn(),
   upsert: vi.fn(),
@@ -92,6 +93,7 @@ function setup() {
   state.remove.mockReset().mockReturnValue(Effect.succeed({ id: task.id }));
   state.upsert.mockReset().mockReturnValue(Effect.succeed({ task }));
   state.tasks = null;
+  state.precheckSupported = true;
   state.useProviders = false;
   state.secondary = false;
   permissions.clear();
@@ -115,7 +117,15 @@ function environment() {
     label: "Laptop",
     connection: { phase: state.connected ? "connected" : "disconnected" },
     serverConfig: state.connected
-      ? { environment: { platform: "linux", capabilities: { oneTimeSchedules: true } } }
+      ? {
+          environment: {
+            platform: "linux",
+            capabilities: {
+              oneTimeSchedules: true,
+              ...(state.precheckSupported ? { scheduledTaskPrecheck: true } : {}),
+            },
+          },
+        }
       : null,
   };
 }
@@ -333,6 +343,58 @@ describe("ScheduledTasksSettings", () => {
         }),
       }),
     );
+  });
+
+  it("hides precheck controls and saves without precheck on a legacy server", async () => {
+    setup();
+    state.precheckSupported = false;
+    state.useProviders = true;
+    await using screen = await render(<ScheduledTasksSettings />);
+    await userEvent.click(screen.getByRole("button", { name: "New task" }));
+    const dialog = page.getByRole("dialog");
+    await userEvent.fill(dialog.getByRole("textbox", { name: "Name" }), "Legacy task");
+    await userEvent.fill(dialog.getByRole("textbox", { name: "Prompt" }), "Check the queue");
+    await userEvent.click(dialog.getByLabelText("Workspace"));
+    await userEvent.click(page.getByRole("option", { name: "Use the project checkout" }));
+    await expect
+      .element(
+        dialog.getByText(
+          "Precheck commands need a newer server. Update this environment to use them.",
+        ),
+      )
+      .toBeVisible();
+    await expect
+      .element(dialog.getByRole("switch", { name: "Run a precheck command" }))
+      .not.toBeInTheDocument();
+    await userEvent.click(dialog.getByRole("button", { name: "Create task" }));
+    await vi.waitFor(() => {
+      expect(state.upsert).toHaveBeenCalled();
+      const input = state.upsert.mock.calls.at(-1)?.[1]?.input as Record<string, unknown>;
+      expect(input).not.toHaveProperty("precheck");
+    });
+  });
+
+  it("blocks saving a stored precheck on a legacy server", async () => {
+    setup();
+    state.precheckSupported = false;
+    state.useProviders = true;
+    state.tasks = [
+      {
+        ...task,
+        precheck: { command: "test -f ready", timeoutMs: 5000, maxOutputBytes: 4096 },
+      },
+    ];
+    await using _screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+    const dialog = page.getByRole("dialog");
+    await expect
+      .element(
+        dialog.getByText(
+          "Precheck commands need a newer server. Update this environment to use them.",
+        ),
+      )
+      .toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Save task" }));
+    expect(state.upsert).not.toHaveBeenCalled();
   });
 
   it("shows skipped precheck results and preserves cron/precheck drafts when editing", async () => {

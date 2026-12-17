@@ -309,8 +309,8 @@ export function BotGroupEditorDialog({
                   </Label>
                   <p className="text-sm text-muted-foreground">
                     <T>
-                      Client notification preference for group activity. Member worker threads stay
-                      quiet in the thread list.
+                      Keep group member worker threads quiet in the thread list and notifications
+                      unless they need attention.
                     </T>
                   </p>
                 </div>

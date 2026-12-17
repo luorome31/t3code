@@ -1,5 +1,8 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { SCHEDULED_TASK_CLIENT_CAPABILITIES } from "@t3tools/client-runtime/scheduled-task-capabilities";
+import {
+  SCHEDULED_TASK_CLIENT_CAPABILITIES,
+  scheduledTaskPrecheckSupported,
+} from "@t3tools/client-runtime/scheduled-task-capabilities";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -356,6 +359,9 @@ function BotAutomationDialog({
   const [localError, setLocalError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const offersOnce = environment?.serverConfig?.environment.capabilities.oneTimeSchedules === true;
+  const offersPrecheck = scheduledTaskPrecheckSupported(
+    environment?.serverConfig?.environment.capabilities,
+  );
 
   const submit = async () => {
     if (
@@ -376,6 +382,12 @@ function BotAutomationDialog({
       setLocalError(scheduleDraftErrors(draft)[0]?.description ?? gt("Pick a valid schedule."));
       return;
     }
+    if (draft.precheckEnabled && !offersPrecheck) {
+      setLocalError(
+        gt("This environment runs an older T3 Code. Update it to run precheck commands."),
+      );
+      return;
+    }
     const precheckPatch = precheckInputPatch(draft);
     if (precheckPatch === null) {
       setLocalError(precheckDraftErrors(draft)[0]?.description ?? gt("Precheck is incomplete"));
@@ -392,10 +404,6 @@ function BotAutomationDialog({
         schedule,
         botId: bot.id,
         projectId: bot.homeProjectId,
-        workspaceStrategy: bot.workspaceStrategy,
-        modelSelection: bot.modelSelection,
-        runtimeMode: bot.runtimeMode,
-        interactionMode: bot.interactionMode,
         ...precheckPatch,
         capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
         creationSource: "web",
@@ -465,7 +473,11 @@ function BotAutomationDialog({
               />
               <ScheduleDefinitionFields draft={draft} onChange={setDraft} timeZone={timeZone} />
             </div>
-            <ScheduledTaskPrecheckFields draft={draft} onChange={setDraft} />
+            <ScheduledTaskPrecheckFields
+              draft={draft}
+              onChange={setDraft}
+              supported={offersPrecheck}
+            />
             {localError ? (
               <p className="text-sm text-destructive" role="alert">
                 {localError}

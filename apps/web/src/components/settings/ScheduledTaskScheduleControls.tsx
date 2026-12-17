@@ -316,10 +316,12 @@ export function ScheduleDefinitionFields({
 export function ScheduledTaskPrecheckFields({
   draft,
   onChange,
+  supported = true,
   lastPrecheck,
 }: {
   readonly draft: DraftState;
   readonly onChange: Dispatch<SetStateAction<DraftState>>;
+  readonly supported?: boolean | undefined;
   readonly lastPrecheck?: ScheduledTaskPrecheckResult | undefined;
 }) {
   const gt = useGT();
@@ -338,27 +340,33 @@ export function ScheduledTaskPrecheckFields({
       Number(outputText) > SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES);
   return (
     <div className="space-y-3 rounded-md border border-border/60 px-3 py-2">
-      <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0 space-y-1">
-          <Label htmlFor="scheduled-task-precheck-enabled">
-            <T>Run a precheck command</T>
-          </Label>
-          <p className="text-sm text-muted-foreground">
-            <T>
-              Runs in the project root before each run. A non-zero exit skips the run without
-              starting the agent.
-            </T>
-          </p>
+      {supported ? (
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0 space-y-1">
+            <Label htmlFor="scheduled-task-precheck-enabled">
+              <T>Run a precheck command</T>
+            </Label>
+            <p className="text-sm text-muted-foreground">
+              <T>
+                Runs in the project root before each run. A non-zero exit skips the run without
+                starting the agent.
+              </T>
+            </p>
+          </div>
+          <Switch
+            id="scheduled-task-precheck-enabled"
+            checked={draft.precheckEnabled}
+            onCheckedChange={(precheckEnabled) =>
+              onChange((current) => ({ ...current, precheckEnabled }))
+            }
+          />
         </div>
-        <Switch
-          id="scheduled-task-precheck-enabled"
-          checked={draft.precheckEnabled}
-          onCheckedChange={(precheckEnabled) =>
-            onChange((current) => ({ ...current, precheckEnabled }))
-          }
-        />
-      </div>
-      {draft.precheckEnabled ? (
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          <T>Precheck commands need a newer server. Update this environment to use them.</T>
+        </p>
+      )}
+      {supported && draft.precheckEnabled ? (
         <div className="space-y-3">
           <Field label={gt("Command")} htmlFor="scheduled-task-precheck-command">
             <Input

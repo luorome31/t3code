@@ -587,11 +587,12 @@ function BotSuggestionDialog({
     setSaving(true);
     setError(null);
     if (suggestion === null) {
-      requestId.current ??= randomUUID();
+      const clientRequestId = requestId.current ?? randomUUID();
+      requestId.current = clientRequestId;
       const input: BotSuggestionCreateInput | null = botSuggestionCreateInputFromDraft(
         botId,
         draft,
-        requestId.current,
+        clientRequestId,
       );
       if (input === null) {
         setSaving(false);
@@ -872,8 +873,9 @@ function BotSuggestionConvertDialog({
       setError(convertIssueText(issue, gt));
       return;
     }
-    requestId.current ??= randomUUID();
-    const input = botSuggestionConvertInputFromDraft(suggestion.id, draft, requestId.current);
+    const clientRequestId = requestId.current ?? randomUUID();
+    requestId.current = clientRequestId;
+    const input = botSuggestionConvertInputFromDraft(suggestion.id, draft, clientRequestId);
     if (input === null) {
       setError(gt("Check the conversion fields."));
       return;
