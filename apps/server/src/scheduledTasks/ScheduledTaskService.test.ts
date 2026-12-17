@@ -61,6 +61,8 @@ const insertRow = (
     status: string;
     scheduleJson?: string;
     prompt?: string;
+    groupId?: string;
+    roomId?: string;
   },
   now: string,
 ) =>
@@ -71,6 +73,8 @@ const insertRow = (
     enabled: row.enabled,
     schedule_json: row.scheduleJson ?? '{"type":"interval","everyMs":60000}',
     project_id: "project:test",
+    group_id: row.groupId ?? null,
+    room_id: row.roomId ?? null,
     thread_id: null,
     workspace_strategy_json: '{"type":"root"}',
     model_selection_json: '{"instanceId":"codex","model":"gpt-5"}',
@@ -358,6 +362,80 @@ it.effect(
         }),
       );
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("filters scheduled task lists by group and room before decoding rows", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const now = "2026-11-01T00:00:00.000Z";
+    yield* insertRow(
+      sql,
+      {
+        id: "task-list-room-a",
+        next: null,
+        enabled: 0,
+        status: "never",
+        groupId: "group:list-a",
+        roomId: "room:list-a",
+      },
+      now,
+    );
+    yield* insertRow(
+      sql,
+      {
+        id: "task-list-corrupt-sibling",
+        next: null,
+        enabled: 0,
+        status: "never",
+        scheduleJson: "broken",
+        groupId: "group:list-a",
+        roomId: "room:list-b",
+      },
+      now,
+    );
+    yield* insertRow(
+      sql,
+      {
+        id: "task-list-corrupt-other",
+        next: null,
+        enabled: 0,
+        status: "never",
+        scheduleJson: "broken",
+        groupId: "group:list-b",
+        roomId: "room:list-c",
+      },
+      now,
+    );
+    const layer = ScheduledTaskService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ManagedPolicy.layerTest(),
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+          Layer.mock(BotStore.BotStore)({ subscribe: () => Stream.empty }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: () => Effect.succeed(false),
+          }),
+          NodeCrypto.layer,
+          Scheduler.layer,
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const listed = yield* service.list({
+        groupId: BotGroupId.make("group:list-a"),
+        roomId: BotGroupRoomId.make("room:list-a"),
+        capabilities: ["cron", "rrule", "precheck"],
+      });
+      assert.deepEqual(
+        listed.tasks.map((task) => task.id),
+        ["task-list-room-a"],
+      );
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect("refreshes scheduled tasks when bot defaults change", () =>
@@ -2413,8 +2491,11 @@ it.effect(
       });
       const recordedRuns: Array<BotStore.BotRunRecordInput> = [];
       const finishedRuns: Array<BotStore.BotRunFinishInput> = [];
-      const interrupts: Array<{ readonly threadId: string; readonly reason: string | undefined }> =
-        [];
+      const interrupts: Array<{
+        readonly threadId: string;
+        readonly runId: string | undefined;
+        readonly reason: string | undefined;
+      }> = [];
       const state = { removeOnRecord: false };
       const layer = ScheduledTaskService.layer.pipe(
         Layer.provide(
@@ -2427,9 +2508,24 @@ it.effect(
             }),
             Layer.mock(ThreadManagementService.ThreadManagementService)({
               getThreadShell: () => Effect.succeed(null),
+              getProjectThreadRecords: () =>
+                Effect.succeed({
+                  runs: [
+                    {
+                      id: "run:race",
+                      userMessageId: recordedRuns[0]?.sourceMessageId,
+                      ordinal: 1,
+                      status: "running",
+                    },
+                  ],
+                } as never),
               interruptThread: (input) =>
                 Effect.sync(() => {
-                  interrupts.push({ threadId: input.threadId, reason: input.reason });
+                  interrupts.push({
+                    threadId: input.threadId,
+                    runId: input.runId,
+                    reason: input.reason,
+                  });
                   return {} as never;
                 }),
             }),
@@ -2508,6 +2604,7 @@ it.effect(
           interrupts.some(
             (entry) =>
               entry.threadId === "thread:race" &&
+              entry.runId === "run:race" &&
               entry.reason === "Bot was removed from the group.",
           ),
         );
@@ -2515,6 +2612,142 @@ it.effect(
         const task = tasks.tasks.find((candidate) => candidate.id === taskId);
         assert.isFalse(task?.enabled);
         assert.isNull(task?.nextRunAt);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect(
+  "scopes post-dispatch group removal to the automation's queued run and leaves unrelated work",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const alpha = testBot({ id: BotId.make("bot-alpha"), name: "Alpha" });
+      const groupId = BotGroupId.make("group-race-scoped");
+      const roomId = BotGroupRoomId.make("room-race-scoped");
+      yield* insertGroupFixture(sql, {
+        groupId,
+        rooms: [{ id: roomId, name: "Race" }],
+        members: [alpha],
+      });
+      const state = { removeOnRecord: false };
+      const recordedRuns: Array<BotStore.BotRunRecordInput> = [];
+      const queuedCancels: Array<{ readonly runId: string; readonly threadId: string }> = [];
+      const interrupts: Array<{ readonly runId: string | undefined }> = [];
+      const layer = ScheduledTaskService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            ManagedPolicy.layerTest(),
+            Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+              launch: () =>
+                Effect.succeed({
+                  threadId: ThreadId.make("thread:race-scoped"),
+                  resumed: false,
+                } as never),
+              isNonGitProject: () => Effect.succeed(false),
+            }),
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              getThreadShell: () => Effect.succeed(null),
+              getProjectThreadRecords: () =>
+                Effect.succeed({
+                  runs: [
+                    {
+                      id: "run:owned-queued",
+                      userMessageId: recordedRuns[0]?.sourceMessageId,
+                      ordinal: 1,
+                      status: "queued",
+                    },
+                    {
+                      id: "run:unrelated-active",
+                      userMessageId: "message:unrelated",
+                      ordinal: 3,
+                      status: "running",
+                    },
+                  ],
+                } as never),
+              dispatch: (command) =>
+                Effect.sync(() => {
+                  if (command.type === "queued-run.cancel") {
+                    queuedCancels.push({
+                      runId: command.runId,
+                      threadId: command.threadId,
+                    });
+                  }
+                  return {} as never;
+                }),
+              interruptThread: (input) =>
+                Effect.sync(() => {
+                  interrupts.push({ runId: input.runId });
+                  return {} as never;
+                }),
+            }),
+            Layer.mock(BotStore.BotStore)({
+              find: (botId) => Effect.succeed(botId === alpha.id ? alpha : null),
+              contextSnapshot: () => Effect.succeed(testSnapshot(alpha)),
+              findThreadAssociation: () => Effect.succeed(null),
+              recordThreadAssociation: () => Effect.void,
+              recordRun: (input) =>
+                Effect.gen(function* () {
+                  recordedRuns.push(input);
+                  if (state.removeOnRecord) {
+                    yield* sql`
+                      DELETE FROM bot_group_members
+                      WHERE group_id = ${groupId} AND bot_id = ${input.botId}
+                    `.pipe(Effect.orDie);
+                  }
+                  return { id: "run:owned-queued" } as never;
+                }),
+              finishRun: () => Effect.void,
+              subscribe: () => Stream.empty,
+            }),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+              namedProjectsRoot: "/projects",
+              isScratchProject: () => Effect.succeed(false),
+            }),
+            NodeCrypto.layer,
+            Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
+            BotGroupStore.layer.pipe(Layer.provide(NodeCrypto.layer)),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        yield* TestClock.setTime(Date.parse("2026-11-01T07:00:00.000Z"));
+        const taskId = ScheduledTaskId.make("task:group-race-scoped");
+        yield* service.upsert({
+          id: taskId,
+          title: "Scoped race check",
+          prompt: "Check status",
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          botId: alpha.id,
+          groupId,
+          roomId,
+        });
+        const ready = yield* Deferred.make<void>();
+        const disabled = yield* Deferred.make<void>();
+        yield* service.subscribeList({ capabilities: ["cron", "rrule", "precheck"] }).pipe(
+          Stream.runForEach(({ tasks }) => {
+            const current = tasks.find((task) => task.id === taskId);
+            if (current === undefined) return Effect.void;
+            if (current.enabled) return Deferred.succeed(ready, undefined).pipe(Effect.asVoid);
+            return Deferred.succeed(disabled, undefined).pipe(Effect.asVoid);
+          }),
+          Effect.forkChild,
+        );
+        yield* Deferred.await(ready);
+        state.removeOnRecord = true;
+        yield* service.runNow({ id: taskId });
+        yield* Deferred.await(disabled);
+        assert.lengthOf(recordedRuns, 1);
+        assert.deepEqual(queuedCancels, [
+          { runId: "run:owned-queued", threadId: "thread:race-scoped" },
+        ]);
+        assert.lengthOf(interrupts, 0);
+        const task = (yield* service.list({
+          capabilities: ["cron", "rrule", "precheck"],
+        })).tasks.find((candidate) => candidate.id === taskId);
+        assert.isFalse(task?.enabled);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

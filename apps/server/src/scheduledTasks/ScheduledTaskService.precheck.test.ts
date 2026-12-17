@@ -506,3 +506,63 @@ it.effect("skips a missed cron slot and catches up a cron run inside the grace w
     assert.equal(afterCatchUp?.nextRunAt, "2026-07-03T10:00:00.000Z");
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
+
+it.effect("enforces restricted precheck access against the effective stored task", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-11-02T12:00:00.000Z"));
+    const fixture = makeFixture();
+    const service = yield* ScheduledTaskService.ScheduledTaskService.pipe(
+      Effect.provide(fixture.layer),
+    );
+    const created = yield* service.upsert(
+      yield* decodeUpsertInput({
+        ...baseInput,
+        schedule: { type: "interval", everyMs: 60_000 },
+        precheck: { command: "npm test" },
+      }),
+    );
+    const denied = yield* service
+      .upsert(
+        yield* decodeUpsertInput({
+          ...baseInput,
+          id: created.task.id,
+          title: "Restricted edit",
+          schedule: { type: "interval", everyMs: 60_000 },
+        }),
+        { precheckAccess: "restricted" },
+      )
+      .pipe(Effect.flip);
+    assert.equal(denied.message, ScheduledTaskService.SCHEDULED_TASK_PRECHECK_ACCESS_MESSAGE);
+    const unchanged = (yield* service.list()).tasks.find((task) => task.id === created.task.id);
+    assert.equal(unchanged?.title, "Precheck task");
+    assert.equal(unchanged?.precheck?.command, "npm test");
+
+    const cleared = yield* service.upsert(
+      yield* decodeUpsertInput({
+        ...baseInput,
+        id: created.task.id,
+        title: "Restricted clear",
+        schedule: { type: "interval", everyMs: 60_000 },
+        precheck: null,
+      }),
+      { precheckAccess: "restricted" },
+    );
+    assert.isUndefined(cleared.task.precheck);
+
+    const explicitDenied = yield* service
+      .upsert(
+        yield* decodeUpsertInput({
+          ...baseInput,
+          title: "Restricted create",
+          schedule: { type: "interval", everyMs: 60_000 },
+          precheck: { command: "npm test" },
+        }),
+        { precheckAccess: "restricted" },
+      )
+      .pipe(Effect.flip);
+    assert.equal(
+      explicitDenied.message,
+      ScheduledTaskService.SCHEDULED_TASK_PRECHECK_ACCESS_MESSAGE,
+    );
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);

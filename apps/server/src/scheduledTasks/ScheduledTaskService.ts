@@ -62,6 +62,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -108,6 +109,11 @@ import { describeFailedWebhookFilter, findFailedWebhookFilter } from "./webhookF
 import { constantTimeEquals, verifyWebhookSignature } from "./webhookVerification.ts";
 
 export const WEBHOOK_ROUTE_PREFIX = "/api/hooks";
+export const SCHEDULED_TASK_PRECHECK_ACCESS_MESSAGE =
+  "Scheduling or keeping a precheck needs a full-access/default caller: prechecks run shell commands as the server user.";
+export interface ScheduledTaskUpsertOptions {
+  readonly precheckAccess?: "full" | "restricted";
+}
 const isScheduledTaskError = Schema.is(ScheduledTaskError);
 const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
 const PROMPT_TOO_LONG = "The filled-in prompt is too long.";
@@ -309,6 +315,7 @@ export class ScheduledTaskService extends Context.Service<
     ) => Stream.Stream<ScheduledTaskListResult, ScheduledTaskError>;
     readonly upsert: (
       input: ScheduledTaskUpsertInput,
+      options?: ScheduledTaskUpsertOptions,
     ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
     readonly setEnabled: (
       input: ScheduledTaskSetEnabledInput,
@@ -596,6 +603,7 @@ export const layer = Layer.effect(
     const activeRuns = yield* Ref.make<ReadonlySet<ScheduledTaskId>>(new Set());
     // Notifications re-emit the full list; slow subscribers need only the newest dirty signal.
     const changesPubSub = yield* PubSub.sliding<void>(1);
+    const taskLocks = yield* KeyedLock.make<ScheduledTaskId>();
     const dueTasks = DueHint.make();
     const pendingWebhooks = DueHint.make();
     // Every scheduled_tasks write that can change next_run_at, enabled or run state notifies.
@@ -604,7 +612,10 @@ export const layer = Layer.effect(
       Effect.asVoid,
     );
 
-    const selectAllRows = () =>
+    const selectRows = (filter?: {
+      readonly groupId?: BotGroupId;
+      readonly roomId?: BotGroupRoomId;
+    }) =>
       sql<ScheduledTaskRow>`
       SELECT
         task_id,
@@ -637,13 +648,20 @@ export const layer = Layer.effect(
         precheck_json,
         last_precheck_json
       FROM scheduled_tasks
+      WHERE 1 = 1
+      ${filter?.groupId === undefined ? sql`` : sql`AND group_id = ${filter.groupId}`}
+      ${filter?.roomId === undefined ? sql`` : sql`AND room_id = ${filter.roomId}`}
       -- Not updated_at: toggles, runs and edits rewrite it, and clients render
       -- this order as-is, so rows would move under the pointer.
       ORDER BY created_at DESC, task_id ASC
     `.pipe(NodeSqliteClient.readOnly);
+    const selectAllRows = () => selectRows();
 
-    const listRows = Effect.fn("ScheduledTaskService.listRows")(function* () {
-      const rows = yield* selectAllRows();
+    const listRows = Effect.fn("ScheduledTaskService.listRows")(function* (filter?: {
+      readonly groupId?: BotGroupId;
+      readonly roomId?: BotGroupRoomId;
+    }) {
+      const rows = yield* selectRows(filter);
       const origin = yield* readWebhookOrigin;
       return yield* Effect.forEach(
         rows,
@@ -1892,22 +1910,64 @@ export const layer = Layer.effect(
                     }),
                   ),
                 );
-              yield* threadManagement
-                .interruptThread({
-                  projectId: active.projectId,
-                  commandId: CommandId.make(`${commandId}:removed`),
-                  threadId,
-                  reason: "Bot was removed from the group.",
-                })
+              const runs = yield* threadManagement
+                .getProjectThreadRecords({ projectId: active.projectId, threadId }, ["runs"])
                 .pipe(
+                  Effect.map((records) => records.runs),
                   Effect.catchCause((cause) =>
-                    Effect.logWarning("Could not interrupt a removed group member's thread.", {
+                    Effect.logWarning("Could not read work for a removed group member's thread.", {
                       taskId: active.id,
                       threadId,
                       cause,
-                    }),
+                    }).pipe(Effect.as(null)),
                   ),
                 );
+              if (runs !== null) {
+                const ownedRuns = runs.filter((run) => run.userMessageId === messageId);
+                for (const run of ownedRuns) {
+                  if (run.status !== "queued") continue;
+                  yield* threadManagement
+                    .dispatch({
+                      type: "queued-run.cancel",
+                      commandId: CommandId.make(`${commandId}:removed:${run.id}`),
+                      threadId,
+                      runId: run.id,
+                    })
+                    .pipe(
+                      Effect.catchCause((cause) =>
+                        Effect.logWarning(
+                          "Could not cancel queued work for a removed group member.",
+                          { taskId: active.id, threadId, runId: run.id, cause },
+                        ),
+                      ),
+                    );
+                }
+                const latestActive = runs
+                  .filter((run) => ThreadManagementService.isActiveRun(run))
+                  .toSorted((left, right) => right.ordinal - left.ordinal)[0];
+                if (
+                  latestActive !== undefined &&
+                  ownedRuns.some((run) => run.id === latestActive.id)
+                ) {
+                  yield* threadManagement
+                    .interruptThread({
+                      projectId: active.projectId,
+                      commandId: CommandId.make(`${commandId}:removed`),
+                      threadId,
+                      runId: latestActive.id,
+                      reason: "Bot was removed from the group.",
+                    })
+                    .pipe(
+                      Effect.catchCause((cause) =>
+                        Effect.logWarning("Could not interrupt a removed group member's thread.", {
+                          taskId: active.id,
+                          threadId,
+                          cause,
+                        }),
+                      ),
+                    );
+                }
+              }
               const disabled = yield* sql<{ readonly task_id: string }>`
                 UPDATE scheduled_tasks
                 SET enabled = 0, next_run_at = NULL, updated_at = ${removalAt}
@@ -2153,7 +2213,14 @@ export const layer = Layer.effect(
         .map((task) => adaptTaskForClient(task, input.capabilities));
     };
     const listForInput = (input?: ScheduledTaskListInput) =>
-      listRows().pipe(
+      listRows(
+        input === undefined
+          ? undefined
+          : {
+              ...(input.groupId === undefined ? {} : { groupId: input.groupId }),
+              ...(input.roomId === undefined ? {} : { roomId: input.roomId }),
+            },
+      ).pipe(
         Effect.map((tasks) => ({
           tasks: tasksForClient(tasks, input),
           timeZone: DateTime.zoneToString(DateTime.zoneMakeLocal()),
@@ -2225,7 +2292,7 @@ export const layer = Layer.effect(
 
     const upsert: ScheduledTaskService["Service"]["upsert"] = Effect.fn(
       "ScheduledTaskService.upsert",
-    )(function* (input) {
+    )(function* (input, options) {
       // A webhook task the policy blocks can still be edited while it is off.
       if (input.enabled && input.schedule.type === "webhook" && webhookPolicyBlock !== undefined) {
         return yield* taskError(
@@ -2249,269 +2316,290 @@ export const layer = Layer.effect(
         ScheduledTaskId.make(
           input.commandId ? `scheduled-task:${input.commandId}` : `scheduled-task:${uuid}`,
         );
-      // Look up by the *resolved* id so idempotent creates (commandId replays)
-      // keep their run history, and so real load failures propagate instead
-      // of silently resetting an existing row.
-      const existingTask = yield* findTask(id);
-      const botId = input.botId === undefined ? (existingTask?.botId ?? null) : input.botId;
-      const bot =
-        botId === null
-          ? null
-          : yield* botStore
-              .find(botId)
-              .pipe(
-                Effect.mapError((error) => taskError(error.message, { taskId: id, cause: error })),
-              );
-      if (botId !== null && bot === null) {
-        return yield* taskError(new BotError({ reason: "not_found", botId }).message, {
-          taskId: id,
-        });
-      }
-      const projectId =
-        input.projectId ?? (bot !== null ? bot.homeProjectId : (existingTask?.projectId ?? null));
-      if (projectId === null) {
-        return yield* taskError("A scheduled task needs a project.", { taskId: id });
-      }
-      if (bot !== null && projectId !== bot.homeProjectId) {
-        return yield* taskError(
-          new BotError({ reason: "project_mismatch", botId: bot.id }).message,
-          { taskId: id },
-        );
-      }
-      const groupId = input.groupId === undefined ? (existingTask?.groupId ?? null) : input.groupId;
-      let roomId = input.roomId === undefined ? (existingTask?.roomId ?? null) : input.roomId;
-      if (groupId === null) {
-        if (input.roomId !== undefined && input.roomId !== null) {
-          return yield* taskError("A group room needs a bot group.", { taskId: id });
-        }
-        roomId = null;
-      } else {
-        const groupFailure = yield* groupMembershipFailure({
-          taskId: id,
-          groupId,
-          roomId,
-          botId,
-        });
-        if (groupFailure !== null) return yield* taskError(groupFailure, { taskId: id });
-      }
-      const botIdChanged = botId !== (existingTask?.botId ?? null);
-      const defaultsSource =
-        bot !== null &&
-        (existingTask === null || botIdChanged || existingTask.inheritsBotDefaults === true)
-          ? bot
-          : null;
-      const modelSelection =
-        input.modelSelection ??
-        defaultsSource?.modelSelection ??
-        existingTask?.modelSelection ??
-        bot?.modelSelection ??
-        null;
-      const runtimeMode =
-        input.runtimeMode ??
-        defaultsSource?.runtimeMode ??
-        existingTask?.runtimeMode ??
-        bot?.runtimeMode ??
-        null;
-      const interactionMode =
-        input.interactionMode ??
-        defaultsSource?.interactionMode ??
-        existingTask?.interactionMode ??
-        bot?.interactionMode ??
-        null;
-      const hasExplicitDefaults =
-        input.modelSelection !== undefined ||
-        input.runtimeMode !== undefined ||
-        input.interactionMode !== undefined;
-      const inheritsBotDefaults =
-        bot !== null &&
-        !hasExplicitDefaults &&
-        (existingTask === null || botIdChanged || existingTask.inheritsBotDefaults === true);
-      const requestedWorkspaceStrategy =
-        input.workspaceStrategy ??
-        (botIdChanged ? bot?.workspaceStrategy : undefined) ??
-        existingTask?.workspaceStrategy ??
-        bot?.workspaceStrategy ??
-        null;
-      if (
-        modelSelection === null ||
-        runtimeMode === null ||
-        interactionMode === null ||
-        requestedWorkspaceStrategy === null
-      ) {
-        return yield* taskError("A scheduled task needs a workspace strategy, model, and modes.", {
-          taskId: id,
-        });
-      }
-      const threadMode = resolveThreadMode(input, existingTask);
-      const keptThreadId = input.threadId ?? existingTask?.threadId ?? null;
-      // A bound thread belongs to its project, so moving the task leaves it for a new one.
-      const movedOffThread =
-        existingTask !== null &&
-        existingTask.projectId !== projectId &&
-        keptThreadId === existingTask.threadId;
-      const threadId = threadMode === "new_thread" || movedOffThread ? null : keptThreadId;
-      // An unchanged destination is not rechecked, so a task on an archived thread stays editable.
-      if (
-        threadId !== null &&
-        (threadId !== existingTask?.threadId || botId !== (existingTask?.botId ?? null))
-      ) {
-        yield* requireDestinationThread(threadId, projectId, id, botId);
-      }
-      // Refused on save rather than at run time; a disabled task can still be saved, so one
-      // stored above the ceiling can be turned off before its mode is lowered. A task bound to a
-      // thread runs in that thread's mode, which the orchestrator checks instead. Checked before
-      // the save consumes a webhook secret.
-      const modeDenial =
-        input.enabled && threadId === null
-          ? managedRuntimeModeDenial(managedPolicy.summary, runtimeMode)
-          : undefined;
-      if (modeDenial !== undefined) return yield* taskError(modeDenial, { taskId: id });
-      // Keep the existing next_run_at when the schedule itself is untouched:
-      // editing a title or prompt must not postpone (or resurrect) a due
-      // run — only schedule/enabled changes restart the clock.
-      const schedule: ScheduledTask["schedule"] =
-        input.schedule.type === "webhook"
-          ? {
-              type: "webhook",
-              signature:
-                input.schedule.signature == null
-                  ? null
-                  : {
-                      header: input.schedule.signature.header.toLowerCase(),
-                      encoding: input.schedule.signature.encoding,
-                      prefix: input.schedule.signature.prefix,
-                    },
-              maxDeliveryAgeMinutes: input.schedule.maxDeliveryAgeMinutes ?? null,
-              ...(input.schedule.dedupe === undefined
-                ? existingTask?.schedule.type === "webhook" &&
-                  existingTask.schedule.dedupe !== undefined
-                  ? { dedupe: existingTask.schedule.dedupe }
-                  : {}
-                : { dedupe: input.schedule.dedupe }),
-              ...webhookFilters(
-                // Omitted keeps the stored filters, so a client that predates
-                // them can re-save a task without clearing them.
-                input.schedule.filters ??
-                  (existingTask?.schedule.type === "webhook"
-                    ? existingTask.schedule.filters
-                    : undefined),
-              ),
-            }
-          : input.schedule.type === "once"
-            ? { type: "once", runAt: iso(DateTime.makeUnsafe(input.schedule.runAt)) }
-            : input.schedule.type === "cron" || input.schedule.type === "rrule"
-              ? (normalizeScheduledTaskSchedule(input.schedule) ?? input.schedule)
-              : input.schedule;
-      const scheduleError = scheduleValidationMessage(schedule);
-      if (scheduleError !== null) return yield* taskError(scheduleError, { taskId: id });
-      const precheck: ScheduledTaskPrecheck | undefined =
-        input.precheck === null
-          ? undefined
-          : input.precheck === undefined
-            ? existingTask?.precheck
-            : {
-                command: input.precheck.command,
-                timeoutMs: input.precheck.timeoutMs ?? SCHEDULED_TASK_PRECHECK_DEFAULT_TIMEOUT_MS,
-                maxOutputBytes:
-                  input.precheck.maxOutputBytes ?? SCHEDULED_TASK_PRECHECK_DEFAULT_MAX_OUTPUT_BYTES,
-              };
-      const webhook =
-        input.schedule.type === "webhook"
-          ? yield* Effect.gen(function* () {
-              const existing = existingTask === null ? null : yield* findWebhookCredentials(id);
-              const token = existing?.token ?? (yield* newWebhookToken);
-              const signature = input.schedule.type === "webhook" ? input.schedule.signature : null;
-              // A secretRef is a value the user entered for an agent; this
-              // save consumes it, so it cannot be used again. A replay of a
-              // save that already used it keeps the secret that save stored.
-              const replay = input.commandId !== undefined && existing?.secret != null;
-              const fromRef =
-                signature?.secretRef === undefined
-                  ? undefined
-                  : yield* secretRequests
-                      .consume({ ref: signature.secretRef, projectId })
-                      .pipe(
-                        Effect.catch((error) =>
-                          replay
-                            ? Effect.void
-                            : Effect.fail(taskError(error.message, { taskId: id })),
-                        ),
-                      );
-              // A ref, when given, is the only source: a plain secret sent
-              // alongside it must not replace what a replayed save stored.
-              const provided = signature?.secretRef === undefined ? signature?.secret : fromRef;
-              const secret = signature == null ? null : (provided ?? existing?.secret ?? null);
-              const secretChanged =
-                signature == null || provided !== undefined || existing === null;
-              if (signature != null && secret === null) {
-                return yield* taskError("A webhook signature check needs a signing secret.", {
-                  taskId: id,
-                });
-              }
-              return { token, secret, secretChanged };
-            })
-          : { token: null, secret: null, secretChanged: true };
-      // A folder that is not a Git repository, Scratch included, cannot hold a worktree.
-      const worktreeUnavailable =
-        requestedWorkspaceStrategy.type === "worktree" &&
-        ((yield* managedFolders.isScratchProject(projectId)) ||
-          (yield* threadLaunch.isNonGitProject(projectId)));
-      if (worktreeUnavailable && botId !== null) {
-        return yield* taskError(new BotError({ reason: "worktree_unavailable", botId }).message, {
-          taskId: id,
-        });
-      }
-      const workspaceStrategy: ScheduledTask["workspaceStrategy"] = worktreeUnavailable
-        ? { type: "root" }
-        : requestedWorkspaceStrategy;
-      const scheduleUnchanged =
-        existingTask !== null &&
-        existingTask.enabled === input.enabled &&
-        isSameSchedule(existingTask.schedule, schedule);
-      if (!scheduleUnchanged)
-        yield* requireFutureOnce({ enabled: input.enabled, schedule }, now, id);
-      const task: ScheduledTask = {
+      return yield* taskLocks.withLock(
         id,
-        title: input.title,
-        prompt: input.prompt,
-        enabled: input.enabled,
-        schedule,
-        projectId,
-        botId,
-        ...(groupId === null ? {} : { groupId }),
-        ...(roomId === null ? {} : { roomId }),
-        inheritsBotDefaults,
-        threadId,
-        threadMode,
-        workspaceStrategy,
-        modelSelection,
-        runtimeMode,
-        interactionMode,
-        createdBy: existingTask?.createdBy ?? input.createdBy ?? "user",
-        creationSource: input.creationSource ?? "web",
-        createdAt: existingTask?.createdAt ?? iso(now),
-        updatedAt: iso(now),
-        nextRunAt: scheduleUnchanged
-          ? existingTask.nextRunAt
-          : nextRunAt({ enabled: input.enabled, schedule }, now),
-        lastRunAt: existingTask?.lastRunAt ?? null,
-        lastRunStatus: existingTask?.lastRunStatus ?? "never",
-        lastRunError: existingTask?.lastRunError ?? null,
-        runCount: existingTask?.runCount ?? 0,
-        ...(precheck === undefined ? {} : { precheck }),
-        ...(existingTask?.lastPrecheck === undefined
-          ? {}
-          : { lastPrecheck: existingTask.lastPrecheck }),
-      };
-      yield* saveTask(
-        task,
-        input.requireExisting === true,
-        scheduleUnchanged ? existingTask.schedule : null,
-        webhook,
+        Effect.gen(function* () {
+          // Look up by the *resolved* id so idempotent creates (commandId replays)
+          // keep their run history, and so real load failures propagate instead
+          // of silently resetting an existing row.
+          const existingTask = yield* findTask(id);
+          const botId = input.botId === undefined ? (existingTask?.botId ?? null) : input.botId;
+          const bot =
+            botId === null
+              ? null
+              : yield* botStore
+                  .find(botId)
+                  .pipe(
+                    Effect.mapError((error) =>
+                      taskError(error.message, { taskId: id, cause: error }),
+                    ),
+                  );
+          if (botId !== null && bot === null) {
+            return yield* taskError(new BotError({ reason: "not_found", botId }).message, {
+              taskId: id,
+            });
+          }
+          const projectId =
+            input.projectId ??
+            (bot !== null ? bot.homeProjectId : (existingTask?.projectId ?? null));
+          if (projectId === null) {
+            return yield* taskError("A scheduled task needs a project.", { taskId: id });
+          }
+          if (bot !== null && projectId !== bot.homeProjectId) {
+            return yield* taskError(
+              new BotError({ reason: "project_mismatch", botId: bot.id }).message,
+              { taskId: id },
+            );
+          }
+          const groupId =
+            input.groupId === undefined ? (existingTask?.groupId ?? null) : input.groupId;
+          let roomId = input.roomId === undefined ? (existingTask?.roomId ?? null) : input.roomId;
+          if (groupId === null) {
+            if (input.roomId !== undefined && input.roomId !== null) {
+              return yield* taskError("A group room needs a bot group.", { taskId: id });
+            }
+            roomId = null;
+          } else {
+            const groupFailure = yield* groupMembershipFailure({
+              taskId: id,
+              groupId,
+              roomId,
+              botId,
+            });
+            if (groupFailure !== null) return yield* taskError(groupFailure, { taskId: id });
+          }
+          const botIdChanged = botId !== (existingTask?.botId ?? null);
+          const defaultsSource =
+            bot !== null &&
+            (existingTask === null || botIdChanged || existingTask.inheritsBotDefaults === true)
+              ? bot
+              : null;
+          const modelSelection =
+            input.modelSelection ??
+            defaultsSource?.modelSelection ??
+            existingTask?.modelSelection ??
+            bot?.modelSelection ??
+            null;
+          const runtimeMode =
+            input.runtimeMode ??
+            defaultsSource?.runtimeMode ??
+            existingTask?.runtimeMode ??
+            bot?.runtimeMode ??
+            null;
+          const interactionMode =
+            input.interactionMode ??
+            defaultsSource?.interactionMode ??
+            existingTask?.interactionMode ??
+            bot?.interactionMode ??
+            null;
+          const hasExplicitDefaults =
+            input.modelSelection !== undefined ||
+            input.runtimeMode !== undefined ||
+            input.interactionMode !== undefined;
+          const inheritsBotDefaults =
+            bot !== null &&
+            !hasExplicitDefaults &&
+            (existingTask === null || botIdChanged || existingTask.inheritsBotDefaults === true);
+          const requestedWorkspaceStrategy =
+            input.workspaceStrategy ??
+            (botIdChanged ? bot?.workspaceStrategy : undefined) ??
+            existingTask?.workspaceStrategy ??
+            bot?.workspaceStrategy ??
+            null;
+          if (
+            modelSelection === null ||
+            runtimeMode === null ||
+            interactionMode === null ||
+            requestedWorkspaceStrategy === null
+          ) {
+            return yield* taskError(
+              "A scheduled task needs a workspace strategy, model, and modes.",
+              {
+                taskId: id,
+              },
+            );
+          }
+          const threadMode = resolveThreadMode(input, existingTask);
+          const keptThreadId = input.threadId ?? existingTask?.threadId ?? null;
+          // A bound thread belongs to its project, so moving the task leaves it for a new one.
+          const movedOffThread =
+            existingTask !== null &&
+            existingTask.projectId !== projectId &&
+            keptThreadId === existingTask.threadId;
+          const threadId = threadMode === "new_thread" || movedOffThread ? null : keptThreadId;
+          // An unchanged destination is not rechecked, so a task on an archived thread stays editable.
+          if (
+            threadId !== null &&
+            (threadId !== existingTask?.threadId || botId !== (existingTask?.botId ?? null))
+          ) {
+            yield* requireDestinationThread(threadId, projectId, id, botId);
+          }
+          // Refused on save rather than at run time; a disabled task can still be saved, so one
+          // stored above the ceiling can be turned off before its mode is lowered. A task bound to a
+          // thread runs in that thread's mode, which the orchestrator checks instead. Checked before
+          // the save consumes a webhook secret.
+          const modeDenial =
+            input.enabled && threadId === null
+              ? managedRuntimeModeDenial(managedPolicy.summary, runtimeMode)
+              : undefined;
+          if (modeDenial !== undefined) return yield* taskError(modeDenial, { taskId: id });
+          // Keep the existing next_run_at when the schedule itself is untouched:
+          // editing a title or prompt must not postpone (or resurrect) a due
+          // run — only schedule/enabled changes restart the clock.
+          const schedule: ScheduledTask["schedule"] =
+            input.schedule.type === "webhook"
+              ? {
+                  type: "webhook",
+                  signature:
+                    input.schedule.signature == null
+                      ? null
+                      : {
+                          header: input.schedule.signature.header.toLowerCase(),
+                          encoding: input.schedule.signature.encoding,
+                          prefix: input.schedule.signature.prefix,
+                        },
+                  maxDeliveryAgeMinutes: input.schedule.maxDeliveryAgeMinutes ?? null,
+                  ...(input.schedule.dedupe === undefined
+                    ? existingTask?.schedule.type === "webhook" &&
+                      existingTask.schedule.dedupe !== undefined
+                      ? { dedupe: existingTask.schedule.dedupe }
+                      : {}
+                    : { dedupe: input.schedule.dedupe }),
+                  ...webhookFilters(
+                    // Omitted keeps the stored filters, so a client that predates
+                    // them can re-save a task without clearing them.
+                    input.schedule.filters ??
+                      (existingTask?.schedule.type === "webhook"
+                        ? existingTask.schedule.filters
+                        : undefined),
+                  ),
+                }
+              : input.schedule.type === "once"
+                ? { type: "once", runAt: iso(DateTime.makeUnsafe(input.schedule.runAt)) }
+                : input.schedule.type === "cron" || input.schedule.type === "rrule"
+                  ? (normalizeScheduledTaskSchedule(input.schedule) ?? input.schedule)
+                  : input.schedule;
+          const scheduleError = scheduleValidationMessage(schedule);
+          if (scheduleError !== null) return yield* taskError(scheduleError, { taskId: id });
+          const precheck: ScheduledTaskPrecheck | undefined =
+            input.precheck === null
+              ? undefined
+              : input.precheck === undefined
+                ? existingTask?.precheck
+                : {
+                    command: input.precheck.command,
+                    timeoutMs:
+                      input.precheck.timeoutMs ?? SCHEDULED_TASK_PRECHECK_DEFAULT_TIMEOUT_MS,
+                    maxOutputBytes:
+                      input.precheck.maxOutputBytes ??
+                      SCHEDULED_TASK_PRECHECK_DEFAULT_MAX_OUTPUT_BYTES,
+                  };
+          if (options?.precheckAccess === "restricted" && precheck !== undefined) {
+            return yield* taskError(SCHEDULED_TASK_PRECHECK_ACCESS_MESSAGE, { taskId: id });
+          }
+          const webhook =
+            input.schedule.type === "webhook"
+              ? yield* Effect.gen(function* () {
+                  const existing = existingTask === null ? null : yield* findWebhookCredentials(id);
+                  const token = existing?.token ?? (yield* newWebhookToken);
+                  const signature =
+                    input.schedule.type === "webhook" ? input.schedule.signature : null;
+                  // A secretRef is a value the user entered for an agent; this
+                  // save consumes it, so it cannot be used again. A replay of a
+                  // save that already used it keeps the secret that save stored.
+                  const replay = input.commandId !== undefined && existing?.secret != null;
+                  const fromRef =
+                    signature?.secretRef === undefined
+                      ? undefined
+                      : yield* secretRequests
+                          .consume({ ref: signature.secretRef, projectId })
+                          .pipe(
+                            Effect.catch((error) =>
+                              replay
+                                ? Effect.void
+                                : Effect.fail(taskError(error.message, { taskId: id })),
+                            ),
+                          );
+                  // A ref, when given, is the only source: a plain secret sent
+                  // alongside it must not replace what a replayed save stored.
+                  const provided = signature?.secretRef === undefined ? signature?.secret : fromRef;
+                  const secret = signature == null ? null : (provided ?? existing?.secret ?? null);
+                  const secretChanged =
+                    signature == null || provided !== undefined || existing === null;
+                  if (signature != null && secret === null) {
+                    return yield* taskError("A webhook signature check needs a signing secret.", {
+                      taskId: id,
+                    });
+                  }
+                  return { token, secret, secretChanged };
+                })
+              : { token: null, secret: null, secretChanged: true };
+          // A folder that is not a Git repository, Scratch included, cannot hold a worktree.
+          const worktreeUnavailable =
+            requestedWorkspaceStrategy.type === "worktree" &&
+            ((yield* managedFolders.isScratchProject(projectId)) ||
+              (yield* threadLaunch.isNonGitProject(projectId)));
+          if (worktreeUnavailable && botId !== null) {
+            return yield* taskError(
+              new BotError({ reason: "worktree_unavailable", botId }).message,
+              {
+                taskId: id,
+              },
+            );
+          }
+          const workspaceStrategy: ScheduledTask["workspaceStrategy"] = worktreeUnavailable
+            ? { type: "root" }
+            : requestedWorkspaceStrategy;
+          const scheduleUnchanged =
+            existingTask !== null &&
+            existingTask.enabled === input.enabled &&
+            isSameSchedule(existingTask.schedule, schedule);
+          if (!scheduleUnchanged)
+            yield* requireFutureOnce({ enabled: input.enabled, schedule }, now, id);
+          const task: ScheduledTask = {
+            id,
+            title: input.title,
+            prompt: input.prompt,
+            enabled: input.enabled,
+            schedule,
+            projectId,
+            botId,
+            ...(groupId === null ? {} : { groupId }),
+            ...(roomId === null ? {} : { roomId }),
+            inheritsBotDefaults,
+            threadId,
+            threadMode,
+            workspaceStrategy,
+            modelSelection,
+            runtimeMode,
+            interactionMode,
+            createdBy: existingTask?.createdBy ?? input.createdBy ?? "user",
+            creationSource: input.creationSource ?? "web",
+            createdAt: existingTask?.createdAt ?? iso(now),
+            updatedAt: iso(now),
+            nextRunAt: scheduleUnchanged
+              ? existingTask.nextRunAt
+              : nextRunAt({ enabled: input.enabled, schedule }, now),
+            lastRunAt: existingTask?.lastRunAt ?? null,
+            lastRunStatus: existingTask?.lastRunStatus ?? "never",
+            lastRunError: existingTask?.lastRunError ?? null,
+            runCount: existingTask?.runCount ?? 0,
+            ...(precheck === undefined ? {} : { precheck }),
+            ...(existingTask?.lastPrecheck === undefined
+              ? {}
+              : { lastPrecheck: existingTask.lastPrecheck }),
+          };
+          yield* saveTask(
+            task,
+            input.requireExisting === true,
+            scheduleUnchanged ? existingTask.schedule : null,
+            webhook,
+          );
+          yield* notifyChanged;
+          const stored = (yield* findTask(id)) ?? task;
+          return { task: adaptTaskForClient(stored, input.capabilities) };
+        }),
       );
-      yield* notifyChanged;
-      const stored = (yield* findTask(id)) ?? task;
-      return { task: adaptTaskForClient(stored, input.capabilities) };
     });
 
     const setEnabled: ScheduledTaskService["Service"]["setEnabled"] = Effect.fn(
