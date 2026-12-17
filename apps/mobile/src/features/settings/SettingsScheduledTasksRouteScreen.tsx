@@ -11,6 +11,7 @@ import {
   SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS,
   SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES,
   SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS,
+  botModelSelectionEquals,
   clampManagedRuntimeMode,
   isValidIanaTimeZone,
   parseCronExpression,
@@ -979,12 +980,22 @@ function TaskForm({
       Dialog.alert(gt("Project unavailable"), gt("Choose a project in this environment."));
       return;
     }
+    const selection = withImplicitFastModeSelection(draft.modelSelection, config?.providers ?? []);
+    // Tasks have no mode picker; a mode above the administrator's ceiling is refused.
+    const runtimeMode =
+      clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode;
+    const interactionMode = draft.task?.interactionMode ?? "default";
+    const preservesBotDefaults =
+      draft.task?.inheritsBotDefaults === true &&
+      botModelSelectionEquals(selection, draft.task.modelSelection) &&
+      runtimeMode === draft.task.runtimeMode &&
+      interactionMode === draft.task.interactionMode;
     const input: ScheduledTaskUpsertInput = {
       ...(draft.task ? { id: draft.task.id, requireExisting: true } : {}),
       title: draft.title.trim(),
       prompt: draft.prompt.trim(),
       projectId: draft.projectId,
-      modelSelection: withImplicitFastModeSelection(draft.modelSelection, config?.providers ?? []),
+      ...(preservesBotDefaults ? {} : { modelSelection: selection, runtimeMode, interactionMode }),
       schedule,
       ...precheckPatch,
       capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
@@ -1001,10 +1012,6 @@ function TaskForm({
                 baseRef: worktreeBaseRef,
                 startFromOrigin: draft.startFromOrigin,
               },
-      // Tasks have no mode picker; a mode above the administrator's ceiling is refused.
-      runtimeMode:
-        clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode,
-      interactionMode: draft.task?.interactionMode ?? "default",
       creationSource: draft.task?.creationSource ?? "mobile",
       ...(draft.groupId != null
         ? { groupId: draft.groupId, roomId: draft.roomId ?? null, botId: draft.botId ?? null }

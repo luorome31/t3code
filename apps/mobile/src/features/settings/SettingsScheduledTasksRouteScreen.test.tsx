@@ -452,4 +452,30 @@ describe("scheduled task batched edits", () => {
     await act(async () => button("Save changes").click());
     expect(mocks.alert).toHaveBeenCalledWith("Invalid precheck", "Use at most 4000 characters.");
   });
+
+  it("keeps inherited bot defaults when saving an unrelated edit", async () => {
+    const editor = appAtomRegistry.get(scheduledTaskEditorSessionAtom)?.current;
+    const task = editor?.draft.task;
+    if (!editor || !task) throw new Error("Missing editor");
+    act(() =>
+      startScheduledTaskEditor({
+        ...editor,
+        draft: {
+          ...editor.draft,
+          task: { ...task, inheritsBotDefaults: true },
+          title: "Renamed task",
+        },
+      }),
+    );
+    await act(async () => button("Save changes").click());
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expect(mocks.upsert).toHaveBeenCalled();
+    const call = mocks.upsert.mock.calls.at(-1)?.[0] as
+      | { readonly input?: Record<string, unknown> }
+      | undefined;
+    expect(call?.input?.title).toBe("Renamed task");
+    expect(call?.input).not.toHaveProperty("modelSelection");
+    expect(call?.input).not.toHaveProperty("runtimeMode");
+    expect(call?.input).not.toHaveProperty("interactionMode");
+  });
 });

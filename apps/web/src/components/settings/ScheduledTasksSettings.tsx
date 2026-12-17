@@ -45,6 +45,7 @@ import {
   MAX_WEBHOOK_FILTERS,
   MIN_SCHEDULED_TASK_INTERVAL_MS,
   ProviderInstanceId,
+  botModelSelectionEquals,
   resolveEnvironmentMachineKind,
   scheduledTaskThreadMode,
 } from "@t3tools/contracts";
@@ -1688,6 +1689,16 @@ function ScheduledTaskEditorForm({
               baseRef: worktreeBaseRef,
               startFromOrigin: draft.startFromOrigin,
             };
+    // Tasks have no mode picker; a mode above the administrator's ceiling would fail every run.
+    const runtimeMode =
+      clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, draft.runtimeMode) ??
+      draft.runtimeMode;
+    const editingTask = liveTask ?? task;
+    const preservesBotDefaults =
+      editingTask?.inheritsBotDefaults === true &&
+      botModelSelectionEquals(modelSelection, editingTask.modelSelection) &&
+      runtimeMode === editingTask.runtimeMode &&
+      draft.interactionMode === editingTask.interactionMode;
     const input: ScheduledTaskUpsertInput = {
       ...(draft.editingId ? { id: draft.editingId as ScheduledTaskId, requireExisting: true } : {}),
       title: draft.title.trim(),
@@ -1698,12 +1709,13 @@ function ScheduledTaskEditorForm({
       threadId: draft.threadId ? (draft.threadId as ThreadId) : null,
       ...(offersThreadModes ? { threadMode: draft.threadMode } : {}),
       workspaceStrategy,
-      modelSelection,
-      // Tasks have no mode picker; a mode above the administrator's ceiling would fail every run.
-      runtimeMode:
-        clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, draft.runtimeMode) ??
-        draft.runtimeMode,
-      interactionMode: draft.interactionMode,
+      ...(preservesBotDefaults
+        ? {}
+        : {
+            modelSelection,
+            runtimeMode,
+            interactionMode: draft.interactionMode,
+          }),
       ...precheckPatch,
       capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
       creationSource: "web",

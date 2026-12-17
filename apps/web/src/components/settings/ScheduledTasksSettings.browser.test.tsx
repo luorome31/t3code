@@ -462,6 +462,25 @@ describe("ScheduledTasksSettings", () => {
     );
   });
 
+  it("keeps inherited bot defaults when saving an unrelated edit", async () => {
+    setup();
+    state.useProviders = true;
+    state.tasks = [{ ...task, inheritsBotDefaults: true }];
+    await using _screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByLabelText("Name")).toHaveValue("Review issues");
+    await userEvent.fill(dialog.getByLabelText("Name"), "Review stale issues");
+    await userEvent.click(dialog.getByRole("button", { name: "Save task" }));
+    await vi.waitFor(() => {
+      expect(state.upsert).toHaveBeenCalled();
+      const input = state.upsert.mock.calls.at(-1)?.[1]?.input as Record<string, unknown>;
+      expect(input.title).toBe("Review stale issues");
+      expect(input).not.toHaveProperty("modelSelection");
+      expect(input).not.toHaveProperty("runtimeMode");
+      expect(input).not.toHaveProperty("interactionMode");
+    });
+  });
+
   it("keeps an editor the user opened when the linked task loads later", async () => {
     setup();
     state.tasksLoaded = false;
