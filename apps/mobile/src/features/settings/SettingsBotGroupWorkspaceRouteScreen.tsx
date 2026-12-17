@@ -1,5 +1,6 @@
 import { botGroupMemberExecutionStates, botGroupMemberNameMap } from "@t3tools/client-runtime/bots";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { scheduledTaskPrecheckSupported } from "@t3tools/client-runtime/scheduled-task-capabilities";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -111,6 +112,9 @@ function BotGroupWorkspace({
   const target = availableTargets.find((entry) => entry.environmentId === environmentId);
   const environmentAvailable = target !== undefined;
   const offersOnce = target?.serverConfig.environment.capabilities.oneTimeSchedules === true;
+  const offersPrecheck = scheduledTaskPrecheckSupported(
+    target?.serverConfig.environment.capabilities,
+  );
   const groupQuery = useEnvironmentQuery(
     serverEnvironment.botsGroupGet({ environmentId, input: { groupId } }),
   );
@@ -346,7 +350,8 @@ function BotGroupWorkspace({
       return;
     }
     const mentionIds = botGroupMessageMentionIds(messageText, members, explicitMentionIds);
-    const requestId = (sendRequestId.current ??= uuidv4());
+    if (sendRequestId.current === null) sendRequestId.current = uuidv4();
+    const requestId = sendRequestId.current;
     setSending(true);
     setComposerError(null);
     const result = await sendMessageCommand({
@@ -775,6 +780,7 @@ function BotGroupWorkspace({
                 rooms={rooms}
                 selectedRoomId={selectedRoom?.id ?? null}
                 offersOnce={offersOnce}
+                offersPrecheck={offersPrecheck}
                 onEditWebhookTask={(task) => {
                   startScheduledTaskEditor({
                     environmentId,
@@ -844,7 +850,7 @@ function BotGroupRoomForm({
       setError(roomIssueMessage(issues[0]!, gt));
       return;
     }
-    requestIdRef.current ??= uuidv4();
+    if (requestIdRef.current === null) requestIdRef.current = uuidv4();
     const input = botGroupRoomDraftToUpsertInput(
       draft,
       groupId,

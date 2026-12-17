@@ -1130,8 +1130,9 @@ function BotSuggestionForm({
     setSaving(true);
     setError(null);
     if (suggestion === null) {
-      requestId.current ??= uuidv4();
-      const input = botSuggestionCreateInputFromDraft(botId, draft, requestId.current);
+      const clientRequestId = requestId.current ?? uuidv4();
+      requestId.current = clientRequestId;
+      const input = botSuggestionCreateInputFromDraft(botId, draft, clientRequestId);
       if (input === null) {
         setSaving(false);
         setError(gt("Check the suggestion fields."));
@@ -1379,11 +1380,12 @@ function BotSuggestionConvertForm({
       setError(convertIssueText(issue, gt));
       return;
     }
-    requestId.current ??= uuidv4();
+    const clientRequestId = requestId.current ?? uuidv4();
+    requestId.current = clientRequestId;
     const input = botSuggestionConvertInputFromDraft(
       suggestion.id,
       draft,
-      requestId.current ?? undefined,
+      clientRequestId ?? undefined,
     );
     if (input === null) {
       setError(gt("Check the conversion fields."));
@@ -1613,7 +1615,8 @@ export function BotUpkeepSection({
     ) {
       return;
     }
-    applyRequestId.current ??= uuidv4();
+    const clientRequestId = applyRequestId.current ?? uuidv4();
+    applyRequestId.current = clientRequestId;
     setBusy("apply");
     setError(null);
     setApplyResult(null);
@@ -1626,7 +1629,7 @@ export function BotUpkeepSection({
         botId,
         content: proposal,
         expectedRevision: memory.revision,
-        clientRequestId: applyRequestId.current,
+        clientRequestId,
       },
     });
     setBusy(null);
@@ -2133,9 +2136,7 @@ export function BotSkillsSection({
   const actionsLocked = busyName !== null || editing !== null || savingEditorKey !== null;
 
   const openEditor = (
-    next:
-      | { readonly kind: "new" }
-      | { readonly kind: "edit"; readonly skill: BotSkillSummary },
+    next: { readonly kind: "new" } | { readonly kind: "edit"; readonly skill: BotSkillSummary },
   ) => {
     if (activeEditorKeyRef.current !== null || busyName !== null) return;
     const key = editorKeyRef.current + 1;

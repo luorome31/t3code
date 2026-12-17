@@ -1,7 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  EnvironmentId,
+  ThreadId,
+  type ProjectId,
+} from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
 import { serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
 import { useGT, useMessages } from "gt-react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -27,11 +33,13 @@ export function ThreadHeader(props: {
   readonly hasThreadCwd: boolean;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
+  readonly mentionProjectId?: ProjectId | null;
 }) {
   const navigation = useNavigation();
-  const config = useAtomValue(
-    serverEnvironment.configValueAtom(EnvironmentId.make(String(props.gitControls.environmentId))),
-  );
+  const environmentId = EnvironmentId.make(String(props.gitControls.environmentId));
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const canMention = useAtomValue(serverEnvironment.mentionBot.permissionAtom(environmentId));
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const gt = useGT();
   const m = useMessages();
   const goBack = useWorkspaceBackNavigation();
@@ -54,13 +62,31 @@ export function ThreadHeader(props: {
     : [];
   if (!props.draft && config?.environment.capabilities.smalltalk === true)
     actions.push({
-      accessibilityLabel: "Smalltalk",
+      accessibilityLabel: gt("Smalltalk"),
       icon: "text.bubble",
       overflowOnly: true,
       onPress: () =>
         navigation.navigate("ThreadSmalltalk", {
           environmentId: EnvironmentId.make(String(props.gitControls.environmentId)),
           threadId: ThreadId.make(String(props.gitControls.threadId)),
+        }),
+    });
+  if (
+    !props.draft &&
+    config?.settings.botsEnabled === true &&
+    canMention &&
+    canOperate &&
+    props.mentionProjectId != null
+  )
+    actions.push({
+      accessibilityLabel: gt("Mention a bot"),
+      icon: "robot",
+      overflowOnly: true,
+      onPress: () =>
+        navigation.navigate("ThreadBotMention", {
+          environmentId: String(environmentId),
+          threadId: String(props.gitControls.threadId),
+          projectId: props.mentionProjectId,
         }),
     });
   const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);

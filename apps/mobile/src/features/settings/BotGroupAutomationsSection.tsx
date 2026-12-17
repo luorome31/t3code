@@ -64,6 +64,7 @@ export function BotGroupAutomationsSection({
   rooms,
   selectedRoomId,
   offersOnce,
+  offersPrecheck,
   onEditWebhookTask,
 }: {
   readonly environmentId: EnvironmentId;
@@ -73,6 +74,7 @@ export function BotGroupAutomationsSection({
   readonly rooms: ReadonlyArray<BotGroupRoom>;
   readonly selectedRoomId: BotGroupRoomId | null;
   readonly offersOnce: boolean;
+  readonly offersPrecheck: boolean;
   readonly onEditWebhookTask: (task: ScheduledTask) => void;
 }) {
   const gt = useGT();
@@ -299,6 +301,7 @@ export function BotGroupAutomationsSection({
           task={null}
           timeZone={tasksQuery.data?.timeZone}
           offersOnce={offersOnce}
+          offersPrecheck={offersPrecheck}
           onClose={() => setFormTask(null)}
         />
       ) : null}
@@ -313,6 +316,7 @@ export function BotGroupAutomationsSection({
           task={formTask.task}
           timeZone={tasksQuery.data?.timeZone}
           offersOnce={offersOnce}
+          offersPrecheck={offersPrecheck}
           onClose={() => setFormTask(null)}
         />
       ) : null}
@@ -405,6 +409,7 @@ function BotGroupAutomationForm({
   task,
   timeZone,
   offersOnce,
+  offersPrecheck,
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
@@ -415,6 +420,7 @@ function BotGroupAutomationForm({
   readonly task: ScheduledTask | null;
   readonly timeZone: string | undefined;
   readonly offersOnce: boolean;
+  readonly offersPrecheck: boolean;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -466,6 +472,14 @@ function BotGroupAutomationForm({
     : "interval";
   const submit = async () => {
     if (saving || !canEdit || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+      return;
+    }
+    if (draft.schedule.precheckEnabled && !offersPrecheck) {
+      setError(
+        gt("This environment runs an older {product}. Update it to run precheck commands.", {
+          product: "T3 Code",
+        }),
+      );
       return;
     }
     const issues = botGroupAutomationDraftIssues(draft, members, rooms);
@@ -714,66 +728,76 @@ function BotGroupAutomationForm({
           </View>
         </>
       ) : null}
-      <SettingsSwitchRow
-        label={gt("Run a precheck command")}
-        subtitle={gt(
-          "Runs in the project root before each run. A non-zero exit skips the run without starting the agent.",
-        )}
-        value={schedule.precheckEnabled}
-        disabled={saving}
-        onValueChange={(precheckEnabled) =>
-          updateSchedule((current) => ({ ...current, precheckEnabled }))
-        }
-      />
-      {schedule.precheckEnabled ? (
+      {offersPrecheck ? (
         <>
-          <View className="gap-2 border-t border-border-subtle px-4 py-3">
-            <Text className="text-sm text-foreground-muted">
-              <T>Command</T>
-            </Text>
-            <AppTextInput
-              accessibilityLabel={gt("Precheck command")}
-              value={schedule.precheckCommand}
-              editable={!saving}
-              placeholder={gt("e.g. npm test")}
-              onChangeText={(precheckCommand) =>
-                updateSchedule((current) => ({ ...current, precheckCommand }))
-              }
-            />
-            <Text className="text-sm text-foreground-muted">
-              <T>Timeout</T>
-            </Text>
-            <AppTextInput
-              accessibilityLabel={gt("Precheck timeout")}
-              value={schedule.precheckTimeoutMs}
-              editable={!saving}
-              keyboardType="number-pad"
-              placeholder={String(SCHEDULED_TASK_PRECHECK_DEFAULT_TIMEOUT_MS)}
-              onChangeText={(precheckTimeoutMs) =>
-                updateSchedule((current) => ({ ...current, precheckTimeoutMs }))
-              }
-            />
-            <Text className="text-sm text-foreground-muted">
-              <T>Max output</T>
-            </Text>
-            <AppTextInput
-              accessibilityLabel={gt("Precheck max output")}
-              value={schedule.precheckMaxOutputBytes}
-              editable={!saving}
-              keyboardType="number-pad"
-              placeholder={String(SCHEDULED_TASK_PRECHECK_DEFAULT_MAX_OUTPUT_BYTES)}
-              onChangeText={(precheckMaxOutputBytes) =>
-                updateSchedule((current) => ({ ...current, precheckMaxOutputBytes }))
-              }
-            />
-          </View>
-          {schedule.precheckCommand.trim().length === 0 && schedule.precheckEnabled ? (
-            <Text className="px-4 pb-3 text-sm text-danger-foreground">
-              {precheckIssueText("command_required", gt)}
-            </Text>
+          <SettingsSwitchRow
+            label={gt("Run a precheck command")}
+            subtitle={gt(
+              "Runs in the project root before each run. A non-zero exit skips the run without starting the agent.",
+            )}
+            value={schedule.precheckEnabled}
+            disabled={saving}
+            onValueChange={(precheckEnabled) =>
+              updateSchedule((current) => ({ ...current, precheckEnabled }))
+            }
+          />
+          {schedule.precheckEnabled ? (
+            <>
+              <View className="gap-2 border-t border-border-subtle px-4 py-3">
+                <Text className="text-sm text-foreground-muted">
+                  <T>Command</T>
+                </Text>
+                <AppTextInput
+                  accessibilityLabel={gt("Precheck command")}
+                  value={schedule.precheckCommand}
+                  editable={!saving}
+                  placeholder={gt("e.g. npm test")}
+                  onChangeText={(precheckCommand) =>
+                    updateSchedule((current) => ({ ...current, precheckCommand }))
+                  }
+                />
+                <Text className="text-sm text-foreground-muted">
+                  <T>Timeout</T>
+                </Text>
+                <AppTextInput
+                  accessibilityLabel={gt("Precheck timeout")}
+                  value={schedule.precheckTimeoutMs}
+                  editable={!saving}
+                  keyboardType="number-pad"
+                  placeholder={String(SCHEDULED_TASK_PRECHECK_DEFAULT_TIMEOUT_MS)}
+                  onChangeText={(precheckTimeoutMs) =>
+                    updateSchedule((current) => ({ ...current, precheckTimeoutMs }))
+                  }
+                />
+                <Text className="text-sm text-foreground-muted">
+                  <T>Max output</T>
+                </Text>
+                <AppTextInput
+                  accessibilityLabel={gt("Precheck max output")}
+                  value={schedule.precheckMaxOutputBytes}
+                  editable={!saving}
+                  keyboardType="number-pad"
+                  placeholder={String(SCHEDULED_TASK_PRECHECK_DEFAULT_MAX_OUTPUT_BYTES)}
+                  onChangeText={(precheckMaxOutputBytes) =>
+                    updateSchedule((current) => ({ ...current, precheckMaxOutputBytes }))
+                  }
+                />
+              </View>
+              {schedule.precheckCommand.trim().length === 0 && schedule.precheckEnabled ? (
+                <Text className="px-4 pb-3 text-sm text-danger-foreground">
+                  {precheckIssueText("command_required", gt)}
+                </Text>
+              ) : null}
+            </>
           ) : null}
         </>
-      ) : null}
+      ) : (
+        <View className="border-t border-border-subtle px-4 py-3">
+          <Text className="text-sm text-foreground-muted">
+            <T>Precheck commands need a newer server. Update this environment to use them.</T>
+          </Text>
+        </View>
+      )}
       {error ? (
         <Text className="px-4 pb-3 text-sm text-danger-foreground" role="alert">
           {error}

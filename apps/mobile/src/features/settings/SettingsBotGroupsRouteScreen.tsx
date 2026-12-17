@@ -560,7 +560,7 @@ function BotGroupEditor({
         <SettingsSwitchRow
           label={gt("Quiet by default")}
           subtitle={gt(
-            "Client notification preference for group activity. Member worker threads stay quiet in the thread list.",
+            "Keep group member worker threads quiet in the thread list and notifications unless they need attention.",
           )}
           value={draft.quietByDefault}
           disabled={disabled}

@@ -108,6 +108,7 @@ import {
 } from "./features/settings/SettingsSourceControlDetailRouteScreens";
 import { SettingsEnvironmentsRouteScreen } from "./features/settings/SettingsEnvironmentsRouteScreen";
 import { SmalltalkRouteScreen } from "./features/threads/SmalltalkScreen";
+import { ThreadBotMentionRouteScreen } from "./features/threads/ThreadBotMentionScreen";
 import { SettingsFollowUpRouteScreen } from "./features/settings/SettingsFollowUpRouteScreen";
 import { SettingsLanguageRouteScreen } from "./features/settings/SettingsLanguageRouteScreen";
 import { SettingsDisplayTimezoneRouteScreen } from "./features/settings/SettingsDisplayTimezoneRouteScreen";
@@ -229,6 +230,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   AddProject: msg("Add project"),
   ThreadFiles: msg("Files"),
   ThreadSmalltalk: msg("Smalltalk", { $context: "the plain-language explanation feature" }),
+  ThreadBotMention: msg("Mention a bot"),
   SettingsLegal: msg("Legal"),
   ConnectOnboarding: msg("Set up {product}", { product: "T3 Connect" }),
   Connections: msg("Environments"),
@@ -811,6 +813,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: SmalltalkRouteScreen,
       linking: `${THREAD_LINKING_PREFIX}/smalltalk`,
       options: pageRoute(),
+    }),
+    ThreadBotMention: createNativeStackScreen({
+      screen: ThreadBotMentionRouteScreen,
+      options: pageRoute({ header: "solid" }),
     }),
     ThreadFiles: createNativeStackScreen({
       screen: ThreadFilesTreeScreen,

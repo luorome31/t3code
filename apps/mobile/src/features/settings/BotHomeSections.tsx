@@ -1,7 +1,7 @@
 import {
   botItemHandoffInput,
   botItemHandoffTargets,
-  botItemReplyPlan,
+  botItemReplyInput,
   botItemStatusChangeInput,
   botItemSuggestedReplies,
   botUpdateInput,
@@ -131,7 +131,7 @@ export function BotItemsSection({
   const handoffItem = useAtomCommand(serverEnvironment.handoffBotItem, {
     reportFailure: false,
   });
-  const sendMessage = useAtomCommand(serverEnvironment.sendBotMessage, {
+  const replyItem = useAtomCommand(serverEnvironment.replyToBotItem, {
     reportFailure: false,
   });
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -189,7 +189,9 @@ export function BotItemsSection({
       setError(gt("Explain what this item is waiting for."));
       return;
     }
-    requestRef.current ??= uuidv4();
+    if (requestRef.current === null) {
+      requestRef.current = uuidv4();
+    }
     await upsert(
       {
         botId,
@@ -212,44 +214,21 @@ export function BotItemsSection({
 
   const reply = async (item: BotItem, text: string) => {
     if (!guard()) return;
-    const plan = botItemReplyPlan(item, text);
-    if (plan === null) return;
+    const trimmed = text.trim();
+    if (trimmed.length === 0) return;
     setBusyKey(`item:${item.id}`);
     setError(null);
-    const replyKey = `${item.id}:${text}`;
+    const replyKey = `${item.id}:${trimmed}`;
     const requestId = replyRequestRef.current.get(replyKey) ?? uuidv4();
     replyRequestRef.current.set(replyKey, requestId);
-    const sent = await sendMessage({
+    const result = await replyItem({
       environmentId,
-      input: { botId: plan.send.botId, text: plan.send.text, clientRequestId: requestId },
+      input: botItemReplyInput(item.id, trimmed, requestId),
     });
-    if (sent._tag === "Failure") {
-      setBusyKey(null);
-      if (!isAtomCommandInterrupted(sent)) {
-        setError(describe(squashAtomCommandFailure(sent)));
-      }
-      return;
-    }
-    const transition = plan.handoff
-      ? await handoffItem({
-          environmentId,
-          input: botItemHandoffInput(
-            plan.handoff.itemId,
-            plan.handoff.to,
-            plan.handoff.note,
-            requestId,
-          ),
-        })
-      : plan.upsert
-        ? await upsertItem({
-            environmentId,
-            input: { ...plan.upsert, clientRequestId: requestId },
-          })
-        : null;
     setBusyKey(null);
-    if (transition?._tag === "Failure") {
-      if (!isAtomCommandInterrupted(transition)) {
-        setError(describe(squashAtomCommandFailure(transition)));
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        setError(describe(squashAtomCommandFailure(result)));
       }
       return;
     }

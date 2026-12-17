@@ -26,6 +26,7 @@ const { Children, mocks } = vi.hoisted(() => ({
     tasks: [] as ScheduledTask[],
     taskListInputs: [] as unknown[],
     inputs: new Map<string, TextInputProps>(),
+    serverConfig: null as unknown,
   },
 }));
 vi.mock("react-native", () => ({
@@ -122,7 +123,7 @@ vi.mock("../../state/entities", () => ({
     { environmentId: "target", id: "target-project", title: "Target project" },
   ],
   useServerConfigs: () => new Map(),
-  useEnvironmentServerConfig: () => null,
+  useEnvironmentServerConfig: () => mocks.serverConfig,
   useThreadShell: () => null,
 }));
 vi.mock("./settings-environment-filter", () => ({
@@ -170,6 +171,22 @@ import {
 } from "./scheduled-task-editor-state";
 import { SettingsScheduledTaskEditRouteScreen } from "./SettingsScheduledTasksRouteScreen";
 
+function serverConfig(capabilities: Record<string, boolean>) {
+  return {
+    environment: { platform: { os: "linux", arch: "x64" }, capabilities },
+    settings: {},
+    providers: [],
+  };
+}
+function renderScreen() {
+  act(() =>
+    root.render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <SettingsScheduledTaskEditRouteScreen />
+      </RegistryContext.Provider>,
+    ),
+  );
+}
 let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
@@ -181,6 +198,7 @@ beforeEach(() => {
   mocks.upsert.mockResolvedValue({ _tag: "Success" });
   mocks.taskListInputs = [];
   mocks.inputs.clear();
+  mocks.serverConfig = serverConfig({ scheduledTaskPrecheck: true });
   const task: ScheduledTask = {
     id: ScheduledTaskId.make("task"),
     title: "Task",
@@ -213,13 +231,7 @@ beforeEach(() => {
     environmentLabel: "Environment",
     draft: { ...draft, schedule: { ...draft.schedule, intervalMinutes: "60" } },
   });
-  act(() =>
-    root.render(
-      <RegistryContext.Provider value={appAtomRegistry}>
-        <SettingsScheduledTaskEditRouteScreen />
-      </RegistryContext.Provider>,
-    ),
-  );
+  renderScreen();
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -351,6 +363,45 @@ describe("scheduled task batched edits", () => {
     });
   });
 
+  it("disables precheck on a legacy server and blocks saving one", async () => {
+    mocks.serverConfig = serverConfig({});
+    act(() => root.unmount());
+    root = createRoot(container);
+    renderScreen();
+    expect(container.textContent).toContain(
+      "Precheck commands need a newer server. Update this environment to use them.",
+    );
+    expect(
+      Array.from(container.querySelectorAll("button")).some(
+        (element) => element.textContent === "Run a precheck command",
+      ),
+    ).toBe(false);
+    const editor = appAtomRegistry.get(scheduledTaskEditorSessionAtom)?.current;
+    if (!editor) throw new Error("Missing editor");
+    act(() =>
+      startScheduledTaskEditor({
+        ...editor,
+        draft: {
+          ...editor.draft,
+          schedule: {
+            ...editor.draft.schedule,
+            precheckEnabled: true,
+            precheckCommand: "test -f ready",
+          },
+        },
+      }),
+    );
+    act(() => root.unmount());
+    root = createRoot(container);
+    renderScreen();
+    await act(async () => button("Save changes").click());
+    expect(mocks.alert).toHaveBeenCalledWith(
+      "Precheck is not available here",
+      expect.stringContaining("older T3 Code"),
+    );
+    expect(mocks.upsert).not.toHaveBeenCalled();
+  });
+
   it("validates and saves precheck settings with capabilities", async () => {
     act(() => button("Run a precheck command").click());
     await act(async () => button("Save changes").click());
@@ -385,9 +436,7 @@ describe("scheduled task batched edits", () => {
     expect(container.textContent).toContain(
       "Enter whole milliseconds from 100 to 300000, or leave blank.",
     );
-    expect(container.textContent).toContain(
-      "Enter whole bytes from 256 to 65536, or leave blank.",
-    );
+    expect(container.textContent).toContain("Enter whole bytes from 256 to 65536, or leave blank.");
     await act(async () => button("Save changes").click());
     expect(mocks.alert).toHaveBeenCalledWith(
       "Invalid precheck",

@@ -1,4 +1,5 @@
 import {
+  botGroupItemReplyInput,
   botGroupItemsForRoom,
   botGroupMemberNameMap,
   botItemIsTerminal,
@@ -140,6 +141,11 @@ export function BotGroupItemsSection({
     label: "bot group item handoff",
     reportFailure: false,
   });
+  const replyItem = useAtomCommand(serverEnvironment.botsGroupItemReply, {
+    label: "bot group item reply",
+    reportFailure: false,
+  });
+  const replyRequestRef = useRef(new Map<string, string>());
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [editor, setEditor] = useState<
@@ -216,6 +222,29 @@ export function BotGroupItemsSection({
     return null;
   };
 
+  const reply = async (item: BotGroupItem, text: string) => {
+    if (!guard(canEdit)) return;
+    const trimmed = text.trim();
+    if (trimmed.length === 0) return;
+    setBusyKey(`item:${item.id}`);
+    setActionError(null);
+    const key = `${item.id}:${trimmed}`;
+    const requestId = replyRequestRef.current.get(key) ?? uuidv4();
+    replyRequestRef.current.set(key, requestId);
+    const result = await replyItem({
+      environmentId,
+      input: botGroupItemReplyInput(item.id, trimmed, requestId),
+    });
+    setBusyKey(null);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        setActionError(describeFailure(squashAtomCommandFailure(result), m));
+      }
+      return;
+    }
+    replyRequestRef.current.delete(key);
+  };
+
   const confirmHandoff = async (
     item: BotGroupItem,
     to: BotGroupItemAssignee,
@@ -273,14 +302,15 @@ export function BotGroupItemsSection({
             ) : null}
             {item.suggestedReplies.length > 0 ? (
               <View className="flex-row flex-wrap gap-2">
-                {botKeyedEntries(item.suggestedReplies, (reply) => reply).map(
-                  ({ key, item: reply }) => (
-                    <View
+                {botKeyedEntries(item.suggestedReplies, (suggestedReply) => suggestedReply).map(
+                  ({ key, item: suggestedReply }) => (
+                    <Button
                       key={key}
-                      className="rounded-full border border-border-subtle px-2 py-0.5"
-                    >
-                      <Text className="text-sm text-foreground-muted">{reply}</Text>
-                    </View>
+                      size="compact"
+                      label={suggestedReply}
+                      disabled={!canEdit || busy}
+                      onPress={() => void reply(item, suggestedReply)}
+                    />
                   ),
                 )}
               </View>
@@ -471,7 +501,9 @@ function BotGroupItemForm({
       setError(itemIssueMessage(issues[0]!, gt));
       return;
     }
-    requestIdRef.current ??= uuidv4();
+    if (requestIdRef.current === null) {
+      requestIdRef.current = uuidv4();
+    }
     const input = botGroupItemDraftToUpsertInput(
       draft,
       groupId,
@@ -661,7 +693,9 @@ function BotGroupItemHandoffForm({
   const selectedTarget = targets.find((target) => targetKey(target) === selectedKey) ?? targets[0];
   const submit = async () => {
     if (saving || selectedTarget === undefined) return;
-    requestIdRef.current ??= uuidv4();
+    if (requestIdRef.current === null) {
+      requestIdRef.current = uuidv4();
+    }
     setError(null);
     setSaving(true);
     const failure = await onConfirm(item, selectedTarget, note, requestIdRef.current);

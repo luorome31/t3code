@@ -82,14 +82,24 @@ const { Children, inputs, mocks } = vi.hoisted(() => ({
         readonly environmentId: string;
         readonly label: string;
         readonly serverConfig: {
-          readonly environment: { readonly capabilities: { readonly oneTimeSchedules: boolean } };
+          readonly environment: {
+            readonly capabilities: {
+              readonly oneTimeSchedules: boolean;
+              readonly scheduledTaskPrecheck?: boolean;
+            };
+          };
         };
       }[],
       selectedTargets: [] as readonly {
         readonly environmentId: string;
         readonly label: string;
         readonly serverConfig: {
-          readonly environment: { readonly capabilities: { readonly oneTimeSchedules: boolean } };
+          readonly environment: {
+            readonly capabilities: {
+              readonly oneTimeSchedules: boolean;
+              readonly scheduledTaskPrecheck?: boolean;
+            };
+          };
         };
       }[],
       selectedProjectKey: null as string | null,
@@ -103,6 +113,7 @@ const { Children, inputs, mocks } = vi.hoisted(() => ({
     upsertItem: vi.fn(),
     deleteItem: vi.fn(),
     handoffItem: vi.fn(),
+    replyItem: vi.fn(),
     setTaskEnabled: vi.fn(),
     runTaskNow: vi.fn(),
     deleteTask: vi.fn(),
@@ -394,6 +405,7 @@ vi.mock("../../state/server", () => {
       botsGroupMessageSend: command("sendMessage", () => mocks.canSendMessage),
       botsGroupItemUpsert: command("upsertItem", () => mocks.canEditItem),
       botsGroupItemHandoff: command("handoffItem", () => mocks.canHandoffItem),
+      botsGroupItemReply: command("replyItem", () => mocks.canEditItem),
       botsGroupItemDelete: command("deleteItem", () => mocks.canDeleteItem),
       runScheduledTaskNow: command("runTaskNow", () => mocks.canRunTask),
       upsertScheduledTask: command("upsertTask", () => mocks.canEditTask),
@@ -417,6 +429,7 @@ vi.mock("../../state/use-atom-command", () => ({
       upsertItem: mocks.upsertItem,
       deleteItem: mocks.deleteItem,
       handoffItem: mocks.handoffItem,
+      replyItem: mocks.replyItem,
       setTaskEnabled: mocks.setTaskEnabled,
       runTaskNow: mocks.runTaskNow,
       deleteTask: mocks.deleteTask,
@@ -624,12 +637,12 @@ const messageBot: BotGroupMessage = {
   createdAt: "2026-01-01T00:01:00.000Z",
 };
 
-function target(id: string, oneTimeSchedules = true) {
+function target(id: string, oneTimeSchedules = true, scheduledTaskPrecheck = true) {
   return {
     environmentId: id,
     label: id,
     serverConfig: {
-      environment: { capabilities: { oneTimeSchedules } },
+      environment: { capabilities: { oneTimeSchedules, scheduledTaskPrecheck } },
     },
   };
 }
@@ -1099,6 +1112,22 @@ describe("bot group workspace automations", () => {
         creationSource: "mobile",
       },
     });
+  });
+
+  it("blocks saving a precheck automation on a legacy server", async () => {
+    mocks.filter.availableTargets = [target(environmentId, true, false)];
+    mocks.filter.selectedTargets = [target(environmentId, true, false)];
+    render();
+    act(() => button("Automations").click());
+    act(() => button("Edit").click());
+    expect(container.textContent).toContain(
+      "Precheck commands need a newer server. Update this environment to use them.",
+    );
+    await act(async () => button("Save automation").click());
+    expect(mocks.upsertTask).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(
+      "This environment runs an older T3 Code. Update it to run precheck commands.",
+    );
   });
 
   it("routes group webhook automations to the full editor while preserving group scope", () => {

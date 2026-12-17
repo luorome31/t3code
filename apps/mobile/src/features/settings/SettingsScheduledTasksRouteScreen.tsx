@@ -49,7 +49,10 @@ import {
   WEBHOOK_FILTER_OPS,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
-import { SCHEDULED_TASK_CLIENT_CAPABILITIES } from "@t3tools/client-runtime/scheduled-task-capabilities";
+import {
+  SCHEDULED_TASK_CLIENT_CAPABILITIES,
+  scheduledTaskPrecheckSupported,
+} from "@t3tools/client-runtime/scheduled-task-capabilities";
 import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import type { MessageResolver } from "../../i18n/messages";
@@ -864,6 +867,7 @@ function TaskForm({
     config?.environment.capabilities.oneTimeSchedules === true ||
     draft.task?.schedule.type === "once";
   const offersThreadModes = config?.environment.capabilities.scheduledTaskThreadModes === true;
+  const offersPrecheck = scheduledTaskPrecheckSupported(config?.environment.capabilities);
   const save = async () => {
     const current = readEditor();
     if (!current || current.environmentId !== environmentId) return;
@@ -921,6 +925,15 @@ function TaskForm({
         gt(
           "Enter an RRULE such as FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9, and a valid IANA time zone if set.",
         ),
+      );
+      return;
+    }
+    if (draft.schedule.precheckEnabled && !offersPrecheck) {
+      Dialog.alert(
+        gt("Precheck is not available here"),
+        gt("This environment runs an older {product}. Update it to run precheck commands.", {
+          product: "T3 Code",
+        }),
       );
       return;
     }
@@ -1583,94 +1596,102 @@ function TaskForm({
           </Text>
         ) : null}
         <SettingsSection title={gt("Precheck")}>
-          <View className="min-h-14 flex-row items-center gap-3 px-4 py-3">
-            <View className="min-w-0 flex-1 gap-0.5">
-              <Text className="text-base text-foreground">
-                <T>Run a precheck command</T>
-              </Text>
-              <Text className="text-sm text-foreground-muted">
-                <T>
-                  Runs in the project root before each run. A non-zero exit skips the run without
-                  starting the agent.
-                </T>
-              </Text>
-            </View>
-            <ThemedSwitch
-              accessibilityLabel={gt("Run a precheck command")}
-              value={draft.schedule.precheckEnabled}
-              disabled={saving}
-              onValueChange={(precheckEnabled) =>
-                setDraft((current) => ({
-                  ...current,
-                  schedule: { ...current.schedule, precheckEnabled },
-                }))
-              }
-            />
-          </View>
+          {offersPrecheck ? (
+            <>
+              <View className="min-h-14 flex-row items-center gap-3 px-4 py-3">
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <Text className="text-base text-foreground">
+                    <T>Run a precheck command</T>
+                  </Text>
+                  <Text className="text-sm text-foreground-muted">
+                    <T>
+                      Runs in the project root before each run. A non-zero exit skips the run
+                      without starting the agent.
+                    </T>
+                  </Text>
+                </View>
+                <ThemedSwitch
+                  accessibilityLabel={gt("Run a precheck command")}
+                  value={draft.schedule.precheckEnabled}
+                  disabled={saving}
+                  onValueChange={(precheckEnabled) =>
+                    setDraft((current) => ({
+                      ...current,
+                      schedule: { ...current.schedule, precheckEnabled },
+                    }))
+                  }
+                />
+              </View>
+              {draft.schedule.precheckEnabled ? (
+                <>
+                  <FormField
+                    label={gt("Command")}
+                    value={draft.schedule.precheckCommand}
+                    placeholder={gt("e.g. npm test")}
+                    disabled={saving}
+                    borderTop
+                    onChange={(precheckCommand) =>
+                      setDraft((current) => ({
+                        ...current,
+                        schedule: { ...current.schedule, precheckCommand },
+                      }))
+                    }
+                  />
+                  <Text className="px-4 pb-3 text-sm text-foreground-muted">
+                    <T>
+                      Runs with the server account's permissions. Its stdout is passed to the prompt
+                      as untrusted data and truncated to the output limit.
+                    </T>
+                  </Text>
+                  <FormField
+                    label={gt("Timeout")}
+                    value={draft.schedule.precheckTimeoutMs}
+                    placeholder={String(SCHEDULED_TASK_PRECHECK_DEFAULT_TIMEOUT_MS)}
+                    keyboardType="number-pad"
+                    disabled={saving}
+                    borderTop
+                    onChange={(precheckTimeoutMs) =>
+                      setDraft((current) => ({
+                        ...current,
+                        schedule: { ...current.schedule, precheckTimeoutMs },
+                      }))
+                    }
+                  />
+                  <FormField
+                    label={gt("Max output")}
+                    value={draft.schedule.precheckMaxOutputBytes}
+                    placeholder={String(SCHEDULED_TASK_PRECHECK_DEFAULT_MAX_OUTPUT_BYTES)}
+                    keyboardType="number-pad"
+                    disabled={saving}
+                    borderTop
+                    onChange={(precheckMaxOutputBytes) =>
+                      setDraft((current) => ({
+                        ...current,
+                        schedule: { ...current.schedule, precheckMaxOutputBytes },
+                      }))
+                    }
+                  />
+                  {precheckIssues.length > 0 ? (
+                    <View className="gap-1 px-4 pb-3">
+                      {precheckIssues.map((issue) => (
+                        <Text key={issue} className="text-sm text-danger-foreground">
+                          {precheckIssueText(issue, gt)}
+                        </Text>
+                      ))}
+                    </View>
+                  ) : null}
+                </>
+              ) : null}
+            </>
+          ) : (
+            <Text className="px-4 py-3 text-sm text-foreground-muted">
+              <T>Precheck commands need a newer server. Update this environment to use them.</T>
+            </Text>
+          )}
           {liveTask?.precheck !== undefined ? (
             <Text className="border-t border-border-subtle px-4 py-3 text-sm text-foreground-muted">
               {precheckConfigSummary(liveTask.precheck, m)}
             </Text>
-          ) : null}
-          {draft.schedule.precheckEnabled ? (
-            <>
-              <FormField
-                label={gt("Command")}
-                value={draft.schedule.precheckCommand}
-                placeholder={gt("e.g. npm test")}
-                disabled={saving}
-                borderTop
-                onChange={(precheckCommand) =>
-                  setDraft((current) => ({
-                    ...current,
-                    schedule: { ...current.schedule, precheckCommand },
-                  }))
-                }
-              />
-              <Text className="px-4 pb-3 text-sm text-foreground-muted">
-                <T>
-                  Runs with the server account's permissions. Its stdout is passed to the prompt as
-                  untrusted data and truncated to the output limit.
-                </T>
-              </Text>
-              <FormField
-                label={gt("Timeout")}
-                value={draft.schedule.precheckTimeoutMs}
-                placeholder={String(SCHEDULED_TASK_PRECHECK_DEFAULT_TIMEOUT_MS)}
-                keyboardType="number-pad"
-                disabled={saving}
-                borderTop
-                onChange={(precheckTimeoutMs) =>
-                  setDraft((current) => ({
-                    ...current,
-                    schedule: { ...current.schedule, precheckTimeoutMs },
-                  }))
-                }
-              />
-              <FormField
-                label={gt("Max output")}
-                value={draft.schedule.precheckMaxOutputBytes}
-                placeholder={String(SCHEDULED_TASK_PRECHECK_DEFAULT_MAX_OUTPUT_BYTES)}
-                keyboardType="number-pad"
-                disabled={saving}
-                borderTop
-                onChange={(precheckMaxOutputBytes) =>
-                  setDraft((current) => ({
-                    ...current,
-                    schedule: { ...current.schedule, precheckMaxOutputBytes },
-                  }))
-                }
-              />
-              {precheckIssues.length > 0 ? (
-                <View className="gap-1 px-4 pb-3">
-                  {precheckIssues.map((issue) => (
-                    <Text key={issue} className="text-sm text-danger-foreground">
-                      {precheckIssueText(issue, gt)}
-                    </Text>
-                  ))}
-                </View>
-              ) : null}
-            </>
           ) : null}
           {lastPrecheck ? (
             <View className="gap-1 border-t border-border-subtle px-4 py-3">

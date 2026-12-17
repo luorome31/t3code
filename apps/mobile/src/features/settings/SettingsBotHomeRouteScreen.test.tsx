@@ -40,6 +40,7 @@ const { Children, inputs, mocks } = vi.hoisted(() => ({
     write: vi.fn(),
     itemUpsert: vi.fn(),
     handoff: vi.fn(),
+    reply: vi.fn(),
     switchAgent: vi.fn(),
     upsertBot: vi.fn(),
     setTaskEnabled: vi.fn(),
@@ -321,6 +322,7 @@ vi.mock("../../state/server", () => ({
       ]),
     upsertBotItem: { kind: "itemUpsert", permissionAtom: () => Atom.make(true) },
     handoffBotItem: { kind: "handoff", permissionAtom: () => Atom.make(true) },
+    replyToBotItem: { kind: "itemReply", permissionAtom: () => Atom.make(true) },
     switchBotAgent: { kind: "switchAgent", permissionAtom: () => Atom.make(true) },
     upsertBot: { kind: "upsertBot", permissionAtom: () => Atom.make(true) },
     setScheduledTaskEnabled: { kind: "setTaskEnabled", permissionAtom: () => Atom.make(true) },
@@ -350,6 +352,8 @@ vi.mock("../../state/use-atom-command", () => ({
         return mocks.itemUpsert;
       case "handoff":
         return mocks.handoff;
+      case "itemReply":
+        return mocks.reply;
       case "switchAgent":
         return mocks.switchAgent;
       case "upsertBot":
@@ -790,33 +794,28 @@ describe("bot home phase 2 sections", () => {
     ...overrides,
   });
 
-  it("sends a suggested reply and resumes the item before messaging the bot", async () => {
+  it("submits a suggested reply through the server item reply command", async () => {
     const needsYou = item({});
     mocks.items = [needsYou];
-    mocks.itemUpsert.mockResolvedValue(
-      success({ item: { ...needsYou, status: "in_progress", waitingReason: undefined } }),
+    mocks.reply.mockResolvedValue(
+      success({
+        item: { ...needsYou, status: "in_progress", waitingReason: undefined },
+        resolvedRuntimeRequestId: "runtime-request-1",
+      }),
     );
-    mocks.send.mockResolvedValue(success(sendResult));
     render();
 
     await act(async () => button("staging").click());
-    expect(mocks.itemUpsert).toHaveBeenCalledWith({
+    expect(mocks.reply).toHaveBeenCalledWith({
       environmentId,
-      input: expect.objectContaining({
-        botId,
-        id: needsYou.id,
-        title: "Approve deploy",
-        status: "in_progress",
+      input: {
+        itemId: needsYou.id,
+        text: "staging",
         clientRequestId: expect.any(String),
-      }),
+      },
     });
-    expect(mocks.send).toHaveBeenCalledWith({
-      environmentId,
-      input: expect.objectContaining({ botId, text: "staging" }),
-    });
-    expect(mocks.send.mock.invocationCallOrder[0]!).toBeLessThan(
-      mocks.itemUpsert.mock.invocationCallOrder[0]!,
-    );
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(mocks.itemUpsert).not.toHaveBeenCalled();
   });
 
   it("hands off an item to the user and creates a new item from the inline form", async () => {
