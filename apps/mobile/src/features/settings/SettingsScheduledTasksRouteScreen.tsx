@@ -987,7 +987,7 @@ function TaskForm({
     const interactionMode = draft.task?.interactionMode ?? "default";
     const preservesBotDefaults =
       draft.task?.inheritsBotDefaults === true &&
-      botModelSelectionEquals(selection, draft.task.modelSelection) &&
+      botModelSelectionEquals(draft.modelSelection, draft.task.modelSelection) &&
       runtimeMode === draft.task.runtimeMode &&
       interactionMode === draft.task.interactionMode;
     const input: ScheduledTaskUpsertInput = {

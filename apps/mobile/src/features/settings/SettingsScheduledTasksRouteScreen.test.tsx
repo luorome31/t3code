@@ -478,4 +478,45 @@ describe("scheduled task batched edits", () => {
     expect(call?.input).not.toHaveProperty("runtimeMode");
     expect(call?.input).not.toHaveProperty("interactionMode");
   });
+
+  it("keeps inherited bot defaults when the provider implies Fast mode", async () => {
+    mocks.serverConfig = {
+      ...serverConfig({ scheduledTaskPrecheck: true }),
+      providers: [
+        {
+          instanceId: "codex",
+          models: [
+            {
+              slug: "model",
+              capabilities: {
+                optionDescriptors: [{ id: "fastMode", type: "boolean" }],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const editor = appAtomRegistry.get(scheduledTaskEditorSessionAtom)?.current;
+    const task = editor?.draft.task;
+    if (!editor || !task) throw new Error("Missing editor");
+    act(() =>
+      startScheduledTaskEditor({
+        ...editor,
+        draft: {
+          ...editor.draft,
+          task: { ...task, inheritsBotDefaults: true },
+          title: "Renamed task",
+        },
+      }),
+    );
+    await act(async () => button("Save changes").click());
+    expect(mocks.alert).not.toHaveBeenCalled();
+    const call = mocks.upsert.mock.calls.at(-1)?.[0] as
+      | { readonly input?: Record<string, unknown> }
+      | undefined;
+    expect(call?.input?.title).toBe("Renamed task");
+    expect(call?.input).not.toHaveProperty("modelSelection");
+    expect(call?.input).not.toHaveProperty("runtimeMode");
+    expect(call?.input).not.toHaveProperty("interactionMode");
+  });
 });
