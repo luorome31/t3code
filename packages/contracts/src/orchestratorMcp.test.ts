@@ -4,12 +4,14 @@ import * as Schema from "effect/Schema";
 import {
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpDelegateTaskResult,
+  OrchestratorMcpSaveScheduledTaskInput,
   OrchestratorMcpThreadWaitResult,
 } from "./orchestratorMcp.ts";
 
 const decodeDelegateTaskInput = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskInput);
 const decodeDelegateTaskResult = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskResult);
 const decodeThreadWaitResult = Schema.decodeUnknownSync(OrchestratorMcpThreadWaitResult);
+const decodeSaveScheduledTaskInput = Schema.decodeSync(OrchestratorMcpSaveScheduledTaskInput);
 
 describe("orchestrator MCP contracts", () => {
   it("decodes cross-provider delegated task requests and durable results", () => {
@@ -80,5 +82,16 @@ describe("orchestrator MCP contracts", () => {
         next,
       }).next,
     ).toBe(next);
+  });
+
+  it("accepts null group and room values when updating a scheduled task", () => {
+    const input = decodeSaveScheduledTaskInput({
+      environmentId: "env-1",
+      scheduledTaskId: "task-1",
+      groupId: null,
+      roomId: null,
+    });
+    expect(input.groupId).toBeNull();
+    expect(input.roomId).toBeNull();
   });
 });

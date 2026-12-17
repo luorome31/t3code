@@ -4360,6 +4360,26 @@ describe("OrchestratorMcpService provider resolution", () => {
           );
         }),
     );
+
+    it.effect("requires full access when an idempotent create keeps an existing precheck", () =>
+      Effect.gen(function* () {
+        const namespace = "client:precheck:approval-required";
+        const commandId = `command:mcp:${encodeURIComponent(namespace)}:schedule-task:replay-precheck-1`;
+        const existingId = ScheduledTaskId.make(`scheduled-task:${commandId}`);
+        const withPrecheck = baseTask({ id: existingId, precheck: storedPrecheck });
+        const restrictedCreate = yield* makeService([withPrecheck]);
+        const denied = yield* restrictedCreate.mcp
+          .scheduleTask(clientScope("approval-required"), {
+            projectId,
+            prompt: "Check",
+            schedule,
+            clientRequestId: "replay-precheck-1",
+          })
+          .pipe(Effect.flip);
+        assert.equal(denied.code, "capability_denied");
+        assert.deepEqual(yield* Ref.get(restrictedCreate.upserted), []);
+      }),
+    );
   });
 
   describe("the base branch of an unbound scheduled task", () => {

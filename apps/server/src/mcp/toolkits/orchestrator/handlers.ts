@@ -90,7 +90,7 @@ const handlers = {
     (input) => input.scheduledTaskId === undefined,
     McpToolAccess.startsThreads(
       () => ({}),
-      ({ prompt, schedule, ...input }) =>
+      ({ prompt, schedule, groupId, roomId, ...input }) =>
         Effect.gen(function* () {
           if (prompt === undefined || schedule === undefined) {
             return yield* new OrchestratorMcpFailure({
@@ -102,6 +102,8 @@ const handlers = {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
           return yield* service.scheduleTask(scope, {
             ...input,
+            ...(groupId == null ? {} : { groupId }),
+            ...(roomId == null ? {} : { roomId }),
             prompt,
             schedule,
             precheck: input.precheck ?? undefined,
@@ -119,6 +121,8 @@ const handlers = {
         enabled,
         freshSession,
         bindToCurrentThread,
+        groupId,
+        roomId,
         precheck,
       }) =>
         Effect.gen(function* () {
@@ -133,6 +137,8 @@ const handlers = {
             enabled,
             freshSession,
             bindToCurrentThread,
+            groupId,
+            roomId,
             precheck,
           });
         }),

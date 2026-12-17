@@ -763,6 +763,12 @@ export const OrchestratorMcpSaveScheduledTaskInput = Schema.Struct({
   scheduledTaskId: Schema.optional(ScheduledTaskId),
   prompt: Schema.optional(OrchestratorMcpPrompt),
   schedule: Schema.optional(OrchestratorMcpSchedule),
+  groupId: Schema.optional(Schema.NullOr(BotGroupId)).annotate({
+    description: "Bot group scope. Omit to keep stored; null clears the group and room.",
+  }),
+  roomId: Schema.optional(Schema.NullOr(BotGroupRoomId)).annotate({
+    description: "Room in the bot group. Omit to keep stored; null clears the room.",
+  }),
   precheck: Schema.optional(Schema.NullOr(ScheduledTaskPrecheckInput)).annotate({
     description: "Omit to keep stored; null clears the precheck.",
   }),

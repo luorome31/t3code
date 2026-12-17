@@ -58,6 +58,7 @@ import {
   ProviderRequestKind,
   type RuntimeMode,
   type ScheduledTask,
+  ScheduledTaskId,
   type ScheduledTaskUpsertInput,
   scheduledTaskThreadMode,
   type ServerProvider,
@@ -2383,8 +2384,32 @@ const make = Effect.gen(function* () {
   return OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
+      const commandId =
+        input.clientRequestId === undefined
+          ? undefined
+          : stableCommandId({
+              scope,
+              requestKey: input.clientRequestId,
+              operation: "schedule-task",
+            });
       if (input.precheck !== undefined) {
         yield* requirePrecheckFullAccess(limits, "Scheduling a task with a precheck");
+      }
+      if (commandId !== undefined) {
+        const existingId = ScheduledTaskId.make(`scheduled-task:${commandId}`);
+        const existing = (yield* scheduledTasks
+          .list()
+          .pipe(
+            Effect.mapError((error) =>
+              failure("orchestration_error", `Could not load scheduled tasks: ${error.message}`),
+            ),
+          )).tasks.find((task) => task.id === existingId);
+        if (existing?.precheck !== undefined) {
+          yield* requirePrecheckFullAccess(
+            limits,
+            "Replaying a scheduled task create that keeps its precheck",
+          );
+        }
       }
       const bot =
         input.botId === undefined
@@ -2487,15 +2512,7 @@ const make = Effect.gen(function* () {
         creationSource: "mcp",
         // Scope the idempotency key by provider session so two callers
         // reusing the same clientRequestId cannot collide on one task row.
-        ...(input.clientRequestId === undefined
-          ? {}
-          : {
-              commandId: stableCommandId({
-                scope,
-                requestKey: input.clientRequestId,
-                operation: "schedule-task",
-              }),
-            }),
+        ...(commandId === undefined ? {} : { commandId }),
       };
       const { task } = yield* scheduledTasks
         .upsert(upsertInput)

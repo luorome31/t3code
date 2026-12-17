@@ -31,6 +31,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import { McpAttachmentInput } from "./attachment/input.ts";
 import { McpSchema, McpServer } from "effect/ai";
@@ -1157,6 +1158,56 @@ it.effect.each([
       ),
     ),
   ),
+);
+
+it.effect("schedule_task updates forward group and room scope changes", () =>
+  Effect.gen(function* () {
+    const upserted = yield* Ref.make<ReadonlyArray<Record<string, unknown>>>([]);
+    const layer = layerOrchestratorToolkit.pipe(
+      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      Layer.provide(NodeCrypto.layer),
+      Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
+      Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
+      Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
+      Layer.provide(
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+          list: () =>
+            Effect.succeed({
+              tasks: [scheduledTask("task-auto", "auto")],
+            }),
+          upsert: (input) =>
+            Ref.update(upserted, (all) => [...all, input as Record<string, unknown>]).pipe(
+              Effect.as({
+                task: { ...(scheduledTask(input.id ?? "task-auto", "auto") as object), ...input },
+              } as never),
+            ),
+        }),
+      ),
+      Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
+      Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
+      Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
+      Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+      Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
+      Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
+    );
+    yield* Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const result = yield* server
+        .callTool({
+          name: "schedule_task",
+          arguments: { scheduledTaskId: "task-auto", groupId: null, roomId: null },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      expect(result.isError).toBe(false);
+      const inputs = yield* Ref.get(upserted);
+      expect(inputs).toHaveLength(1);
+      expect(inputs[0]).toMatchObject({ groupId: null, roomId: null });
+    }).pipe(Effect.provide(layer));
+  }),
 );
 
 it.effect("run_scheduled_task_now reports why a started run failed to dispatch", () =>
