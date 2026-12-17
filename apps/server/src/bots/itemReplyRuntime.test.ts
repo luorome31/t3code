@@ -71,6 +71,28 @@ describe("mapItemReplyToRuntimeResponse approval parsing", () => {
     },
   );
 
+  it.each([
+    ["I cannot approve this", "decline"],
+    ["Please do not ship it", "decline"],
+  ] as const)("rejects negative intent phrase %j as %s", (text, decision) => {
+    const pending = pendingApproval({
+      options: [{ decision: "accept", label: "Ship it" }],
+    });
+    expect(mapItemReplyToRuntimeResponse(pending, text)).toEqual({
+      kind: "approval",
+      decision,
+    });
+  });
+
+  it.each(["Approve if tests pass", "Yes, not always", "Approve? I am unsure."])(
+    "does not authorize ambiguous wording: %s",
+    (text) => {
+      expect(
+        mapItemReplyToRuntimeResponse(pendingApproval({ supportsFeedback: true }), text),
+      ).toBeNull();
+    },
+  );
+
   it("does not accept an option label inside a negated reply", () => {
     const pending = pendingApproval({
       options: [{ decision: "accept", label: "Ship it" }],
@@ -93,6 +115,62 @@ describe("mapItemReplyToRuntimeResponse approval parsing", () => {
       ),
     ).toEqual({ kind: "approval", decision: "decline", feedback: "Use a safer command" });
     expect(mapItemReplyToRuntimeResponse(pendingApproval(), "Use a safer command")).toBeNull();
+  });
+});
+
+function pendingUserInput(questions: ReadonlyArray<unknown>): PendingItemRuntimeRequest {
+  return {
+    request: {
+      id: "request-input",
+      nodeId: "node-input",
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "user_input",
+      status: "pending",
+      responseCapability: { type: "live", providerSessionId: "session-input" },
+      createdAt,
+    },
+    userInputItem: {
+      type: "user_input_request",
+      requestId: "request-input",
+      questions,
+    },
+  } as never;
+}
+
+describe("mapItemReplyToRuntimeResponse user input parsing", () => {
+  const twoQuestions = pendingUserInput([
+    {
+      id: "first",
+      header: "First",
+      question: "Run the first step?",
+      options: [{ label: "Yes" }, { label: "No" }],
+    },
+    {
+      id: "second",
+      header: "Second",
+      question: "Run the second step?",
+      options: [{ label: "Yes" }, { label: "No" }],
+    },
+  ]);
+
+  it("rejects ambiguous free-form answers for multiple questions", () => {
+    expect(
+      mapItemReplyToRuntimeResponse(twoQuestions, "Yes to the first, no to the second"),
+    ).toBeNull();
+  });
+
+  it("accepts explicit line-structured or JSON answers for multiple questions", () => {
+    expect(mapItemReplyToRuntimeResponse(twoQuestions, "Yes\nNo")).toEqual({
+      kind: "user_input",
+      answers: { first: "Yes", second: "No" },
+    });
+    expect(
+      mapItemReplyToRuntimeResponse(twoQuestions, JSON.stringify({ first: "yes", second: "No" })),
+    ).toEqual({
+      kind: "user_input",
+      answers: { first: "Yes", second: "No" },
+    });
   });
 });
 

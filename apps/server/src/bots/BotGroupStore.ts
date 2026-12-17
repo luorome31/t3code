@@ -261,6 +261,15 @@ export interface BotGroupStoreService {
     }>,
     BotError
   >;
+  readonly listRuntimeRequestClaims: () => Effect.Effect<
+    ReadonlyArray<{
+      readonly threadId: ThreadId;
+      readonly requestId: RuntimeRequestId;
+      readonly ownerKind: "bot" | "group";
+      readonly ownerId: string;
+    }>,
+    BotError
+  >;
   readonly setItemRequestAssociation: (input: {
     readonly itemId: BotGroupItemId;
     readonly association: {
@@ -388,8 +397,12 @@ const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
   const locks = yield* KeyedLock.make<string>();
-  const changesPubSub = yield* PubSub.sliding<void>(1);
-  const notifyChanged = PubSub.publish(changesPubSub, undefined).pipe(Effect.asVoid);
+  const structurePubSub = yield* PubSub.sliding<void>(1);
+  const itemsPubSub = yield* PubSub.sliding<void>(1);
+  const messagesPubSub = yield* PubSub.sliding<void>(1);
+  const notifyStructureChanged = PubSub.publish(structurePubSub, undefined).pipe(Effect.asVoid);
+  const notifyItemsChanged = PubSub.publish(itemsPubSub, undefined).pipe(Effect.asVoid);
+  const notifyMessagesChanged = PubSub.publish(messagesPubSub, undefined).pipe(Effect.asVoid);
 
   const hashText = (text: string) =>
     digest
@@ -646,7 +659,7 @@ const make = Effect.gen(function* () {
               }),
             )
             .pipe(Effect.mapError(mapBotError));
-          yield* notifyChanged;
+          yield* notifyStructureChanged;
           const group = yield* readGroup(input.id);
           return {
             group,
@@ -689,7 +702,7 @@ const make = Effect.gen(function* () {
           yield* sql`
             UPDATE bot_groups SET updated_at = ${now} WHERE group_id = ${input.groupId}
           `.pipe(Effect.mapError(mapBotError));
-          yield* notifyChanged;
+          yield* notifyStructureChanged;
           return { group: yield* readGroup(input.groupId) };
         }).pipe(Effect.mapError(mapBotError)),
       );
@@ -725,7 +738,7 @@ const make = Effect.gen(function* () {
             }),
           )
           .pipe(Effect.mapError(mapBotError));
-        yield* notifyChanged;
+        yield* notifyStructureChanged;
         return {
           group: yield* readGroup(input.groupId),
           effects: {
@@ -769,7 +782,7 @@ const make = Effect.gen(function* () {
               }),
             )
             .pipe(Effect.mapError(mapBotError));
-          yield* notifyChanged;
+          yield* notifyStructureChanged;
           return {
             groupId,
             effects: {
@@ -845,7 +858,7 @@ const make = Effect.gen(function* () {
   const subscribeGroups: BotGroupStoreService["subscribeGroups"] = () =>
     Stream.unwrap(
       Effect.gen(function* () {
-        const subscription = yield* PubSub.subscribe(changesPubSub);
+        const subscription = yield* PubSub.subscribe(structurePubSub);
         return Stream.concat(
           Stream.fromEffect(listGroups()),
           Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => listGroups())),
@@ -906,7 +919,7 @@ const make = Effect.gen(function* () {
           yield* sql`
             UPDATE bot_groups SET updated_at = ${now} WHERE group_id = ${input.groupId}
           `.pipe(Effect.mapError(mapBotError));
-          yield* notifyChanged;
+          yield* notifyStructureChanged;
           return { room: yield* requireRoom(input.id) } satisfies BotGroupRoomMutationResult;
         }).pipe(Effect.mapError(mapBotError)),
       );
@@ -993,7 +1006,7 @@ const make = Effect.gen(function* () {
               }),
             )
             .pipe(Effect.mapError(mapBotError));
-          yield* notifyChanged;
+          yield* notifyStructureChanged;
           return {
             roomId: input.roomId,
             effects: { removedMemberBotIds: [], interrupted },
@@ -1019,10 +1032,13 @@ const make = Effect.gen(function* () {
   const subscribeRooms: BotGroupStoreService["subscribeRooms"] = (input) =>
     Stream.unwrap(
       Effect.gen(function* () {
-        const subscription = yield* PubSub.subscribe(changesPubSub);
+        const structure = yield* PubSub.subscribe(structurePubSub);
+        const items = yield* PubSub.subscribe(itemsPubSub);
         return Stream.concat(
           Stream.fromEffect(listRooms(input)),
-          Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => listRooms(input))),
+          Stream.merge(Stream.fromSubscription(structure), Stream.fromSubscription(items)).pipe(
+            Stream.mapEffect(() => listRooms(input)),
+          ),
         );
       }),
     );
@@ -1090,7 +1106,7 @@ const make = Effect.gen(function* () {
             ${input.sourceThreadId ?? null}, ${input.sourceRunId ?? null}, ${now}
           )
         `.pipe(Effect.mapError(mapBotError));
-        yield* notifyChanged;
+        yield* notifyMessagesChanged;
         const stored = yield* findMessage(input.id);
         if (stored === null) return yield* storageError(new Error("Group message was not stored."));
         return { message: stored, replayed: false };
@@ -1127,7 +1143,7 @@ const make = Effect.gen(function* () {
         if (stored === null) {
           return yield* storageError(new Error("Group automation message was not stored."));
         }
-        yield* notifyChanged;
+        yield* notifyMessagesChanged;
         return stored;
       }).pipe(Effect.mapError(mapBotError)),
     );
@@ -1164,10 +1180,13 @@ const make = Effect.gen(function* () {
   const subscribeMessages: BotGroupStoreService["subscribeMessages"] = (input) =>
     Stream.unwrap(
       Effect.gen(function* () {
-        const subscription = yield* PubSub.subscribe(changesPubSub);
+        const messages = yield* PubSub.subscribe(messagesPubSub);
+        const structure = yield* PubSub.subscribe(structurePubSub);
         return Stream.concat(
           Stream.fromEffect(listMessages(input)),
-          Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => listMessages(input))),
+          Stream.merge(Stream.fromSubscription(messages), Stream.fromSubscription(structure)).pipe(
+            Stream.mapEffect(() => listMessages(input)),
+          ),
         );
       }),
     );
@@ -1327,18 +1346,24 @@ const make = Effect.gen(function* () {
               assignee_bot_id = excluded.assignee_bot_id,
               source_thread_id = excluded.source_thread_id,
               runtime_request_id = CASE
-                WHEN excluded.status IN ('waiting', 'needs_you') THEN bot_group_items.runtime_request_id
+                WHEN excluded.status IN ('waiting', 'needs_you')
+                  AND excluded.source_thread_id IS NOT NULL
+                  AND bot_group_items.source_thread_id = excluded.source_thread_id
+                  THEN bot_group_items.runtime_request_id
                 ELSE NULL
               END,
               runtime_request_thread_id = CASE
-                WHEN excluded.status IN ('waiting', 'needs_you') THEN bot_group_items.runtime_request_thread_id
+                WHEN excluded.status IN ('waiting', 'needs_you')
+                  AND excluded.source_thread_id IS NOT NULL
+                  AND bot_group_items.source_thread_id = excluded.source_thread_id
+                  THEN bot_group_items.runtime_request_thread_id
                 ELSE NULL
               END,
               updated_at = excluded.updated_at,
               closed_at = excluded.closed_at
             WHERE bot_group_items.group_id = excluded.group_id
           `.pipe(Effect.mapError(mapBotError));
-          yield* notifyChanged;
+          yield* notifyItemsChanged;
           return { item } satisfies BotGroupItemUpsertResult;
         }).pipe(Effect.mapError(mapBotError)),
       );
@@ -1364,7 +1389,7 @@ const make = Effect.gen(function* () {
               }),
             )
             .pipe(Effect.mapError(mapBotError));
-          yield* notifyChanged;
+          yield* notifyItemsChanged;
           return { itemId: input.itemId } satisfies BotGroupItemDeleteResult;
         }).pipe(Effect.mapError(mapBotError)),
       );
@@ -1490,7 +1515,7 @@ const make = Effect.gen(function* () {
               }),
             )
             .pipe(Effect.mapError(mapBotError));
-          yield* notifyChanged;
+          yield* notifyItemsChanged;
           return { item, handoff } satisfies BotGroupItemHandoffResult;
         }).pipe(Effect.mapError(mapBotError)),
       );
@@ -1595,19 +1620,55 @@ const make = Effect.gen(function* () {
       (effect) => effect.pipe(Effect.mapError(mapBotError)),
     );
 
+  const listRuntimeRequestClaims: BotGroupStoreService["listRuntimeRequestClaims"] = Effect.fn(
+    "BotGroupStore.listRuntimeRequestClaims",
+  )(
+    function* () {
+      const rows = yield* sql<{
+        readonly thread_id: string;
+        readonly request_id: string;
+        readonly owner_kind: "bot" | "group";
+        readonly owner_id: string;
+      }>`
+        SELECT thread_id, request_id, owner_kind, owner_id
+        FROM bot_runtime_request_claims
+        ORDER BY owner_kind ASC, owner_id ASC
+      `.pipe(NodeSqliteClient.readOnly);
+      return rows.map((row) => ({
+        threadId: row.thread_id as ThreadId,
+        requestId: row.request_id as RuntimeRequestId,
+        ownerKind: row.owner_kind,
+        ownerId: row.owner_id,
+      }));
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError)),
+  );
+
   const setItemRequestAssociation: BotGroupStoreService["setItemRequestAssociation"] = Effect.fn(
     "BotGroupStore.setItemRequestAssociation",
   )(
     function* (input) {
       const now = yield* DateTime.now.pipe(Effect.map(iso));
-      yield* sql`
-        UPDATE bot_group_items SET
-          runtime_request_id = ${input.association?.requestId ?? null},
-          runtime_request_thread_id = ${input.association?.threadId ?? null},
-          updated_at = ${now}
-        WHERE item_id = ${input.itemId}
-      `;
-      yield* notifyChanged;
+      if (input.association === null) {
+        yield* sql`
+          UPDATE bot_group_items SET
+            runtime_request_id = NULL,
+            runtime_request_thread_id = NULL,
+            updated_at = ${now}
+          WHERE item_id = ${input.itemId}
+        `;
+      } else {
+        yield* sql`
+          UPDATE bot_group_items SET
+            runtime_request_id = ${input.association.requestId},
+            runtime_request_thread_id = ${input.association.threadId},
+            updated_at = ${now}
+          WHERE item_id = ${input.itemId}
+            AND status IN ('waiting', 'needs_you')
+            AND source_thread_id = ${input.association.threadId}
+        `;
+      }
+      yield* notifyItemsChanged;
     },
     (effect) => effect.pipe(Effect.mapError(mapBotError)),
   );
@@ -1630,7 +1691,7 @@ const make = Effect.gen(function* () {
           RETURNING item_id
         `;
         if (rows.length === 0) return null;
-        yield* notifyChanged;
+        yield* notifyItemsChanged;
         const updatedRows = yield* selectItemRows(input.itemId);
         const updated = updatedRows[0];
         return updated === undefined ? null : yield* toItem(updated);
@@ -1757,7 +1818,7 @@ const make = Effect.gen(function* () {
               `;
             }),
           );
-          yield* notifyChanged;
+          yield* notifyItemsChanged;
           return result;
         }),
       );
@@ -1768,10 +1829,13 @@ const make = Effect.gen(function* () {
   const subscribeItems: BotGroupStoreService["subscribeItems"] = (input) =>
     Stream.unwrap(
       Effect.gen(function* () {
-        const subscription = yield* PubSub.subscribe(changesPubSub);
+        const items = yield* PubSub.subscribe(itemsPubSub);
+        const structure = yield* PubSub.subscribe(structurePubSub);
         return Stream.concat(
           Stream.fromEffect(listItems(input)),
-          Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => listItems(input))),
+          Stream.merge(Stream.fromSubscription(items), Stream.fromSubscription(structure)).pipe(
+            Stream.mapEffect(() => listItems(input)),
+          ),
         );
       }),
     );
@@ -1808,6 +1872,7 @@ const make = Effect.gen(function* () {
     findItemReply,
     findItemRequest,
     listItemRequestAssociations,
+    listRuntimeRequestClaims,
     setItemRequestAssociation,
     reconcileItemRuntimeRequest,
     completeItemReply,

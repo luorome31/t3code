@@ -550,6 +550,15 @@ export class BotStore extends Context.Service<
       }>,
       BotError
     >;
+    readonly listRuntimeRequestClaims: () => Effect.Effect<
+      ReadonlyArray<{
+        readonly threadId: ThreadId;
+        readonly requestId: RuntimeRequestId;
+        readonly ownerKind: "bot" | "group";
+        readonly ownerId: string;
+      }>,
+      BotError
+    >;
     readonly setItemRequestAssociation: (input: {
       readonly itemId: BotItemId;
       readonly association: {
@@ -1714,11 +1723,17 @@ const make = Effect.gen(function* () {
               assignee = excluded.assignee,
               source_thread_id = excluded.source_thread_id,
               runtime_request_id = CASE
-                WHEN excluded.status IN ('waiting', 'needs_you') THEN bot_items.runtime_request_id
+                WHEN excluded.status IN ('waiting', 'needs_you')
+                  AND excluded.source_thread_id IS NOT NULL
+                  AND bot_items.source_thread_id = excluded.source_thread_id
+                  THEN bot_items.runtime_request_id
                 ELSE NULL
               END,
               runtime_request_thread_id = CASE
-                WHEN excluded.status IN ('waiting', 'needs_you') THEN bot_items.runtime_request_thread_id
+                WHEN excluded.status IN ('waiting', 'needs_you')
+                  AND excluded.source_thread_id IS NOT NULL
+                  AND bot_items.source_thread_id = excluded.source_thread_id
+                  THEN bot_items.runtime_request_thread_id
                 ELSE NULL
               END,
               updated_at = excluded.updated_at,
@@ -1992,6 +2007,31 @@ const make = Effect.gen(function* () {
     (effect) => effect.pipe(Effect.mapError(mapBotError())),
   );
 
+  const listRuntimeRequestClaims = Effect.fn("BotStore.listRuntimeRequestClaims")(
+    function* () {
+      const rows = yield* sql<{
+        readonly thread_id: string;
+        readonly request_id: string;
+        readonly owner_kind: "bot" | "group";
+        readonly owner_id: string;
+      }>`
+        SELECT thread_id, request_id, owner_kind, owner_id
+        FROM bot_runtime_request_claims
+        ORDER BY owner_kind ASC, owner_id ASC
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) => storageError(cause)),
+      );
+      return rows.map((row) => ({
+        threadId: row.thread_id as ThreadId,
+        requestId: row.request_id as RuntimeRequestId,
+        ownerKind: row.owner_kind,
+        ownerId: row.owner_id,
+      }));
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
   const setItemRequestAssociation = Effect.fn("BotStore.setItemRequestAssociation")(
     function* (input: {
       readonly itemId: BotItemId;
@@ -2001,13 +2041,25 @@ const make = Effect.gen(function* () {
       } | null;
     }) {
       const now = iso(yield* DateTime.now);
-      yield* sql`
-        UPDATE bot_items SET
-          runtime_request_id = ${input.association?.requestId ?? null},
-          runtime_request_thread_id = ${input.association?.threadId ?? null},
-          updated_at = ${now}
-        WHERE item_id = ${input.itemId}
-      `.pipe(Effect.mapError((cause) => storageError(cause)));
+      if (input.association === null) {
+        yield* sql`
+          UPDATE bot_items SET
+            runtime_request_id = NULL,
+            runtime_request_thread_id = NULL,
+            updated_at = ${now}
+          WHERE item_id = ${input.itemId}
+        `.pipe(Effect.mapError((cause) => storageError(cause)));
+      } else {
+        yield* sql`
+          UPDATE bot_items SET
+            runtime_request_id = ${input.association.requestId},
+            runtime_request_thread_id = ${input.association.threadId},
+            updated_at = ${now}
+          WHERE item_id = ${input.itemId}
+            AND status IN ('waiting', 'needs_you')
+            AND source_thread_id = ${input.association.threadId}
+        `.pipe(Effect.mapError((cause) => storageError(cause)));
+      }
       yield* notifyChanged;
     },
     (effect) => effect.pipe(Effect.mapError(mapBotError())),
@@ -3220,6 +3272,7 @@ const make = Effect.gen(function* () {
     findItemReply,
     findItemRequest,
     listItemRequestAssociations,
+    listRuntimeRequestClaims,
     setItemRequestAssociation,
     reconcileItemRuntimeRequest,
     completeItemReply,

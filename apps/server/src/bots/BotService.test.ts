@@ -1659,6 +1659,132 @@ it.effect("keeps waiting item request associations across transient projection f
   );
 });
 
+it.effect("clears a waiting item request association when its source thread changes", () => {
+  const sourceThreadId = ThreadId.make("thread:association-source");
+  const nextThreadId = ThreadId.make("thread:association-next");
+  const requestId = RuntimeRequestId.make("runtime-request-association-source");
+  const projection = {
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId: "node-1",
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command",
+        status: "pending",
+        responseCapability: { type: "live", providerSessionId: "session-1" },
+        createdAt: { epochMillis: 0 },
+      },
+    ],
+    turnItems: [
+      {
+        type: "approval_request",
+        requestKind: "command",
+        requestId,
+        options: [{ decision: "accept", label: "Allow" }],
+      },
+    ],
+  };
+  return Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const store = yield* BotStore.BotStore;
+    yield* service.upsert(botInput);
+    const waiting = yield* service.upsertItem({
+      botId,
+      title: "Approve source",
+      status: "needs_you",
+      waitingReason: "Approve command",
+      sourceThreadId,
+    });
+    assert.equal((yield* store.findItemRequest(waiting.item.id))?.requestId, requestId);
+
+    const moved = yield* service.upsertItem({
+      id: waiting.item.id,
+      botId,
+      title: "Approve moved source",
+      status: "needs_you",
+      waitingReason: "Approve command",
+      sourceThreadId: nextThreadId,
+    });
+    assert.equal(moved.item.sourceThreadId, nextThreadId);
+    assert.isNull(yield* store.findItemRequest(waiting.item.id));
+  }).pipe(
+    Effect.provide(
+      testLayer({
+        getThreadProjection: (threadId) =>
+          Effect.succeed(threadId === sourceThreadId ? projection : null),
+      }),
+    ),
+  );
+});
+
+it.effect(
+  "fails a reply without consuming the item when the source projection is unavailable",
+  () => {
+    const sourceThreadId = ThreadId.make("thread:reply-projection-failure");
+    const requestId = RuntimeRequestId.make("runtime-request-reply-projection-failure");
+    let unavailable = false;
+    const projection = {
+      runtimeRequests: [
+        {
+          id: requestId,
+          nodeId: "node-1",
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "command",
+          status: "pending",
+          responseCapability: { type: "live", providerSessionId: "session-1" },
+          createdAt: { epochMillis: 0 },
+        },
+      ],
+      turnItems: [
+        {
+          type: "approval_request",
+          requestKind: "command",
+          requestId,
+          options: [{ decision: "accept", label: "Allow" }],
+        },
+      ],
+    };
+    return Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      const store = yield* BotStore.BotStore;
+      yield* service.upsert(botInput);
+      const waiting = yield* service.upsertItem({
+        botId,
+        title: "Approve unavailable",
+        status: "needs_you",
+        waitingReason: "Approve command",
+        sourceThreadId,
+      });
+      unavailable = true;
+      const failed = yield* service
+        .replyItem({
+          itemId: waiting.item.id,
+          text: "Approve",
+          clientRequestId: "reply-projection-failure",
+        })
+        .pipe(Effect.flip);
+      assert.isTrue(isBotError(failed));
+      if (isBotError(failed)) assert.equal(failed.reason, "reply_failed");
+      const unchanged = yield* store.findItem(waiting.item.id);
+      assert.equal(unchanged?.status, "needs_you");
+      assert.equal((yield* store.findItemRequest(waiting.item.id))?.requestId, requestId);
+    }).pipe(
+      Effect.provide(
+        testLayer({
+          getThreadProjection: (threadId) =>
+            threadId === sourceThreadId
+              ? unavailable
+                ? Effect.die("projection unavailable")
+                : Effect.succeed(projection)
+              : Effect.succeed(null),
+        }),
+      ),
+    );
+  },
+);
+
 it.effect("reads one projection snapshot when reconciling waiting item requests", () => {
   const sourceThreadId = ThreadId.make("thread:single-snapshot-source");
   const requestId = RuntimeRequestId.make("runtime-request-snapshot");

@@ -1247,6 +1247,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const roomId = BotGroupRoomId.make("room-view");
+      const otherRoomId = BotGroupRoomId.make("room-other");
       const groupId = BotGroupId.make("group-view");
       const alpha = BotId.make("bot-alpha");
       const baseTask = {
@@ -1275,10 +1276,7 @@ it.effect(
         },
       };
       const { layer, captures } = makeLayer({
-        scheduledTasks: [
-          baseTask,
-          { ...baseTask, id: "task:other-room", roomId: BotGroupRoomId.make("room-other") },
-        ],
+        scheduledTasks: [baseTask, { ...baseTask, id: "task:other-room", roomId: otherRoomId }],
       });
       return yield* Effect.gen(function* () {
         const groups = yield* BotGroupService.BotGroupService;
@@ -1286,11 +1284,16 @@ it.effect(
         yield* createBot(store, alpha, "Alpha");
         yield* createGroup(groups, { id: groupId, memberBotIds: [alpha] });
         yield* groups.roomUpsert({ id: roomId, groupId, name: "Lobby" });
+        yield* groups.roomUpsert({ id: otherRoomId, groupId, name: "Back office" });
 
         const views = yield* groups.roomsList({ groupId });
+        assert.lengthOf(views.rooms, 2);
+        assert.lengthOf(captures.scheduledListInputs, 1);
         const view = views.rooms.find((entry) => entry.room.id === roomId);
         assert.isDefined(view);
         assert.lengthOf(view?.automations ?? [], 1);
+        const otherView = views.rooms.find((entry) => entry.room.id === otherRoomId);
+        assert.lengthOf(otherView?.automations ?? [], 1);
         const automation = view?.automations[0] as unknown as Record<string, unknown>;
         assert.notProperty(automation, "webhook");
         assert.equal((automation.schedule as { type: string }).type, "cron");
@@ -1771,7 +1774,7 @@ it.effect(
   "deleting a bot cancels active group runs and keeps its threads classified as bot threads",
   () =>
     Effect.gen(function* () {
-      const { layer, captures } = makeLayer();
+      const { layer, captures } = makeLayer({ initialRunStatus: "running" });
       return yield* Effect.gen(function* () {
         const groups = yield* BotGroupService.BotGroupService;
         const bots = yield* BotService.BotService;
@@ -1790,13 +1793,53 @@ it.effect(
         yield* bots.delete({ botId: alpha });
         assert.isTrue(
           captures.interrupts.some(
-            (entry) => entry.threadId === alphaThread && entry.reason === "Bot was deleted.",
+            (entry) =>
+              entry.threadId === alphaThread &&
+              entry.runId === RunId.make("run:worker-1") &&
+              entry.reason === "Bot was deleted.",
           ),
         );
         assert.deepEqual(captures.clearedBots, [alpha]);
         assert.isNull(yield* store.find(alpha));
         assert.equal(yield* bots.threadBotId(alphaThread), alpha);
         assert.deepEqual((yield* groups.get({ groupId })).group.memberBotIds, [beta]);
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect(
+  "deleting a bot cancels its queued work without interrupting unrelated active thread work",
+  () =>
+    Effect.gen(function* () {
+      const { layer, captures } = makeLayer({
+        initialRunStatus: "queued",
+        extraRuns: () => [
+          {
+            id: RunId.make("run:unrelated-active"),
+            userMessageId: "message:unrelated-active",
+            ordinal: 3,
+            status: "running",
+          },
+        ],
+      });
+      return yield* Effect.gen(function* () {
+        const groups = yield* BotGroupService.BotGroupService;
+        const bots = yield* BotService.BotService;
+        const store = yield* BotStore.BotStore;
+        const alpha = BotId.make("bot-alpha");
+        yield* createBot(store, alpha, "Alpha");
+        const groupId = BotGroupId.make("group-delete-bot-scoped");
+        yield* createGroup(groups, { id: groupId, memberBotIds: [alpha] });
+        const { room } = yield* groups.roomUpsert({ groupId, name: "Room" });
+        yield* groups.sendMessage({ roomId: room.id, text: "@Alpha queued" });
+        const alphaThread = captures.launches[0]!.threadId;
+
+        yield* bots.delete({ botId: alpha });
+        assert.deepEqual(captures.queuedCancels, [
+          { threadId: alphaThread, runId: RunId.make("run:worker-1") },
+        ]);
+        assert.lengthOf(captures.interrupts, 0);
+        assert.isNull(yield* store.find(alpha));
       }).pipe(Effect.provide(layer));
     }),
 );

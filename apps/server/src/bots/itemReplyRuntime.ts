@@ -104,6 +104,10 @@ function optionValue(option: { readonly label: string; readonly value?: string |
   return option.value ?? option.label;
 }
 
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const includesPhrase = (text: string, phrase: string) =>
+  new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegex(phrase)}(?=$|[^\\p{L}\\p{N}])`, "iu").test(text);
+
 function matchQuestionOptions(
   question: UserInputRequestItem["questions"][number],
   text: string,
@@ -122,17 +126,15 @@ function matchQuestionOptions(
     const label = normalize(option.label);
     const value = normalize(optionValue(option));
     return (
-      (label.length > 0 && normalized.includes(label)) ||
-      (value.length > 0 && normalized.includes(value))
+      (label.length > 0 && includesPhrase(text, label)) ||
+      (value.length > 0 && includesPhrase(text, value))
     );
   });
   if (question.multiSelect === true) {
     return Array.from(new Set(included.map(optionValue)));
   }
-  const longest = included.toSorted(
-    (left, right) => normalize(optionValue(right)).length - normalize(optionValue(left)).length,
-  )[0];
-  return longest === undefined ? [] : [optionValue(longest)];
+  const matched = Array.from(new Set(included.map(optionValue)));
+  return matched.length === 1 ? matched : [];
 }
 
 function userInputAnswerForQuestion(
@@ -143,8 +145,22 @@ function userInputAnswerForQuestion(
   if (matched.length > 0) {
     return question.multiSelect === true ? matched : matched[0]!;
   }
+  const normalized = normalize(text);
+  if (question.options.length > 0) {
+    const ambiguous = question.options.filter((option) => {
+      const label = normalize(option.label);
+      const value = normalize(optionValue(option));
+      return (
+        (label.length > 0 && includesPhrase(text, label)) ||
+        (value.length > 0 && includesPhrase(text, value))
+      );
+    });
+    if (question.multiSelect !== true && new Set(ambiguous.map(optionValue)).size > 1) {
+      return null;
+    }
+  }
   if (question.allowCustomAnswer !== false) {
-    return text.trim();
+    return normalized.length === 0 ? null : text.trim();
   }
   if (question.required === false && question.options.length === 0) {
     return "";
@@ -152,10 +168,83 @@ function userInputAnswerForQuestion(
   return null;
 }
 
+function structuredAnswerValue(
+  question: UserInputRequestItem["questions"][number],
+  value: unknown,
+): string | ReadonlyArray<string> | null {
+  const values = Array.isArray(value) ? value : [value];
+  if (values.some((entry) => typeof entry !== "string")) return null;
+  if (Array.isArray(value) && question.multiSelect !== true) return null;
+  const normalized = values.map((entry) => normalize(entry as string));
+  if (normalized.some((entry) => entry.length === 0)) return null;
+  const options = question.options;
+  if (options.length === 0) {
+    return Array.isArray(value) ? (values as string[]) : (values[0] as string);
+  }
+  const resolved: Array<string> = [];
+  for (const entry of normalized) {
+    const option = options.find(
+      (candidate) =>
+        normalize(candidate.label) === entry || normalize(optionValue(candidate)) === entry,
+    );
+    if (option !== undefined) {
+      resolved.push(optionValue(option));
+      continue;
+    }
+    if (question.allowCustomAnswer === false) return null;
+    const original = (Array.isArray(value) ? value : [value]).find(
+      (candidate) => normalize(candidate as string) === entry,
+    ) as string;
+    resolved.push(original.trim());
+  }
+  return Array.isArray(value) ? resolved : resolved[0]!;
+}
+
+function structuredUserInputAnswers(
+  item: UserInputRequestItem,
+  text: string,
+): ProviderUserInputAnswers | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{")) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const record = parsed as Record<string, unknown>;
+  if (Object.keys(record).length !== item.questions.length) return null;
+  const entries: Array<readonly [string, string | ReadonlyArray<string>]> = [];
+  for (const question of item.questions) {
+    if (!Object.hasOwn(record, question.id)) return null;
+    const answer = structuredAnswerValue(question, record[question.id]);
+    if (answer === null) return null;
+    entries.push([question.id, answer]);
+  }
+  return Object.fromEntries(entries);
+}
+
 function mapUserInputReply(
   item: UserInputRequestItem,
   text: string,
 ): ProviderUserInputAnswers | null {
+  if (item.questions.length > 1) {
+    const structured = structuredUserInputAnswers(item, text);
+    if (structured !== null) return structured;
+    const lines = text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    if (lines.length !== item.questions.length) return null;
+    const entries: Array<readonly [string, string | ReadonlyArray<string>]> = [];
+    for (const [index, question] of item.questions.entries()) {
+      const answer = userInputAnswerForQuestion(question, lines[index]!);
+      if (answer === null) return null;
+      entries.push([question.id, answer]);
+    }
+    return Object.fromEntries(entries);
+  }
   const entries: Array<readonly [string, string | ReadonlyArray<string>]> = [];
   for (const question of item.questions) {
     const answer = userInputAnswerForQuestion(question, text);
@@ -165,24 +254,35 @@ function mapUserInputReply(
   return Object.fromEntries(entries);
 }
 
-const CANCEL_REPLY = /\b(cancel|abort|stop)\b/i;
-const DECLINE_REPLY =
-  /\b(?:decline|reject|deny|block|unapproved|disallowed|denied)\b|^\s*(?:no|nope|nah|not|never|don'?t|dont|do not)\b|\b(?:don'?t|do not|never)\s+(?:allow|approve|accept|run|continue|proceed|confirm|do (?:it|that))\b|\b(?:not|never)\s+(?:approved?|allowed?|accepted?|ok(?:ay)?|confirmed?)\b/i;
-const APPROVE_REPLY =
-  /\b(?:approve[ds]?|accept(?:ed)?|allow(?:ed)?|yes|yeah|yep|ok|okay|proceed|continue|confirm(?:ed)?|go ahead|looks good|lgtm)\b/i;
-const ALWAYS_REPLY = /\b(?:always|permanent(?:ly)?|never ask|don'?t ask)\b/i;
-const SESSION_REPLY = /\b(?:session|for this session|this session)\b/i;
-const CONDITIONAL_REPLY =
-  /\b(?:but|however|unless|except|only if|ask first|not until|until|before|wait)\b/i;
+const stripTrailingPunctuation = (value: string) => value.replace(/[\s.!]+$/g, "").trim();
+const stripPoliteAffixes = (value: string) => {
+  let current = stripTrailingPunctuation(value).replace(/^[\s,]+|[\s,]+$/g, "");
+  for (let index = 0; index < 4; index += 1) {
+    const next = current
+      .replace(/^(?:please|pls|yes|yeah|yep|yup|ok|okay|sure)\b[\s,]*/i, "")
+      .replace(/[\s,]+(?:please|pls|thanks|thank you)$/i, "")
+      .replace(/^[\s,]+|[\s,]+$/g, "");
+    if (next === current) break;
+    current = next;
+  }
+  return current;
+};
+
+const APPROVAL_ALWAYS_REPLY =
+  /^(?:(?:always|permanently)(?:\s+(?:allow|approve|accept|yes))?|(?:allow|approve|accept)\s+(?:always|permanently)|never ask(?:\s+again)?|don'?t ask(?:\s+again)?|(?:always|permanently)[\s,]+(?:yes|allow|approve|accept))$/i;
+const APPROVAL_SESSION_REPLY =
+  /^(?:(?:allow|approve|accept)(?:\s+(?:it|this|that))?[\s,]+(?:for\s+)?(?:this\s+)?session|(?:for\s+)?(?:this\s+)?session)$/i;
+const APPROVAL_CONDITIONAL_REPLY =
+  /\b(?:if|unless|except|but|however|though|although|maybe|perhaps|unsure|not sure|not always|i think|i guess|probably|possibly|provided|assuming|as long as|until|before|wait|hold on|later|depends|depending)\b/i;
+const APPROVAL_NEGATIVE_REPLY =
+  /\b(?:decline|reject|deny|denied|block|refuse|veto|unapproved|disallowed|do not|don'?t|never|cannot|can'?t|won'?t|will not|not|no|nope|nah)\b/i;
+const APPROVAL_POSITIVE_REPLY =
+  /^(?:yes|yeah|yep|yup|ok|okay|sure|approve|approved|accept|accepted|allow|allowed|proceed|continue|confirm|confirmed|go ahead|lgtm|looks good|do it|ship it|go for it|yes please)$/i;
 const QUESTION_REPLY = (text: string) =>
-  /\?\s*$/.test(text) ||
+  text.includes("?") ||
   /^(?:can|could|would|will|should|may)\s+(?:you|we|i|it|this|that|they|he|she)\b/i.test(text) ||
   /^(?:is|are|does|did|has|have)\s+(?:it|this|that|there|we|you|i|they|he|she)\b/i.test(text) ||
   /^do\s+(?:you|we|they)\b/i.test(text);
-
-const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const includesPhrase = (text: string, phrase: string) =>
-  new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegex(phrase)}(?=$|[^\\p{L}\\p{N}])`, "iu").test(text);
 
 function mapApprovalReply(
   pending: PendingItemRuntimeRequest,
@@ -191,9 +291,21 @@ function mapApprovalReply(
   const normalized = normalize(text);
   if (normalized.length === 0) return null;
   const options = pending.approvalItem?.options ?? [];
-  const exact = options.find(
-    (option) => normalize(option.label) === normalized || normalize(option.decision) === normalized,
-  );
+  const cleaned = stripTrailingPunctuation(normalized);
+  const bare = stripPoliteAffixes(normalized);
+  const exact = options.find((option) => {
+    const label = stripTrailingPunctuation(normalize(option.label));
+    const value = stripTrailingPunctuation(normalize(optionValue(option)));
+    const decision = normalize(option.decision);
+    return (
+      cleaned === label ||
+      cleaned === value ||
+      cleaned === decision ||
+      bare === label ||
+      bare === value ||
+      bare === decision
+    );
+  });
   if (exact !== undefined) return { decision: exact.decision };
 
   for (const decision of [
@@ -207,31 +319,15 @@ function mapApprovalReply(
       return { decision };
     }
   }
+  if (APPROVAL_ALWAYS_REPLY.test(bare)) return { decision: "acceptAlways" };
+  if (APPROVAL_SESSION_REPLY.test(bare)) return { decision: "acceptForSession" };
   if (QUESTION_REPLY(text)) return null;
-  if (CANCEL_REPLY.test(text)) return { decision: "cancel" };
-  if (DECLINE_REPLY.test(text)) return { decision: "decline" };
-  if (CONDITIONAL_REPLY.test(text)) return null;
-  if (APPROVE_REPLY.test(text)) {
-    if (ALWAYS_REPLY.test(text)) return { decision: "acceptAlways" };
-    if (SESSION_REPLY.test(text)) return { decision: "acceptForSession" };
-    const included = options
-      .filter((option) => {
-        const label = normalize(option.label);
-        return label.length > 0 && includesPhrase(normalized, label);
-      })
-      .toSorted((left, right) => normalize(right.label).length - normalize(left.label).length)[0];
-    if (included !== undefined) return { decision: included.decision };
-    return { decision: "accept" };
+  if (APPROVAL_CONDITIONAL_REPLY.test(text)) return null;
+  if (/^(?:cancel|abort|stop)(?:\s+(?:it|this|that|run|the run|everything))?$/i.test(bare)) {
+    return { decision: "cancel" };
   }
-  const included = options
-    .filter((option) => {
-      const label = normalize(option.label);
-      return label.length > 0 && includesPhrase(normalized, label);
-    })
-    .toSorted((left, right) => normalize(right.label).length - normalize(left.label).length)[0];
-  if (included !== undefined && !DECLINE_REPLY.test(text) && !CANCEL_REPLY.test(text)) {
-    return { decision: included.decision };
-  }
+  if (APPROVAL_NEGATIVE_REPLY.test(text)) return { decision: "decline" };
+  if (APPROVAL_POSITIVE_REPLY.test(bare)) return { decision: "accept" };
   const supportsFeedback =
     pending.request.responseCapability.type === "live" &&
     pending.request.responseCapability.supportsFeedback === true;

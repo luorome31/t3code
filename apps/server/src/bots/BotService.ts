@@ -624,6 +624,20 @@ const make = Effect.gen(function* () {
       );
   });
 
+  const readThreadProjectionForReply = Effect.fn("BotService.readThreadProjectionForReply")(
+    function* (threadId: ThreadId) {
+      return yield* threadManagement.getThreadProjection(threadId).pipe(
+        Effect.map((projection) => ({ _tag: "loaded" as const, projection })),
+        Effect.catchCause((cause) =>
+          Effect.logDebug("Could not read a bot thread projection for a reply.", {
+            threadId,
+            cause,
+          }).pipe(Effect.as({ _tag: "failed" as const, cause: Cause.squash(cause) })),
+        ),
+      );
+    },
+  );
+
   const isWaitingItem = (item: Pick<BotItem, "status">) =>
     item.status === "waiting" || item.status === "needs_you";
 
@@ -637,14 +651,20 @@ const make = Effect.gen(function* () {
         if (current === null || !isWaitingItem(current) || current.sourceThreadId === undefined) {
           return;
         }
-        if ((yield* store.findItemRequest(current.id)) !== null) return;
+        const existingAssociation = yield* store.findItemRequest(current.id);
+        if (existingAssociation !== null) {
+          if (existingAssociation.threadId === current.sourceThreadId) return;
+          yield* store
+            .setItemRequestAssociation({ itemId: current.id, association: null })
+            .pipe(Effect.ignore);
+        }
         const projection = yield* readThreadProjection(current.sourceThreadId);
         if (projection === null) return;
-        const associations = yield* store.listItemRequestAssociations();
+        const claims = yield* store.listRuntimeRequestClaims();
         const claimed = new Set(
-          associations
-            .filter((association) => association.item.id !== current.id)
-            .map((association) => association.requestId),
+          claims
+            .filter((claim) => !(claim.ownerKind === "bot" && claim.ownerId === current.id))
+            .map((claim) => claim.requestId),
         );
         const pending = unownedAnswerablePendingRuntimeRequest(projection, claimed);
         if (pending === null) return;
@@ -704,7 +724,53 @@ const make = Effect.gen(function* () {
             );
           };
           const associations = yield* store.listItemRequestAssociations();
+          const claims = yield* store.listRuntimeRequestClaims();
+          const claimOwners = new Map<
+            string,
+            { readonly ownerKind: "bot" | "group"; readonly ownerId: string }
+          >(
+            claims.map(
+              (claim) =>
+                [
+                  `${claim.threadId}\u0000${claim.requestId}`,
+                  { ownerKind: claim.ownerKind, ownerId: claim.ownerId },
+                ] as const,
+            ),
+          );
+          // Repair stale and duplicate associations before resolving requests so one response
+          // cannot advance more than one item.
           for (const association of associations) {
+            if (botId !== undefined && association.item.botId !== botId) continue;
+            const key = `${association.threadId}\u0000${association.requestId}`;
+            const owner = claimOwners.get(key);
+            const valid =
+              association.item.sourceThreadId === association.threadId &&
+              owner?.ownerKind === "bot" &&
+              owner.ownerId === association.item.id;
+            if (valid) continue;
+            yield* itemReplyLocks
+              .withLock(
+                association.item.id,
+                Effect.gen(function* () {
+                  const currentItem = yield* store.findItem(association.item.id);
+                  if (currentItem === null || !isWaitingItem(currentItem)) return;
+                  const currentAssociation = yield* store.findItemRequest(association.item.id);
+                  if (
+                    currentAssociation === null ||
+                    currentAssociation.threadId !== association.threadId ||
+                    currentAssociation.requestId !== association.requestId
+                  ) {
+                    return;
+                  }
+                  yield* store
+                    .setItemRequestAssociation({ itemId: currentItem.id, association: null })
+                    .pipe(Effect.ignore);
+                }),
+              )
+              .pipe(Effect.ignore);
+          }
+          const freshAssociations = yield* store.listItemRequestAssociations();
+          for (const association of freshAssociations) {
             if (botId !== undefined && association.item.botId !== botId) continue;
             yield* itemReplyLocks
               .withLock(
@@ -737,40 +803,9 @@ const make = Effect.gen(function* () {
               )
               .pipe(Effect.ignore);
           }
-          // Keep one item per pending request; repairs associations created before claims.
-          const freshAssociations = yield* store.listItemRequestAssociations();
-          const owners = new Map<string, BotItemId>();
-          for (const association of freshAssociations) {
-            if (botId !== undefined && association.item.botId !== botId) continue;
-            const owner = owners.get(association.requestId);
-            if (owner === undefined) {
-              owners.set(association.requestId, association.item.id);
-              continue;
-            }
-            if (owner === association.item.id) continue;
-            yield* itemReplyLocks
-              .withLock(
-                association.item.id,
-                Effect.gen(function* () {
-                  const currentItem = yield* store.findItem(association.item.id);
-                  if (currentItem === null || !isWaitingItem(currentItem)) return;
-                  const currentAssociation = yield* store.findItemRequest(association.item.id);
-                  if (
-                    currentAssociation === null ||
-                    currentAssociation.threadId !== association.threadId ||
-                    currentAssociation.requestId !== association.requestId
-                  ) {
-                    return;
-                  }
-                  yield* store
-                    .setItemRequestAssociation({ itemId: currentItem.id, association: null })
-                    .pipe(Effect.ignore);
-                }),
-              )
-              .pipe(Effect.ignore);
-          }
+          const freshClaims = yield* store.listRuntimeRequestClaims();
+          const claimed = new Set(freshClaims.map((claim) => claim.requestId));
           const items = (yield* store.listItems(botId === undefined ? {} : { botId })).items;
-          const claimed = new Set(owners.keys());
           for (const item of items) {
             if (!isWaitingItem(item)) continue;
             yield* itemReplyLocks
@@ -1012,13 +1047,61 @@ const make = Effect.gen(function* () {
     const activeRuns = (yield* store.listRuns({ botId: input.botId, limit: 200 })).runs.filter(
       (run) => activeRunStatuses.has(run.status) && run.threadId !== undefined,
     );
-    const threadIds = new Set(activeRuns.map((run) => run.threadId as ThreadId));
-    for (const threadId of threadIds) {
+    const runsByThread = new Map<ThreadId, Set<string>>();
+    for (const run of activeRuns) {
+      if (run.threadId === undefined || run.sourceMessageId === undefined) continue;
+      const threadId = run.threadId as ThreadId;
+      const sourceMessageIds = runsByThread.get(threadId) ?? new Set<string>();
+      sourceMessageIds.add(run.sourceMessageId);
+      runsByThread.set(threadId, sourceMessageIds);
+    }
+    for (const [threadId, sourceMessageIds] of runsByThread) {
+      const records = yield* threadManagement
+        .getProjectThreadRecords({ projectId: bot.homeProjectId, threadId }, ["runs"])
+        .pipe(
+          Effect.map((projection) => projection.runs),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not read work for a deleted bot's thread.", {
+              botId: input.botId,
+              threadId,
+              cause,
+            }).pipe(Effect.as(null)),
+          ),
+        );
+      if (records === null) continue;
+      const ownedRuns = records.filter((run) => sourceMessageIds.has(run.userMessageId));
+      for (const run of ownedRuns) {
+        if (run.status !== "queued") continue;
+        yield* threadManagement
+          .dispatch({
+            type: "queued-run.cancel",
+            commandId: CommandId.make(`bot-deleted:${yield* random.uuidV4()}:${run.id}`),
+            threadId,
+            runId: run.id,
+          })
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not cancel queued work for a deleted bot.", {
+                botId: input.botId,
+                threadId,
+                runId: run.id,
+                cause,
+              }),
+            ),
+          );
+      }
+      const latestActive = records
+        .filter((run) => ThreadManagementService.isActiveRun(run))
+        .toSorted((left, right) => right.ordinal - left.ordinal)[0];
+      if (latestActive === undefined || !ownedRuns.some((run) => run.id === latestActive.id)) {
+        continue;
+      }
       yield* threadManagement
         .interruptThread({
           projectId: bot.homeProjectId,
           commandId: CommandId.make(`bot-deleted:${yield* random.uuidV4()}`),
           threadId,
+          runId: latestActive.id,
           reason: "Bot was deleted.",
         })
         .pipe(
@@ -1630,21 +1713,32 @@ const make = Effect.gen(function* () {
             return yield* new BotError({ reason: "invalid_item", botId: item.botId });
           }
           const text = input.text.trim();
+          const claims = yield* store.listRuntimeRequestClaims();
           const storedAssociation = yield* store.findItemRequest(item.id);
           const association =
             storedAssociation !== null &&
-            (yield* store.listItemRequestAssociations()).some(
-              (candidate) =>
-                candidate.item.id !== item.id &&
-                candidate.requestId === storedAssociation.requestId,
+            storedAssociation.threadId === item.sourceThreadId &&
+            !claims.some(
+              (claim) =>
+                claim.threadId === storedAssociation.threadId &&
+                claim.requestId === storedAssociation.requestId &&
+                !(claim.ownerKind === "bot" && claim.ownerId === item.id),
             )
-              ? null
-              : storedAssociation;
+              ? storedAssociation
+              : null;
           let pending = null as ReturnType<typeof answerablePendingRuntimeRequest>;
           let requestThreadId: ThreadId | undefined;
           let associatedStatus: string | null = null;
           if (association !== null) {
-            const projection = yield* readThreadProjection(association.threadId);
+            const read = yield* readThreadProjectionForReply(association.threadId);
+            if (read._tag === "failed") {
+              return yield* new BotError({
+                reason: "reply_failed",
+                botId: item.botId,
+                cause: read.cause,
+              });
+            }
+            const projection = read.projection;
             const request = projection?.runtimeRequests.find(
               (candidate) => candidate.id === association.requestId,
             );
@@ -1661,13 +1755,20 @@ const make = Effect.gen(function* () {
               associatedStatus = request.status;
             }
           } else if (item.sourceThreadId !== undefined) {
-            const projection = yield* readThreadProjection(item.sourceThreadId);
+            const read = yield* readThreadProjectionForReply(item.sourceThreadId);
+            if (read._tag === "failed") {
+              return yield* new BotError({
+                reason: "reply_failed",
+                botId: item.botId,
+                cause: read.cause,
+              });
+            }
+            const projection = read.projection;
             if (projection !== null) {
-              const associations = yield* store.listItemRequestAssociations();
               const claimed = new Set(
-                associations
-                  .filter((candidate) => candidate.item.id !== item.id)
-                  .map((candidate) => candidate.requestId),
+                claims
+                  .filter((claim) => !(claim.ownerKind === "bot" && claim.ownerId === item.id))
+                  .map((claim) => claim.requestId),
               );
               pending = unownedAnswerablePendingRuntimeRequest(projection, claimed);
               if (pending !== null) requestThreadId = item.sourceThreadId;
@@ -3382,6 +3483,7 @@ const make = Effect.gen(function* () {
     return yield* Effect.gen(function* () {
       for (const [index, task] of input.tasks.entries()) {
         const taskId = taskIds[index]!;
+        if (existingTaskIds.has(taskId)) continue;
         yield* scheduledTasks
           .upsert({
             id: taskId,
@@ -3401,7 +3503,7 @@ const make = Effect.gen(function* () {
                 : new BotError({ reason: "storage", botId: input.bot.id, cause }),
             ),
           );
-        if (!existingTaskIds.has(taskId)) createdTaskIds.push(taskId);
+        createdTaskIds.push(taskId);
       }
       return taskIds;
     }).pipe(

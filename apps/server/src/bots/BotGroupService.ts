@@ -53,6 +53,8 @@ import {
   type BotGroupUpsertServiceInput,
   type BotId,
   type OrchestrationV2ThreadProjection,
+  type ScheduledTask,
+  type ScheduledTaskListResult,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -61,6 +63,7 @@ import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -224,6 +227,20 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const readThreadProjectionForReply = Effect.fn("BotGroupService.readThreadProjectionForReply")(
+    function* (threadId: ThreadId) {
+      return yield* threadManagement.getThreadProjection(threadId).pipe(
+        Effect.map((projection) => ({ _tag: "loaded" as const, projection })),
+        Effect.catchCause((cause) =>
+          Effect.logDebug("Could not read a bot group item thread projection for a reply.", {
+            threadId,
+            cause,
+          }).pipe(Effect.as({ _tag: "failed" as const, cause: Cause.squash(cause) })),
+        ),
+      );
+    },
+  );
+
   const isWaitingGroupItem = (item: Pick<BotGroupItem, "status">) =>
     item.status === "waiting" || item.status === "needs_you";
 
@@ -241,14 +258,20 @@ const make = Effect.gen(function* () {
         ) {
           return;
         }
-        if ((yield* groups.findItemRequest(current.id)) !== null) return;
+        const existingAssociation = yield* groups.findItemRequest(current.id);
+        if (existingAssociation !== null) {
+          if (existingAssociation.threadId === current.sourceThreadId) return;
+          yield* groups
+            .setItemRequestAssociation({ itemId: current.id, association: null })
+            .pipe(Effect.ignore);
+        }
         const projection = yield* readThreadProjection(current.sourceThreadId);
         if (projection === null) return;
-        const associations = yield* groups.listItemRequestAssociations();
+        const claims = yield* groups.listRuntimeRequestClaims();
         const claimed = new Set(
-          associations
-            .filter((association) => association.item.id !== current.id)
-            .map((association) => association.requestId),
+          claims
+            .filter((claim) => !(claim.ownerKind === "group" && claim.ownerId === current.id))
+            .map((claim) => claim.requestId),
         );
         const pending = unownedAnswerablePendingRuntimeRequest(projection, claimed);
         if (pending === null) return;
@@ -309,7 +332,52 @@ const make = Effect.gen(function* () {
           );
         };
         const associations = yield* groups.listItemRequestAssociations();
+        const claims = yield* groups.listRuntimeRequestClaims();
+        const claimOwners = new Map<
+          string,
+          { readonly ownerKind: "bot" | "group"; readonly ownerId: string }
+        >(
+          claims.map(
+            (claim) =>
+              [
+                `${claim.threadId}\u0000${claim.requestId}`,
+                { ownerKind: claim.ownerKind, ownerId: claim.ownerId },
+              ] as const,
+          ),
+        );
+        // Repair stale and duplicate associations before resolving requests so one response
+        // cannot advance more than one item.
         for (const association of associations) {
+          const key = `${association.threadId}\u0000${association.requestId}`;
+          const owner = claimOwners.get(key);
+          const valid =
+            association.item.sourceThreadId === association.threadId &&
+            owner?.ownerKind === "group" &&
+            owner.ownerId === association.item.id;
+          if (valid) continue;
+          yield* itemReplyLocks
+            .withLock(
+              association.item.id,
+              Effect.gen(function* () {
+                const currentItem = yield* groups.findItem(association.item.id);
+                if (currentItem === null || !isWaitingGroupItem(currentItem)) return;
+                const currentAssociation = yield* groups.findItemRequest(association.item.id);
+                if (
+                  currentAssociation === null ||
+                  currentAssociation.threadId !== association.threadId ||
+                  currentAssociation.requestId !== association.requestId
+                ) {
+                  return;
+                }
+                yield* groups
+                  .setItemRequestAssociation({ itemId: currentItem.id, association: null })
+                  .pipe(Effect.ignore);
+              }),
+            )
+            .pipe(Effect.ignore);
+        }
+        const freshAssociations = yield* groups.listItemRequestAssociations();
+        for (const association of freshAssociations) {
           yield* itemReplyLocks
             .withLock(
               association.item.id,
@@ -341,38 +409,9 @@ const make = Effect.gen(function* () {
             )
             .pipe(Effect.ignore);
         }
-        const freshAssociations = yield* groups.listItemRequestAssociations();
-        const owners = new Map<string, BotGroupItemId>();
-        for (const association of freshAssociations) {
-          const owner = owners.get(association.requestId);
-          if (owner === undefined) {
-            owners.set(association.requestId, association.item.id);
-            continue;
-          }
-          if (owner === association.item.id) continue;
-          yield* itemReplyLocks
-            .withLock(
-              association.item.id,
-              Effect.gen(function* () {
-                const currentItem = yield* groups.findItem(association.item.id);
-                if (currentItem === null || !isWaitingGroupItem(currentItem)) return;
-                const currentAssociation = yield* groups.findItemRequest(association.item.id);
-                if (
-                  currentAssociation === null ||
-                  currentAssociation.threadId !== association.threadId ||
-                  currentAssociation.requestId !== association.requestId
-                ) {
-                  return;
-                }
-                yield* groups
-                  .setItemRequestAssociation({ itemId: currentItem.id, association: null })
-                  .pipe(Effect.ignore);
-              }),
-            )
-            .pipe(Effect.ignore);
-        }
+        const freshClaims = yield* groups.listRuntimeRequestClaims();
+        const claimed = new Set(freshClaims.map((claim) => claim.requestId));
         const items = (yield* groups.listItems({})).items;
-        const claimed = new Set(owners.keys());
         for (const item of items) {
           if (!isWaitingGroupItem(item)) continue;
           yield* itemReplyLocks
@@ -723,12 +762,43 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const buildRoomView = Effect.fn("BotGroupService.buildRoomView")(function* (room: BotGroupRoom) {
-    const group = yield* groups.findGroup(room.groupId);
-    const memberIds = group?.memberBotIds ?? [];
+  interface RoomViewGroupData {
+    readonly memberBotIds: ReadonlyArray<BotId>;
+    readonly items: ReadonlyArray<BotGroupItem>;
+    readonly handoffs: ReadonlyArray<BotGroupRoomView["handoffs"][number]>;
+    readonly tasks: ReadonlyArray<ScheduledTask>;
+  }
+
+  const loadRoomViewGroupData = Effect.fn("BotGroupService.loadRoomViewGroupData")(function* (
+    groupId: BotGroupId,
+  ) {
+    const group = yield* groups.findGroup(groupId);
+    const { items, handoffs } = yield* groups.listItems({ groupId });
+    const scheduled = Option.getOrUndefined(scheduledTasks);
+    const tasks =
+      scheduled === undefined
+        ? []
+        : (yield* scheduled
+            .list({
+              groupId,
+              capabilities: ["cron", "rrule", "precheck"],
+            })
+            .pipe(Effect.mapError((cause) => new BotError({ reason: "storage", cause })))).tasks;
+    return {
+      memberBotIds: group?.memberBotIds ?? [],
+      items,
+      handoffs,
+      tasks,
+    } satisfies RoomViewGroupData;
+  });
+
+  const buildRoomView = Effect.fn("BotGroupService.buildRoomView")(function* (
+    room: BotGroupRoom,
+    groupData: RoomViewGroupData,
+  ) {
     const runs = (yield* bots.listRuns({ groupId: room.groupId, roomId: room.id, limit: 200 }))
       .runs;
-    const memberStates = memberIds.map((botId) => {
+    const memberStates = groupData.memberBotIds.map((botId) => {
       const botRuns = runs.filter((run) => run.botId === botId);
       const active = botRuns.find((run) => activeStatuses.has(run.status));
       if (active !== undefined) {
@@ -742,27 +812,17 @@ const make = Effect.gen(function* () {
       }
       return { botId, status: "idle" as const };
     });
-    const { items: allItems, handoffs: allHandoffs } = yield* groups.listItems({
-      groupId: room.groupId,
-    });
-    const items = allItems.filter((item) => item.roomId === undefined || item.roomId === room.id);
+    const items = groupData.items.filter(
+      (item) => item.roomId === undefined || item.roomId === room.id,
+    );
     const itemIds = new Set(items.map((item) => item.id));
-    const handoffs = allHandoffs.filter((handoff) => itemIds.has(handoff.itemId));
-    const scheduled = Option.getOrUndefined(scheduledTasks);
-    const automations =
-      scheduled === undefined
-        ? []
-        : (yield* scheduled
-            .list({
-              groupId: room.groupId,
-              capabilities: ["cron", "rrule", "precheck"],
-            })
-            .pipe(Effect.mapError((cause) => new BotError({ reason: "storage", cause })))).tasks
-            .filter((task) => task.roomId === undefined || task.roomId === room.id)
-            .map((task) => {
-              const { webhook: _webhook, ...rest } = task;
-              return rest;
-            });
+    const handoffs = groupData.handoffs.filter((handoff) => itemIds.has(handoff.itemId));
+    const automations = groupData.tasks
+      .filter((task) => task.roomId === undefined || task.roomId === room.id)
+      .map((task) => {
+        const { webhook: _webhook, ...rest } = task;
+        return rest;
+      });
     return {
       room,
       memberStates,
@@ -776,9 +836,16 @@ const make = Effect.gen(function* () {
     input: BotGroupRoomListInput,
   ) {
     const { rooms } = yield* groups.listRooms(input);
+    const groupData = new Map<BotGroupId, RoomViewGroupData>();
+    for (const room of rooms) {
+      if (!groupData.has(room.groupId)) {
+        groupData.set(room.groupId, yield* loadRoomViewGroupData(room.groupId));
+      }
+    }
     const views: Array<BotGroupRoomView> = [];
     for (const room of rooms) {
-      views.push(yield* buildRoomView(room));
+      const data = groupData.get(room.groupId);
+      if (data !== undefined) views.push(yield* buildRoomView(room, data));
     }
     return { rooms: views } satisfies BotGroupRoomListResult;
   });
@@ -810,10 +877,6 @@ const make = Effect.gen(function* () {
           Stream.drop(1),
           Stream.map(() => undefined),
         );
-        const botChanges = bots.subscribe().pipe(
-          Stream.drop(1),
-          Stream.map(() => undefined),
-        );
         const runChanges = bots
           .subscribeRuns({
             ...(input.groupId === undefined ? {} : { groupId: input.groupId }),
@@ -833,16 +896,20 @@ const make = Effect.gen(function* () {
                   capabilities: ["cron", "rrule", "precheck"],
                 })
                 .pipe(
+                  Stream.changesWith((left: ScheduledTaskListResult, right) =>
+                    Equal.equals(left, right),
+                  ),
                   Stream.drop(1),
                   Stream.map(() => undefined),
                   Stream.mapError((cause) => new BotError({ reason: "storage", cause })),
                 );
         return Stream.concat(
           Stream.fromEffect(roomViews(input)),
-          Stream.merge(
-            Stream.merge(Stream.merge(roomChanges, botChanges), runChanges),
-            taskChanges,
-          ).pipe(Stream.mapEffect(() => roomViews(input))),
+          Stream.merge(Stream.merge(roomChanges, runChanges), taskChanges).pipe(
+            Stream.mapEffect(() => roomViews(input)),
+          ),
+        ).pipe(
+          Stream.changesWith((left: BotGroupRoomListResult, right) => Equal.equals(left, right)),
         );
       }),
     );
@@ -1394,20 +1461,28 @@ const make = Effect.gen(function* () {
           return yield* new BotError({ reason: "invalid_group_item" });
         }
         const text = input.text.trim();
+        const claims = yield* groups.listRuntimeRequestClaims();
         const storedAssociation = yield* groups.findItemRequest(item.id);
         const association =
           storedAssociation !== null &&
-          (yield* groups.listItemRequestAssociations()).some(
-            (candidate) =>
-              candidate.item.id !== item.id && candidate.requestId === storedAssociation.requestId,
+          storedAssociation.threadId === item.sourceThreadId &&
+          !claims.some(
+            (claim) =>
+              claim.threadId === storedAssociation.threadId &&
+              claim.requestId === storedAssociation.requestId &&
+              !(claim.ownerKind === "group" && claim.ownerId === item.id),
           )
-            ? null
-            : storedAssociation;
+            ? storedAssociation
+            : null;
         let pending = null as ReturnType<typeof answerablePendingRuntimeRequest>;
         let requestThreadId: ThreadId | undefined;
         let associatedStatus: string | null = null;
         if (association !== null) {
-          const projection = yield* readThreadProjection(association.threadId);
+          const read = yield* readThreadProjectionForReply(association.threadId);
+          if (read._tag === "failed") {
+            return yield* new BotError({ reason: "reply_failed", cause: read.cause });
+          }
+          const projection = read.projection;
           const request = projection?.runtimeRequests.find(
             (candidate) => candidate.id === association.requestId,
           );
@@ -1424,13 +1499,16 @@ const make = Effect.gen(function* () {
             associatedStatus = request.status;
           }
         } else if (item.sourceThreadId !== undefined) {
-          const projection = yield* readThreadProjection(item.sourceThreadId);
+          const read = yield* readThreadProjectionForReply(item.sourceThreadId);
+          if (read._tag === "failed") {
+            return yield* new BotError({ reason: "reply_failed", cause: read.cause });
+          }
+          const projection = read.projection;
           if (projection !== null) {
-            const associations = yield* groups.listItemRequestAssociations();
             const claimed = new Set(
-              associations
-                .filter((candidate) => candidate.item.id !== item.id)
-                .map((candidate) => candidate.requestId),
+              claims
+                .filter((claim) => !(claim.ownerKind === "group" && claim.ownerId === item.id))
+                .map((claim) => claim.requestId),
             );
             pending = unownedAnswerablePendingRuntimeRequest(projection, claimed);
             if (pending !== null) requestThreadId = item.sourceThreadId;

@@ -728,7 +728,7 @@ it.effect(
   },
 );
 
-it.effect("keeps previously created template tasks when a repeat schedule save fails", () => {
+it.effect("replaying template creation preserves edits to existing template tasks", () => {
   const upserts: Array<ScheduledTaskUpsertInput> = [];
   const deletedTasks: Array<string> = [];
   const taskState = new Map<string, ScheduledTaskUpsertInput>();
@@ -739,34 +739,30 @@ it.effect("keeps previously created template tasks when a repeat schedule save f
       name: "My Reviewer",
       homeProjectId: projectId,
       modelSelection: botInput.modelSelection,
-      clientRequestId: "template-repeat-failure-1",
+      clientRequestId: "template-replay-edit-1",
     });
-    const failed = yield* service
-      .createFromTemplate({
-        templateId: "code-reviewer",
-        name: "My Reviewer",
-        homeProjectId: projectId,
-        modelSelection: botInput.modelSelection,
-        clientRequestId: "template-repeat-failure-1",
-      })
-      .pipe(Effect.flip);
-    assert.isTrue(isBotError(failed));
-    if (isBotError(failed)) assert.equal(failed.reason, "storage");
-    assert.lengthOf(upserts, 2);
+    const taskId = created.createdTaskIds[0]!;
+    const edited = {
+      ...taskState.get(taskId)!,
+      title: "Edited automation",
+      enabled: true,
+      prompt: "User changed this",
+    };
+    taskState.set(taskId, edited);
+    const repeated = yield* service.createFromTemplate({
+      templateId: "code-reviewer",
+      name: "My Reviewer",
+      homeProjectId: projectId,
+      modelSelection: botInput.modelSelection,
+      clientRequestId: "template-replay-edit-1",
+    });
+    assert.lengthOf(upserts, 1);
     assert.lengthOf(deletedTasks, 0);
-    assert.equal(taskState.size, 1);
-    assert.deepEqual([...taskState.keys()], created.createdTaskIds.map(String));
-    assert.equal((yield* service.find(created.bot.id))?.id, created.bot.id);
-  }).pipe(
-    Effect.provide(
-      testLayer({
-        upserts,
-        deletedTasks,
-        taskState,
-        failUpsertOnCall: 2,
-      }),
-    ),
-  );
+    assert.equal(taskState.get(taskId)?.enabled, true);
+    assert.equal(taskState.get(taskId)?.title, "Edited automation");
+    assert.equal(taskState.get(taskId)?.prompt, "User changed this");
+    assert.deepEqual(repeated.createdTaskIds, created.createdTaskIds);
+  }).pipe(Effect.provide(testLayer({ upserts, deletedTasks, taskState })));
 });
 
 it.effect("rolls back only the tasks created by a failed import schedule save", () => {
