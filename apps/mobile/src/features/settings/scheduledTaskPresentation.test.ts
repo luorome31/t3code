@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import type { ScheduledTask } from "@t3tools/contracts";
+
 import {
   formatNextScheduledTaskRun,
   precheckConfigSummary,
   precheckResultLabel,
+  scheduledTaskScheduleLabel,
 } from "./scheduledTaskPresentation";
 
 // Node re-resolves the default zone when TZ is assigned, so a test can pin the device zone.
@@ -95,5 +98,52 @@ describe("precheck presentation", () => {
     );
     expect(precheckResultLabel({ status: "skipped", exitCode: null })).toBe("Precheck skipped");
     expect(precheckResultLabel({ status: "failed", exitCode: 1 })).toBe("Precheck failed");
+  });
+});
+
+describe("scheduledTaskScheduleLabel", () => {
+  const task = (
+    schedule: ScheduledTask["schedule"],
+    nextRunAt: string | null = null,
+  ): Pick<ScheduledTask, "schedule" | "nextRunAt"> => ({ schedule, nextRunAt });
+
+  it("formats cron and RRULE schedules with their time zone", () => {
+    expect(
+      scheduledTaskScheduleLabel(
+        task(
+          { type: "cron", expression: "0 9 * * 1-5", timeZone: "America/New_York" },
+          "2026-11-02T14:00:00.000Z",
+        ),
+        undefined,
+        undefined,
+        "en-US",
+      ),
+    ).toBe("Cron 0 9 * * 1-5 EST");
+    expect(
+      scheduledTaskScheduleLabel(
+        task({ type: "rrule", expression: "FREQ=WEEKLY;BYDAY=MO;BYHOUR=9" }),
+        "UTC",
+      ),
+    ).toBe("RRULE FREQ=WEEKLY;BYDAY=MO;BYHOUR=9 UTC");
+  });
+
+  it("formats interval, once, and fixed-time schedules", () => {
+    expect(scheduledTaskScheduleLabel(task({ type: "interval", everyMs: 3_600_000 }), "UTC")).toBe(
+      "Every hour",
+    );
+    const time = new Date(2024, 0, 1, 9, 30, 0, 0);
+    expect(
+      scheduledTaskScheduleLabel(
+        task({ type: "fixed_time", timeOfDay: "09:30", weekdays: [1, 2, 3, 4, 5] }),
+        "UTC",
+      ),
+    ).toBe(
+      `Weekdays at ${time.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} UTC`,
+    );
+    const once = scheduledTaskScheduleLabel(
+      task({ type: "once", runAt: "2026-01-02T15:04:00.000Z" }),
+      undefined,
+    );
+    expect(once).toContain("Once,");
   });
 });

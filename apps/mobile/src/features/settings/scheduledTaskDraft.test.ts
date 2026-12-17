@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  BotGroupId,
+  BotGroupRoomId,
+  BotId,
   DEFAULT_SERVER_SETTINGS,
   type ServerConfig,
   ProviderDriverKind,
@@ -469,5 +472,16 @@ describe("scheduled task worktree base", () => {
       editDraft({ ...rootTask, workspaceStrategy: { type: "worktree", baseRef: "release" } })
         .baseRef,
     ).toBe("release");
+  });
+
+  it("keeps bot group binding on the draft so group tasks stay scoped when edited", () => {
+    const groupId = BotGroupId.make("group-a");
+    const roomId = BotGroupRoomId.make("room-a");
+    const botId = BotId.make("ada");
+    const draft = editDraft({ ...rootTask, groupId, roomId, botId });
+    expect(draft.groupId).toBe(groupId);
+    expect(draft.roomId).toBe(roomId);
+    expect(draft.botId).toBe(botId);
+    expect(hasScheduledTaskDraftChanges(draft, { ...draft, groupId: null })).toBe(true);
   });
 });

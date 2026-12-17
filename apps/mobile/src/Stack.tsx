@@ -125,6 +125,11 @@ import {
 import { SettingsBotsRouteScreen } from "./features/settings/SettingsBotsRouteScreen";
 import { SettingsBotHomeRouteScreen } from "./features/settings/SettingsBotHomeRouteScreen";
 import {
+  SettingsBotGroupEditRouteScreen,
+  SettingsBotGroupsRouteScreen,
+} from "./features/settings/SettingsBotGroupsRouteScreen";
+import { SettingsBotGroupWorkspaceRouteScreen } from "./features/settings/SettingsBotGroupWorkspaceRouteScreen";
+import {
   SettingsBotImportRouteScreen,
   SettingsBotTemplatesRouteScreen,
 } from "./features/settings/BotTemplateImportScreens";
@@ -206,6 +211,9 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsBotHome: msg("Bot home"),
   SettingsBotTemplates: msg("Create from template"),
   SettingsBotImport: msg("Import bot folder"),
+  SettingsBotGroups: msg("Bot groups"),
+  SettingsBotGroupEdit: msg("Bot group"),
+  SettingsBotGroupWorkspace: msg("Bot group"),
   SettingsScheduledTaskBranch: msg("Base branch"),
   SettingsScheduledTaskThread: msg("Destination"),
   SettingsClientStorage: msg("Client Storage"),
@@ -406,6 +414,20 @@ const SETTINGS_SCREENS = {
   }),
   SettingsBotImport: createNativeStackScreen({
     screen: SettingsBotImportRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsBotGroups: createNativeStackScreen({
+    screen: SettingsBotGroupsRouteScreen,
+    linking: "settings/bot-groups",
+    options: settingsPage(),
+  }),
+  SettingsBotGroupEdit: createNativeStackScreen({
+    screen: SettingsBotGroupEditRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsBotGroupWorkspace: createNativeStackScreen({
+    screen: SettingsBotGroupWorkspaceRouteScreen,
+    linking: "settings/bot-groups/:environmentId/:groupId",
     options: settingsPage(),
   }),
   SettingsScheduledTaskNew: createNativeStackScreen({

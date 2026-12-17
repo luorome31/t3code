@@ -50,7 +50,24 @@ vi.mock("../../components/ui/AppText", () => ({
 vi.mock("../../components/EnvironmentMachineSymbol", () => ({
   EnvironmentMachineSymbol: () => null,
 }));
-vi.mock("../../components/ui/ListRow", () => ({ ListRow: () => null }));
+vi.mock("../../components/ui/ListRow", () => ({
+  ListRow: ({
+    label,
+    description,
+    onPress,
+  }: {
+    readonly label: string;
+    readonly description?: string;
+    readonly onPress: () => void;
+  }) => (
+    <div>
+      <button type="button" onClick={onPress}>
+        {label}
+      </button>
+      {description ? <span>{description}</span> : null}
+    </div>
+  ),
+}));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
 vi.mock("./components/SettingsScreen", () => ({
   SettingsScreen: ({
@@ -68,18 +85,20 @@ vi.mock("./components/SettingsScreen", () => ({
     } | null)[];
   }) => (
     <div>
-      {(menus ?? []).flatMap((menu) => menu?.items ?? []).map((item) =>
-        item.title && item.onPress ? (
-          <button
-            key={item.id}
-            type="button"
-            disabled={Boolean(item.disabled)}
-            onClick={item.onPress}
-          >
-            {item.title}
-          </button>
-        ) : null,
-      )}
+      {(menus ?? [])
+        .flatMap((menu) => menu?.items ?? [])
+        .map((item) =>
+          item.title && item.onPress ? (
+            <button
+              key={item.id}
+              type="button"
+              disabled={Boolean(item.disabled)}
+              onClick={item.onPress}
+            >
+              {item.title}
+            </button>
+          ) : null,
+        )}
       {children}
     </div>
   ),
@@ -100,7 +119,11 @@ vi.mock("./components/SettingsSection", () => ({
 }));
 vi.mock("./components/SettingsSwitchRow", () => ({ SettingsSwitchRow: () => null }));
 vi.mock("./components/SettingsEnvironmentFilterHeader", () => ({
-  useSettingsEnvironmentMenu: () => ({ title: "Filter", icon: "line.3.horizontal.decrease", items: [] }),
+  useSettingsEnvironmentMenu: () => ({
+    title: "Filter",
+    icon: "line.3.horizontal.decrease",
+    items: [],
+  }),
 }));
 vi.mock("./settings-environment-filter", () => ({
   useSettingsEnvironmentFilter: () => mocks.filter,
@@ -171,6 +194,15 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
+});
+
+describe("bots screen navigation", () => {
+  it("opens bot groups from the Bots screen", () => {
+    render();
+
+    act(() => button("Bot groups").click());
+    expect(mocks.navigate).toHaveBeenCalledWith("SettingsBotGroups");
+  });
 });
 
 describe("bots screen add bot menu", () => {

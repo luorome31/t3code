@@ -11,6 +11,9 @@ import {
   scheduledTaskThreadMode,
 } from "@t3tools/contracts";
 import type {
+  BotGroupId,
+  BotGroupRoomId,
+  BotId,
   ModelSelection,
   ServerConfig,
   ProjectId,
@@ -382,6 +385,9 @@ export type ScheduledTaskDraft = {
   readonly enabled: boolean;
   readonly startFromOrigin: boolean;
   readonly runtimeMode: RuntimeMode;
+  readonly groupId?: BotGroupId | null;
+  readonly roomId?: BotGroupRoomId | null;
+  readonly botId?: BotId | null;
 };
 
 function draftSignature(draft: ScheduledTaskDraft): string {
@@ -389,6 +395,9 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.title,
     draft.prompt,
     draft.projectId,
+    draft.groupId ?? null,
+    draft.roomId ?? null,
+    draft.botId ?? null,
     draft.threadId,
     draft.modelSelection?.instanceId,
     draft.modelSelection?.model,
@@ -490,6 +499,9 @@ export function editDraft(task: ScheduledTask): ScheduledTaskDraft {
     title: task.title,
     prompt: task.prompt,
     projectId: task.projectId,
+    groupId: task.groupId ?? null,
+    roomId: task.roomId ?? null,
+    botId: task.botId ?? null,
     threadId: task.threadId,
     modelSelection: task.modelSelection,
     modelSelectionIsExplicit: true,

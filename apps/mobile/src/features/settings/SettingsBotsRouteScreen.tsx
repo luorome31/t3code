@@ -36,6 +36,7 @@ type SettingsBotRoutes = {
   };
   SettingsBotTemplates: undefined;
   SettingsBotImport: undefined;
+  SettingsBotGroups: undefined;
 };
 
 export function SettingsBotsRouteScreen() {
@@ -89,6 +90,16 @@ export function SettingsBotsRouteScreen() {
         contentContainerClassName="gap-5 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        <SettingsSection>
+          <ListRow
+            icon="robot"
+            label={gt("Bot groups")}
+            description={gt(
+              "Run several local bots in shared rooms with shared items and automations.",
+            )}
+            onPress={() => navigation.navigate("SettingsBotGroups")}
+          />
+        </SettingsSection>
         {visibleEnvironments.length > 0 ? (
           visibleEnvironments.map((environment) => (
             <EnvironmentBots

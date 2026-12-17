@@ -33,6 +33,8 @@ const reactTests = [
   "src/features/settings/SettingsBotHomeRouteScreen.test.tsx",
   "src/features/settings/BotTemplateImportScreens.test.tsx",
   "src/features/settings/SettingsBotsRouteScreen.test.tsx",
+  "src/features/settings/SettingsBotGroupsRouteScreen.test.tsx",
+  "src/features/settings/SettingsBotGroupWorkspaceRouteScreen.test.tsx",
   "src/features/settings/components/BranchNamingSettings.test.tsx",
   "src/features/settings/components/SettingsDragHandle.test.tsx",
   "src/features/threads/ThreadMarkdownImage.test.tsx",

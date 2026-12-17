@@ -993,6 +993,9 @@ function TaskForm({
         clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode,
       interactionMode: draft.task?.interactionMode ?? "default",
       creationSource: draft.task?.creationSource ?? "mobile",
+      ...(draft.groupId != null
+        ? { groupId: draft.groupId, roomId: draft.roomId ?? null, botId: draft.botId ?? null }
+        : {}),
     };
     submissionPending.current = true;
     setSaving(true);
