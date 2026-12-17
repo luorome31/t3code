@@ -362,6 +362,30 @@ describe("RRULE schedules", () => {
         ),
       ),
     ).toBe("2028-02-29T00:00:00.000Z");
+    expect(
+      isoUtc(
+        nextScheduledRunAt(
+          { type: "rrule", expression: "FREQ=YEARLY;BYDAY=MO;BYHOUR=9", timeZone: "UTC" },
+          zoned({ year: 2026, month: 2, day: 1, hour: 10 }, "UTC"),
+        ),
+      ),
+    ).toBe("2026-02-02T09:00:00.000Z");
+    expect(
+      isoUtc(
+        nextScheduledRunAt(
+          { type: "rrule", expression: "FREQ=YEARLY;BYMONTHDAY=15;BYHOUR=9", timeZone: "UTC" },
+          zoned({ year: 2026, month: 1, day: 16 }, "UTC"),
+        ),
+      ),
+    ).toBe("2026-02-15T09:00:00.000Z");
+    expect(
+      isoUtc(
+        nextScheduledRunAt(
+          { type: "rrule", expression: "FREQ=YEARLY;BYHOUR=9", timeZone: "UTC" },
+          zoned({ year: 2026, month: 2, day: 1 }, "UTC"),
+        ),
+      ),
+    ).toBe("2027-01-01T09:00:00.000Z");
     const daily = nextScheduledRunAt(
       { type: "rrule", expression: "FREQ=DAILY;INTERVAL=2;BYHOUR=10", timeZone: "UTC" },
       zoned({ year: 2026, month: 11, day: 2, hour: 11 }, "UTC"),

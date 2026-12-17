@@ -184,7 +184,9 @@ function matchesMonthRules(date: CivilDate, expression: RruleExpression): boolea
 }
 
 function matchesRruleDay(expression: RruleExpression, date: CivilDate): boolean {
-  const allowedMonths = expression.byMonth ?? (expression.freq === "YEARLY" ? [1] : null);
+  const yearlyDefaultsToJanuaryFirst =
+    expression.freq === "YEARLY" && expression.byMonthDay === null && expression.byDay === null;
+  const allowedMonths = expression.byMonth ?? (yearlyDefaultsToJanuaryFirst ? [1] : null);
   if (allowedMonths !== null && !allowedMonths.includes(date.month)) return false;
   const weekday = civilWeekday(date);
   const dayIndex = civilDayIndex(date);
