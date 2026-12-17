@@ -6,19 +6,35 @@ import {
   ScheduledTaskId,
   type ScheduledTask,
 } from "@t3tools/contracts";
+import { SCHEDULED_TASK_CLIENT_CAPABILITIES } from "@t3tools/client-runtime/scheduled-task-capabilities";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+type TextInputProps = {
+  readonly accessibilityLabel?: string;
+  readonly value?: string;
+  readonly onChangeText?: (value: string) => void;
+};
+
 const { Children, mocks } = vi.hoisted(() => ({
   Children: ({ children }: { children?: ReactNode }) => children,
-  mocks: { upsert: vi.fn(), alert: vi.fn(), tasks: [] as ScheduledTask[] },
+  mocks: {
+    upsert: vi.fn(),
+    alert: vi.fn(),
+    tasks: [] as ScheduledTask[],
+    taskListInputs: [] as unknown[],
+    inputs: new Map<string, TextInputProps>(),
+  },
 }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   View: Children,
-  TextInput: () => null,
+  TextInput: (props: TextInputProps) => {
+    mocks.inputs.set(props.accessibilityLabel ?? "", props);
+    return null;
+  },
   Pressable: ({ children, onPress }: { children?: ReactNode; onPress: () => void }) => (
     <button onClick={onPress}>{children}</button>
   ),
@@ -89,12 +105,16 @@ vi.mock("../../components/ui/SegmentedControl", () => ({
 }));
 vi.mock("../../components/ui/ThemedSwitch", () => ({
   ThemedSwitch: ({
+    accessibilityLabel,
     value,
     onValueChange,
   }: {
+    accessibilityLabel?: string;
     value: boolean;
     onValueChange: (value: boolean) => void;
-  }) => <button onClick={() => onValueChange(!value)}>Toggle enabled</button>,
+  }) => (
+    <button onClick={() => onValueChange(!value)}>{accessibilityLabel ?? "Toggle enabled"}</button>
+  ),
 }));
 vi.mock("../../state/entities", () => ({
   useProjects: () => [
@@ -127,7 +147,10 @@ vi.mock("../../state/session", () => ({
 }));
 vi.mock("../../state/server", () => ({
   serverEnvironment: {
-    scheduledTasksLive: () => ({}),
+    scheduledTasksLive: ({ input }: { readonly input: unknown }) => {
+      mocks.taskListInputs.push(input);
+      return {};
+    },
     upsertScheduledTask: { permissionAtom: () => Atom.make(true) },
   },
 }));
@@ -156,6 +179,8 @@ beforeEach(() => {
   mocks.alert.mockReset();
   mocks.upsert.mockReset();
   mocks.upsert.mockResolvedValue({ _tag: "Success" });
+  mocks.taskListInputs = [];
+  mocks.inputs.clear();
   const task: ScheduledTask = {
     id: ScheduledTaskId.make("task"),
     title: "Task",
@@ -207,6 +232,16 @@ function button(label: string) {
   if (!element) throw new Error(`Missing button: ${label}`);
   return element;
 }
+function textInput(label: string): TextInputProps {
+  const props = mocks.inputs.get(label);
+  if (!props) throw new Error(`Missing text input: ${label}`);
+  return props;
+}
+function changeText(label: string, value: string) {
+  const props = textInput(label);
+  if (!props.onChangeText) throw new Error(`Text input is read-only: ${label}`);
+  props.onChangeText(value);
+}
 describe("scheduled task batched edits", () => {
   it("submits the selected interval when saved before React commits", async () => {
     await act(async () => {
@@ -226,7 +261,7 @@ describe("scheduled task batched edits", () => {
   it("retains the interval when enabled changes before React commits", async () => {
     act(() => {
       button("Interval").click();
-      button("Toggle enabled").click();
+      button("Task enabled").click();
     });
     expect(appAtomRegistry.get(scheduledTaskEditorSessionAtom)?.current?.draft.schedule.mode).toBe(
       "interval",
@@ -266,5 +301,106 @@ describe("scheduled task batched edits", () => {
       environmentId: "target",
       draft: { projectId: "target-project", schedule: { mode: "interval" } },
     });
+  });
+
+  it("negotiates capabilities and saves a cron schedule with a time zone", async () => {
+    act(() => button("Cron").click());
+    act(() => changeText("Cron expression", "0 9 * * 1-5"));
+    act(() => changeText("Time zone", "Europe/Berlin"));
+    await act(async () => button("Save changes").click());
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expect(mocks.upsert).toHaveBeenCalledWith({
+      environmentId: "environment",
+      input: expect.objectContaining({
+        id: "task",
+        requireExisting: true,
+        schedule: { type: "cron", expression: "0 9 * * 1-5", timeZone: "Europe/Berlin" },
+        capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
+      }),
+    });
+    expect(mocks.taskListInputs).toContainEqual({
+      capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
+    });
+  });
+
+  it("saves an RRULE schedule and validates bad expressions before upsert", async () => {
+    act(() => button("RRULE").click());
+    act(() => changeText("RRULE expression", "FREQ=WEEKLY"));
+    await act(async () => button("Save changes").click());
+    expect(mocks.alert).toHaveBeenCalledWith(
+      "Invalid RRULE schedule",
+      expect.stringContaining("FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9"),
+    );
+    expect(mocks.upsert).not.toHaveBeenCalled();
+
+    mocks.alert.mockReset();
+    act(() => changeText("RRULE expression", "FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9"));
+    act(() => changeText("Time zone", "America/New_York"));
+    await act(async () => button("Save changes").click());
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expect(mocks.upsert).toHaveBeenCalledWith({
+      environmentId: "environment",
+      input: expect.objectContaining({
+        schedule: {
+          type: "rrule",
+          expression: "FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9",
+          timeZone: "America/New_York",
+        },
+        capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
+      }),
+    });
+  });
+
+  it("validates and saves precheck settings with capabilities", async () => {
+    act(() => button("Run a precheck command").click());
+    await act(async () => button("Save changes").click());
+    expect(mocks.alert).toHaveBeenCalledWith(
+      "Invalid precheck",
+      "Enter a command to run before each run, or turn precheck off.",
+    );
+    expect(mocks.upsert).not.toHaveBeenCalled();
+
+    mocks.alert.mockReset();
+    act(() => changeText("Command", "test -f ready"));
+    act(() => changeText("Timeout", "5000"));
+    act(() => changeText("Max output", "4096"));
+    await act(async () => button("Save changes").click());
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expect(mocks.upsert).toHaveBeenCalledWith({
+      environmentId: "environment",
+      input: expect.objectContaining({
+        id: "task",
+        requireExisting: true,
+        precheck: { command: "test -f ready", timeoutMs: 5000, maxOutputBytes: 4096 },
+        capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
+      }),
+    });
+  });
+
+  it("shows every precheck issue with optional-field guidance and command limits", async () => {
+    act(() => button("Run a precheck command").click());
+    act(() => changeText("Command", "test -f ready"));
+    act(() => changeText("Timeout", "abc"));
+    act(() => changeText("Max output", "xyz"));
+    expect(container.textContent).toContain(
+      "Enter whole milliseconds from 100 to 300000, or leave blank.",
+    );
+    expect(container.textContent).toContain(
+      "Enter whole bytes from 256 to 65536, or leave blank.",
+    );
+    await act(async () => button("Save changes").click());
+    expect(mocks.alert).toHaveBeenCalledWith(
+      "Invalid precheck",
+      "Enter whole milliseconds from 100 to 300000, or leave blank.\nEnter whole bytes from 256 to 65536, or leave blank.",
+    );
+    expect(mocks.upsert).not.toHaveBeenCalled();
+
+    mocks.alert.mockReset();
+    act(() => changeText("Command", "a".repeat(4001)));
+    act(() => changeText("Timeout", ""));
+    act(() => changeText("Max output", ""));
+    expect(container.textContent).toContain("Use at most 4000 characters.");
+    await act(async () => button("Save changes").click());
+    expect(mocks.alert).toHaveBeenCalledWith("Invalid precheck", "Use at most 4000 characters.");
   });
 });

@@ -1,6 +1,7 @@
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
+import { SCHEDULED_TASK_CLIENT_CAPABILITIES } from "@t3tools/client-runtime/scheduled-task-capabilities";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
@@ -1819,7 +1820,10 @@ function ThreadAutomationMessageRow(props: {
   const navigation = useNavigation();
   const tasks = useEnvironmentQuery(
     props.scheduledTaskId
-      ? serverEnvironment.scheduledTasksLive({ environmentId: props.environmentId, input: {} })
+      ? serverEnvironment.scheduledTasksLive({
+          environmentId: props.environmentId,
+          input: { capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+        })
       : null,
   );
   const taskTitle = tasks.data?.tasks.find((task) => task.id === props.scheduledTaskId)?.title;

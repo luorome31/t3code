@@ -1,4 +1,5 @@
 import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
+import { SCHEDULED_TASK_CLIENT_CAPABILITIES } from "@t3tools/client-runtime/scheduled-task-capabilities";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -94,7 +95,10 @@ function QueuedRunSender(props: {
   );
   const tasks = useEnvironmentQuery(
     scheduledTaskId
-      ? serverEnvironment.scheduledTasksLive({ environmentId: props.environmentId, input: {} })
+      ? serverEnvironment.scheduledTasksLive({
+          environmentId: props.environmentId,
+          input: { capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+        })
       : null,
   );
   const sender =

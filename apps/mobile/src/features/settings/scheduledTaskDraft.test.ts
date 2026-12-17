@@ -13,6 +13,13 @@ import {
   editDraft,
   scheduledTaskDefaultModel,
   DEFAULT_SCHEDULE,
+  hasScheduledTaskDraftChanges,
+  parseCronDraft,
+  parseRruleDraft,
+  precheckDraftIssue,
+  precheckDraftIssues,
+  precheckFromDraft,
+  precheckInputPatch,
   scheduleDraftForTask,
   scheduleFromDraft,
 } from "./scheduledTaskDraft";
@@ -210,6 +217,225 @@ it("rejects dedupe keys without valid request placeholders", () => {
   expect(
     scheduleFromDraft({ ...DEFAULT_SCHEDULE, mode: "webhook", coalesceKey: "{{body.bad" }),
   ).toBeNull();
+});
+
+describe("cron and rrule schedule drafts", () => {
+  it("round-trips cron and rrule schedules with and without a time zone", () => {
+    const cronDraft = scheduleDraftForTask({
+      schedule: { type: "cron", expression: "0 9 * * 1-5", timeZone: "America/New_York" },
+    });
+    expect(cronDraft.mode).toBe("cron");
+    expect(cronDraft.cronExpression).toBe("0 9 * * 1-5");
+    expect(cronDraft.timeZone).toBe("America/New_York");
+    expect(scheduleFromDraft(cronDraft)).toEqual({
+      type: "cron",
+      expression: "0 9 * * 1-5",
+      timeZone: "America/New_York",
+    });
+    expect(
+      scheduleFromDraft({
+        ...cronDraft,
+        cronExpression: " 0 9 * * 1-5 \n",
+        timeZone: " Europe/Berlin ",
+      }),
+    ).toEqual({ type: "cron", expression: "0 9 * * 1-5", timeZone: "Europe/Berlin" });
+    expect(parseCronDraft({ cronExpression: "0 9 * * 1-5", timeZone: "" })).toEqual({
+      type: "cron",
+      expression: "0 9 * * 1-5",
+    });
+
+    const rruleDraft = scheduleDraftForTask({
+      schedule: { type: "rrule", expression: "FREQ=DAILY;BYHOUR=9" },
+    });
+    expect(rruleDraft.mode).toBe("rrule");
+    expect(rruleDraft.rruleExpression).toBe("FREQ=DAILY;BYHOUR=9");
+    expect(rruleDraft.timeZone).toBe("");
+    expect(scheduleFromDraft(rruleDraft)).toEqual({
+      type: "rrule",
+      expression: "FREQ=DAILY;BYHOUR=9",
+    });
+    expect(
+      parseRruleDraft({
+        rruleExpression: "FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9",
+        timeZone: "Europe/Berlin",
+      }),
+    ).toEqual({
+      type: "rrule",
+      expression: "FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9",
+      timeZone: "Europe/Berlin",
+    });
+  });
+
+  it("rejects invalid expressions and time zones", () => {
+    expect(
+      scheduleFromDraft({ ...DEFAULT_SCHEDULE, mode: "cron", cronExpression: " " }),
+    ).toBeNull();
+    expect(parseCronDraft({ cronExpression: "0 9 * *", timeZone: "" })).toBeNull();
+    expect(parseCronDraft({ cronExpression: "0 9 * * 1-5", timeZone: "Mars/Olympus" })).toBeNull();
+    expect(
+      scheduleFromDraft({
+        ...DEFAULT_SCHEDULE,
+        mode: "rrule",
+        rruleExpression: "FREQ=WEEKLY",
+      }),
+    ).toBeNull();
+    expect(parseRruleDraft({ rruleExpression: "FREQ=WEEKLY", timeZone: "Not/AZone" })).toBeNull();
+  });
+});
+
+describe("scheduled task precheck drafts", () => {
+  const task = {
+    schedule: { type: "fixed_time" as const, timeOfDay: "09:00" },
+    precheck: { command: "test -f ready", timeoutMs: 5000, maxOutputBytes: 4096 },
+  };
+
+  it("round-trips a stored precheck through the editor draft", () => {
+    const draft = scheduleDraftForTask(task);
+    expect(draft.precheckEnabled).toBe(true);
+    expect(draft.precheckCommand).toBe("test -f ready");
+    expect(draft.precheckTimeoutMs).toBe("5000");
+    expect(draft.precheckMaxOutputBytes).toBe("4096");
+    expect(draft.savedPrecheck).toEqual(task.precheck);
+    expect(precheckInputPatch(draft)).toEqual({
+      precheck: { command: "test -f ready", timeoutMs: 5000, maxOutputBytes: 4096 },
+    });
+    expect(precheckInputPatch({ ...draft, precheckEnabled: false })).toEqual({ precheck: null });
+    expect(precheckInputPatch({ ...draft, precheckCommand: "test -f go" })).toEqual({
+      precheck: { command: "test -f go", timeoutMs: 5000, maxOutputBytes: 4096 },
+    });
+    expect(scheduleDraftForTask({ schedule: task.schedule })).toMatchObject({
+      precheckEnabled: false,
+      precheckCommand: "",
+      precheckTimeoutMs: "",
+      precheckMaxOutputBytes: "",
+      savedPrecheck: null,
+    });
+  });
+
+  it("validates command, timeout, and output limits", () => {
+    expect(precheckDraftIssue({ ...DEFAULT_SCHEDULE, precheckEnabled: true })).toBe(
+      "command_required",
+    );
+    expect(
+      precheckDraftIssues({
+        ...DEFAULT_SCHEDULE,
+        precheckEnabled: true,
+        precheckCommand: "",
+        precheckTimeoutMs: "abc",
+        precheckMaxOutputBytes: "xyz",
+      }),
+    ).toEqual(["command_required", "timeout_invalid", "max_output_invalid"]);
+    expect(
+      precheckDraftIssues({
+        ...DEFAULT_SCHEDULE,
+        precheckEnabled: true,
+        precheckCommand: "a".repeat(4001),
+        precheckTimeoutMs: "99",
+      }),
+    ).toEqual(["command_too_long", "timeout_invalid"]);
+    expect(
+      precheckDraftIssue({
+        ...DEFAULT_SCHEDULE,
+        precheckEnabled: true,
+        precheckCommand: "a".repeat(4001),
+      }),
+    ).toBe("command_too_long");
+    for (const timeout of ["99", "300001", "1.5", "abc", "-100"]) {
+      expect(
+        precheckDraftIssue({
+          ...DEFAULT_SCHEDULE,
+          precheckEnabled: true,
+          precheckCommand: "test -f ready",
+          precheckTimeoutMs: timeout,
+        }),
+      ).toBe("timeout_invalid");
+    }
+    for (const output of ["255", "65537", "1.5", "abc"]) {
+      expect(
+        precheckDraftIssue({
+          ...DEFAULT_SCHEDULE,
+          precheckEnabled: true,
+          precheckCommand: "test -f ready",
+          precheckTimeoutMs: "10000",
+          precheckMaxOutputBytes: output,
+        }),
+      ).toBe("max_output_invalid");
+    }
+    expect(
+      precheckDraftIssue({
+        ...DEFAULT_SCHEDULE,
+        precheckEnabled: true,
+        precheckCommand: "test -f ready",
+        precheckTimeoutMs: "100",
+        precheckMaxOutputBytes: "65536",
+      }),
+    ).toBeNull();
+    expect(
+      precheckDraftIssue({
+        ...DEFAULT_SCHEDULE,
+        precheckEnabled: false,
+        precheckCommand: "",
+        precheckTimeoutMs: "not-a-number",
+      }),
+    ).toBeNull();
+  });
+
+  it("omits, clears, or sets precheck fields on upsert", () => {
+    expect(precheckInputPatch(DEFAULT_SCHEDULE)).toEqual({});
+    expect(
+      precheckFromDraft({ ...DEFAULT_SCHEDULE, precheckEnabled: true, precheckCommand: " " }),
+    ).toBeNull();
+    expect(
+      precheckInputPatch({
+        ...DEFAULT_SCHEDULE,
+        precheckEnabled: true,
+        precheckCommand: " test -f ready ",
+      }),
+    ).toEqual({ precheck: { command: "test -f ready" } });
+    expect(
+      precheckInputPatch({
+        ...DEFAULT_SCHEDULE,
+        precheckEnabled: true,
+        precheckCommand: "test -f ready",
+        precheckTimeoutMs: "5000",
+        precheckMaxOutputBytes: "4096",
+      }),
+    ).toEqual({
+      precheck: { command: "test -f ready", timeoutMs: 5000, maxOutputBytes: 4096 },
+    });
+    expect(
+      precheckInputPatch({
+        ...DEFAULT_SCHEDULE,
+        precheckEnabled: false,
+        savedPrecheck: task.precheck,
+      }),
+    ).toEqual({ precheck: null });
+  });
+
+  it("counts cron, rrule, time zone, and precheck changes in the draft signature", () => {
+    const initial = createDraft(ProjectId.make("project"), null);
+    const changed = (patch: Partial<typeof initial.schedule>) => ({
+      ...initial,
+      schedule: { ...initial.schedule, ...patch },
+    });
+    expect(hasScheduledTaskDraftChanges(initial, changed({ mode: "cron" }))).toBe(true);
+    expect(hasScheduledTaskDraftChanges(initial, changed({ cronExpression: "0 9 * * *" }))).toBe(
+      true,
+    );
+    expect(hasScheduledTaskDraftChanges(initial, changed({ rruleExpression: "FREQ=DAILY" }))).toBe(
+      true,
+    );
+    expect(hasScheduledTaskDraftChanges(initial, changed({ timeZone: "UTC" }))).toBe(true);
+    expect(hasScheduledTaskDraftChanges(initial, changed({ precheckEnabled: true }))).toBe(true);
+    expect(hasScheduledTaskDraftChanges(initial, changed({ precheckCommand: "true" }))).toBe(true);
+    expect(hasScheduledTaskDraftChanges(initial, changed({ precheckTimeoutMs: "5000" }))).toBe(
+      true,
+    );
+    expect(hasScheduledTaskDraftChanges(initial, changed({ precheckMaxOutputBytes: "4096" }))).toBe(
+      true,
+    );
+    expect(hasScheduledTaskDraftChanges(initial, initial)).toBe(false);
+  });
 });
 
 describe("scheduled task worktree base", () => {

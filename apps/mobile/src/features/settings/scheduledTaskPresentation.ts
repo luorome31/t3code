@@ -1,3 +1,4 @@
+import type { ScheduledTaskPrecheck, ScheduledTaskPrecheckResult } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -141,4 +142,30 @@ export function formatNextScheduledTaskRun(
     ...zoneOptions,
   });
   return resolve(msg("Next run {date} at {time}", { date, time }));
+}
+
+export function precheckConfigSummary(
+  precheck: ScheduledTaskPrecheck,
+  resolve: MessageResolver = m,
+): string {
+  return resolve(
+    msg("Precheck: {command} · timeout {timeoutMs} ms · max output {maxOutputBytes} bytes", {
+      command: precheck.command,
+      timeoutMs: precheck.timeoutMs,
+      maxOutputBytes: precheck.maxOutputBytes,
+    }),
+  );
+}
+
+export function precheckResultLabel(
+  result: Pick<ScheduledTaskPrecheckResult, "status" | "exitCode">,
+  resolve: MessageResolver = m,
+): string {
+  if (result.status === "succeeded") return resolve(msg("Precheck passed"));
+  if (result.status === "skipped") {
+    return result.exitCode === null
+      ? resolve(msg("Precheck skipped"))
+      : resolve(msg("Precheck skipped (exit {code})", { code: result.exitCode }));
+  }
+  return resolve(msg("Precheck failed"));
 }

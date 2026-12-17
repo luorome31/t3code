@@ -4,7 +4,17 @@ import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
+  SCHEDULED_TASK_PRECHECK_COMMAND_MAX_CHARS,
+  SCHEDULED_TASK_PRECHECK_DEFAULT_MAX_OUTPUT_BYTES,
+  SCHEDULED_TASK_PRECHECK_DEFAULT_TIMEOUT_MS,
+  SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES,
+  SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS,
+  SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES,
+  SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS,
   clampManagedRuntimeMode,
+  isValidIanaTimeZone,
+  parseCronExpression,
+  parseRruleExpression,
   resolveProjectProviderInstanceEnabled,
 } from "@t3tools/contracts";
 import { readEnvironmentScope } from "../../state/session";
@@ -39,6 +49,7 @@ import {
   WEBHOOK_FILTER_OPS,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
+import { SCHEDULED_TASK_CLIENT_CAPABILITIES } from "@t3tools/client-runtime/scheduled-task-capabilities";
 import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import type { MessageResolver } from "../../i18n/messages";
@@ -58,7 +69,7 @@ import {
 import { Menu } from "../../components/ui/Menu";
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { SettingsChoiceChip } from "./components/SettingsChoiceChip";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
@@ -82,9 +93,12 @@ import {
   changeDraftProject,
   editDraft,
   parseIntervalMinutes,
+  precheckDraftIssues,
+  precheckInputPatch,
   scheduledTaskDefaultModel,
   scheduleFromDraft,
   unbindDraftFromThread,
+  type PrecheckDraftIssue,
   type ScheduledTaskDraft as Draft,
 } from "./scheduledTaskDraft";
 import { settingsTargetsForProject } from "./settings-environment-filter.logic";
@@ -100,6 +114,8 @@ import {
 import {
   formatNextScheduledTaskRun,
   formatScheduledTaskInterval,
+  precheckConfigSummary,
+  precheckResultLabel,
 } from "./scheduledTaskPresentation";
 
 type ScheduledTaskRoutes = {
@@ -125,6 +141,14 @@ const THREAD_MODE_LABELS: Record<ScheduledTaskThreadMode, string> = {
   fresh_session: msg("One thread, fresh session"),
 };
 
+const TASK_STATUS_LABELS: Record<ScheduledTask["lastRunStatus"], string> = {
+  never: msg("Never run", { $context: "scheduled task run status" }),
+  running: msg("Running", { $context: "scheduled task run status" }),
+  succeeded: msg("Succeeded", { $context: "scheduled task run status" }),
+  failed: msg("Failed", { $context: "scheduled task run status" }),
+  skipped: msg("Skipped", { $context: "scheduled task run status" }),
+};
+
 function describeSchedule(
   task: ScheduledTask,
   timeZone: string | undefined,
@@ -140,6 +164,18 @@ function describeSchedule(
   }
   if (task.schedule.type === "interval")
     return formatScheduledTaskInterval(task.schedule.everyMs, resolve);
+  if (task.schedule.type === "cron" || task.schedule.type === "rrule") {
+    const zone = scheduleTimeZoneLabel(task.schedule.timeZone ?? timeZone, task.nextRunAt);
+    const expression = task.schedule.expression;
+    if (task.schedule.type === "cron") {
+      return zone === undefined
+        ? resolve(msg("Cron {expression}", { expression }))
+        : resolve(msg("Cron {expression} {zone}", { expression, zone }));
+    }
+    return zone === undefined
+      ? resolve(msg("RRULE {expression}", { expression }))
+      : resolve(msg("RRULE {expression} {zone}", { expression, zone }));
+  }
   const days = task.schedule.weekdays?.length
     ? repeatLabel(task.schedule.weekdays, resolve, locale)
     : resolve(msg("Every day"));
@@ -148,6 +184,27 @@ function describeSchedule(
   return zone === undefined
     ? resolve(msg("{days} at {time}", { days, time }))
     : resolve(msg("{days} at {time} {zone}", { days, time, zone }));
+}
+
+function precheckIssueText(issue: PrecheckDraftIssue, gt: ReturnType<typeof useGT>): string {
+  switch (issue) {
+    case "command_required":
+      return gt("Enter a command to run before each run, or turn precheck off.");
+    case "command_too_long":
+      return gt("Use at most {max} characters.", {
+        max: SCHEDULED_TASK_PRECHECK_COMMAND_MAX_CHARS,
+      });
+    case "timeout_invalid":
+      return gt("Enter whole milliseconds from {min} to {max}, or leave blank.", {
+        min: SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS,
+        max: SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS,
+      });
+    case "max_output_invalid":
+      return gt("Enter whole bytes from {min} to {max}, or leave blank.", {
+        min: SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES,
+        max: SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES,
+      });
+  }
 }
 
 function formatTime(value: string): string {
@@ -736,7 +793,10 @@ function TaskForm({
   const { readEditor } = useScheduledTaskEditor();
   const navigation = useNavigation<NativeStackNavigationProp<ScheduledTaskRoutes>>();
   const tasks = useEnvironmentQuery(
-    serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
+    serverEnvironment.scheduledTasksLive({
+      environmentId,
+      input: { capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+    }),
   );
   // Pinned first. The chosen project stays listed after it is archived.
   const projects = useProjects()
@@ -786,6 +846,9 @@ function TaskForm({
     draft.task !== null &&
     tasks.data !== null &&
     !tasks.data.tasks.some((task) => task.id === draft.task?.id);
+  const liveTask = tasks.data?.tasks.find((task) => task.id === draft.task?.id) ?? draft.task;
+  const lastPrecheck = liveTask?.lastPrecheck;
+  const precheckIssues = precheckDraftIssues(draft.schedule);
   const runAtZone = scheduleTimeZoneLabel(tasks.data?.timeZone);
   const environmentUnavailable = !availableTargets.some(
     (target) => target.environmentId === environmentId,
@@ -816,7 +879,6 @@ function TaskForm({
     )
       return;
     // Preserve signatures edited on other clients by sending the task's current value.
-    const liveTask = tasks.data?.tasks.find((task) => task.id === draft.task?.id);
     const schedule = scheduleFromDraft(
       draft.schedule.mode === "webhook" && liveTask?.schedule.type === "webhook"
         ? { ...draft.schedule, signature: liveTask.schedule.signature }
@@ -841,6 +903,34 @@ function TaskForm({
           "This environment runs an older {product}. Update it to schedule a one-time task, or pick another schedule.",
           { product: "T3 Code" },
         ),
+      );
+      return;
+    }
+    if (draft.schedule.mode === "cron" && schedule === null) {
+      Dialog.alert(
+        gt("Invalid cron schedule"),
+        gt(
+          "Enter a 5-field cron expression, such as 0 9 * * 1-5, and a valid IANA time zone if set.",
+        ),
+      );
+      return;
+    }
+    if (draft.schedule.mode === "rrule" && schedule === null) {
+      Dialog.alert(
+        gt("Invalid RRULE schedule"),
+        gt(
+          "Enter an RRULE such as FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9, and a valid IANA time zone if set.",
+        ),
+      );
+      return;
+    }
+    const precheckPatch = precheckInputPatch(draft.schedule);
+    if (precheckPatch === null) {
+      Dialog.alert(
+        gt("Invalid precheck"),
+        precheckIssues.length === 0
+          ? gt("Check the precheck settings.")
+          : precheckIssues.map((issue) => precheckIssueText(issue, gt)).join("\n"),
       );
       return;
     }
@@ -883,6 +973,8 @@ function TaskForm({
       projectId: draft.projectId,
       modelSelection: withImplicitFastModeSelection(draft.modelSelection, config?.providers ?? []),
       schedule,
+      ...precheckPatch,
+      capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
       enabled: draft.enabled,
       threadId: draft.threadId,
       ...(offersThreadModes ? { threadMode: draft.threadMode } : {}),
@@ -913,6 +1005,23 @@ function TaskForm({
     }
     onSaved();
   };
+
+  const scheduleModes: ReadonlyArray<{
+    readonly value: Draft["schedule"]["mode"];
+    readonly label: string;
+  }> = [
+    { value: "fixed_time", label: gt("At a time") },
+    // Older servers reject one-time schedules on save.
+    ...(offersOnce || draft.schedule.mode === "once"
+      ? [{ value: "once" as const, label: gt("Once", { $context: "one-time schedule option" }) }]
+      : []),
+    { value: "interval", label: gt("Interval") },
+    { value: "cron", label: gt("Cron") },
+    { value: "rrule", label: gt("RRULE") },
+    ...(webhookDenial === undefined || draft.schedule.mode === "webhook"
+      ? [{ value: "webhook" as const, label: gt("On webhook") }]
+      : []),
+  ];
 
   return (
     <View className="gap-5">
@@ -1148,46 +1257,35 @@ function TaskForm({
         </SettingsSection>
 
         <SettingsSection title={gt("Schedule", { $context: "noun, section heading" })}>
-          <View className="px-4 py-3">
-            <SegmentedControl
-              variant="card"
-              options={[
-                { value: "fixed_time", label: gt("At a time") },
-                // Older servers reject one-time schedules on save.
-                ...(offersOnce || draft.schedule.mode === "once"
-                  ? [
-                      {
-                        value: "once" as const,
-                        label: gt("Once", { $context: "one-time schedule option" }),
-                      },
-                    ]
-                  : []),
-                { value: "interval", label: gt("Interval") },
-                ...(webhookDenial === undefined || draft.schedule.mode === "webhook"
-                  ? [{ value: "webhook" as const, label: gt("On webhook") }]
-                  : []),
-              ]}
-              selected={draft.schedule.mode}
-              onSelect={(mode) => {
-                setTimePickerOpen(false);
-                setRunAtPicker(null);
-                setDraft((current) => ({
-                  ...current,
-                  prompt:
-                    mode === "webhook" && !current.prompt.trim()
-                      ? DEFAULT_WEBHOOK_PROMPT
-                      : current.prompt,
-                  schedule: {
-                    ...current.schedule,
-                    mode,
-                    runAt:
-                      mode === "once" && !current.schedule.runAt
-                        ? new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000).toISOString()
-                        : current.schedule.runAt,
-                  },
-                }));
-              }}
-            />
+          <View className="flex-row flex-wrap gap-2 px-4 py-3">
+            {scheduleModes.map((option) => (
+              <SettingsChoiceChip
+                key={option.value}
+                label={option.label}
+                selected={draft.schedule.mode === option.value}
+                disabled={saving}
+                onPress={() => {
+                  const mode = option.value;
+                  setTimePickerOpen(false);
+                  setRunAtPicker(null);
+                  setDraft((current) => ({
+                    ...current,
+                    prompt:
+                      mode === "webhook" && !current.prompt.trim()
+                        ? DEFAULT_WEBHOOK_PROMPT
+                        : current.prompt,
+                    schedule: {
+                      ...current.schedule,
+                      mode,
+                      runAt:
+                        mode === "once" && !current.schedule.runAt
+                          ? new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000).toISOString()
+                          : current.schedule.runAt,
+                    },
+                  }));
+                }}
+              />
+            ))}
           </View>
           {draft.schedule.mode === "fixed_time" ? (
             <>
@@ -1336,6 +1434,18 @@ function TaskForm({
                 </View>
               );
             })
+          ) : draft.schedule.mode === "cron" || draft.schedule.mode === "rrule" ? (
+            <CronRruleScheduleFields
+              schedule={draft.schedule}
+              saving={saving}
+              serverTimeZone={tasks.data?.timeZone}
+              onChange={(patch) =>
+                setDraft((current) => ({
+                  ...current,
+                  schedule: { ...current.schedule, ...patch },
+                }))
+              }
+            />
           ) : draft.schedule.mode === "webhook" ? (
             <>
               <WebhookScheduleDetails
@@ -1469,6 +1579,113 @@ function TaskForm({
             <T>Time uses the environment's time zone, which may differ from your phone's.</T>
           </Text>
         ) : null}
+        <SettingsSection title={gt("Precheck")}>
+          <View className="min-h-14 flex-row items-center gap-3 px-4 py-3">
+            <View className="min-w-0 flex-1 gap-0.5">
+              <Text className="text-base text-foreground">
+                <T>Run a precheck command</T>
+              </Text>
+              <Text className="text-sm text-foreground-muted">
+                <T>
+                  Runs in the project root before each run. A non-zero exit skips the run without
+                  starting the agent.
+                </T>
+              </Text>
+            </View>
+            <ThemedSwitch
+              accessibilityLabel={gt("Run a precheck command")}
+              value={draft.schedule.precheckEnabled}
+              disabled={saving}
+              onValueChange={(precheckEnabled) =>
+                setDraft((current) => ({
+                  ...current,
+                  schedule: { ...current.schedule, precheckEnabled },
+                }))
+              }
+            />
+          </View>
+          {liveTask?.precheck !== undefined ? (
+            <Text className="border-t border-border-subtle px-4 py-3 text-sm text-foreground-muted">
+              {precheckConfigSummary(liveTask.precheck, m)}
+            </Text>
+          ) : null}
+          {draft.schedule.precheckEnabled ? (
+            <>
+              <FormField
+                label={gt("Command")}
+                value={draft.schedule.precheckCommand}
+                placeholder={gt("e.g. npm test")}
+                disabled={saving}
+                borderTop
+                onChange={(precheckCommand) =>
+                  setDraft((current) => ({
+                    ...current,
+                    schedule: { ...current.schedule, precheckCommand },
+                  }))
+                }
+              />
+              <Text className="px-4 pb-3 text-sm text-foreground-muted">
+                <T>
+                  Runs with the server account's permissions. Its stdout is passed to the prompt as
+                  untrusted data and truncated to the output limit.
+                </T>
+              </Text>
+              <FormField
+                label={gt("Timeout")}
+                value={draft.schedule.precheckTimeoutMs}
+                placeholder={String(SCHEDULED_TASK_PRECHECK_DEFAULT_TIMEOUT_MS)}
+                keyboardType="number-pad"
+                disabled={saving}
+                borderTop
+                onChange={(precheckTimeoutMs) =>
+                  setDraft((current) => ({
+                    ...current,
+                    schedule: { ...current.schedule, precheckTimeoutMs },
+                  }))
+                }
+              />
+              <FormField
+                label={gt("Max output")}
+                value={draft.schedule.precheckMaxOutputBytes}
+                placeholder={String(SCHEDULED_TASK_PRECHECK_DEFAULT_MAX_OUTPUT_BYTES)}
+                keyboardType="number-pad"
+                disabled={saving}
+                borderTop
+                onChange={(precheckMaxOutputBytes) =>
+                  setDraft((current) => ({
+                    ...current,
+                    schedule: { ...current.schedule, precheckMaxOutputBytes },
+                  }))
+                }
+              />
+              {precheckIssues.length > 0 ? (
+                <View className="gap-1 px-4 pb-3">
+                  {precheckIssues.map((issue) => (
+                    <Text key={issue} className="text-sm text-danger-foreground">
+                      {precheckIssueText(issue, gt)}
+                    </Text>
+                  ))}
+                </View>
+              ) : null}
+            </>
+          ) : null}
+          {lastPrecheck ? (
+            <View className="gap-1 border-t border-border-subtle px-4 py-3">
+              <Text className="text-sm text-foreground-muted">
+                <T>Last precheck</T>
+              </Text>
+              <Text className="text-sm text-foreground">
+                {precheckResultLabel(lastPrecheck, m)}
+                {lastPrecheck.error ? ` · ${lastPrecheck.error}` : ""}
+              </Text>
+              {lastPrecheck.output.length > 0 ? (
+                <Text className="text-sm text-foreground-muted" numberOfLines={6} selectable>
+                  {lastPrecheck.output}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+        </SettingsSection>
       </View>
       <Button
         tone="primary"
@@ -1487,6 +1704,97 @@ function TaskForm({
         label={saving ? gt("Saving…") : draft.task ? gt("Save changes") : gt("Create task")}
       />
     </View>
+  );
+}
+
+function CronRruleScheduleFields({
+  schedule,
+  saving,
+  serverTimeZone,
+  onChange,
+}: {
+  readonly schedule: Draft["schedule"];
+  readonly saving: boolean;
+  readonly serverTimeZone: string | undefined;
+  readonly onChange: (
+    patch: Partial<Pick<Draft["schedule"], "cronExpression" | "rruleExpression" | "timeZone">>,
+  ) => void;
+}) {
+  const gt = useGT();
+  const isCron = schedule.mode === "cron";
+  const expression = (isCron ? schedule.cronExpression : schedule.rruleExpression).trim();
+  const parsed =
+    expression.length === 0
+      ? null
+      : isCron
+        ? parseCronExpression(expression)
+        : parseRruleExpression(expression);
+  const expressionInvalid = expression.length > 0 && parsed === null;
+  const timeZone = schedule.timeZone.trim();
+  const timeZoneInvalid = timeZone.length > 0 && !isValidIanaTimeZone(timeZone);
+  return (
+    <>
+      <FormField
+        label={isCron ? gt("Cron expression") : gt("RRULE expression")}
+        value={isCron ? schedule.cronExpression : schedule.rruleExpression}
+        placeholder={isCron ? gt("0 9 * * 1-5") : gt("FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9")}
+        disabled={saving}
+        borderTop
+        onChange={(value) =>
+          onChange(isCron ? { cronExpression: value } : { rruleExpression: value })
+        }
+      />
+      {expressionInvalid ? (
+        <Text className="px-4 pb-3 text-sm text-danger-foreground">
+          {isCron ? (
+            <T>Enter a 5-field cron expression, such as 0 9 * * 1-5.</T>
+          ) : (
+            <T>Enter an RRULE such as FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9. WEEKLY needs BYDAY.</T>
+          )}
+        </Text>
+      ) : parsed !== null ? (
+        <Text className="px-4 pb-3 text-sm text-foreground-muted">
+          {timeZone.length > 0 && !timeZoneInvalid
+            ? isCron
+              ? gt("Cron {expression} {zone}", { expression, zone: timeZone })
+              : gt("RRULE {expression} {zone}", { expression, zone: timeZone })
+            : isCron
+              ? gt("Cron {expression}", { expression })
+              : gt("RRULE {expression}", { expression })}
+        </Text>
+      ) : (
+        <Text className="px-4 pb-3 text-sm text-foreground-muted">
+          {isCron ? (
+            <T>
+              Five fields: minute hour day-of-month month day-of-week. Supports lists, ranges,
+              steps, and JAN–DEC or SUN–SAT names.
+            </T>
+          ) : (
+            <T>
+              FREQ=DAILY|WEEKLY|MONTHLY|YEARLY with INTERVAL, BYMONTH, BYMONTHDAY, BYDAY, BYHOUR,
+              BYMINUTE, or WKST.
+            </T>
+          )}
+        </Text>
+      )}
+      <FormField
+        label={gt("Time zone")}
+        value={schedule.timeZone}
+        placeholder={serverTimeZone ?? gt("Server time zone")}
+        disabled={saving}
+        borderTop
+        onChange={(value) => onChange({ timeZone: value })}
+      />
+      {timeZoneInvalid ? (
+        <Text className="px-4 pb-3 text-sm text-danger-foreground">
+          <T>Enter an IANA time zone, such as America/New_York, or leave it blank.</T>
+        </Text>
+      ) : (
+        <Text className="px-4 pb-3 text-sm text-foreground-muted">
+          <T>Leave blank to use the server's time zone.</T>
+        </Text>
+      )}
+    </>
   );
 }
 
@@ -1563,7 +1871,10 @@ function WebhookScheduleDetails({
                   style: "destructive",
                   onPress: () => {
                     setRotating(true);
-                    void rotate({ environmentId, input: { id: task.id } }).then((result) => {
+                    void rotate({
+                      environmentId,
+                      input: { id: task.id, capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+                    }).then((result) => {
                       setRotating(false);
                       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
                         Dialog.alert(
@@ -1606,7 +1917,10 @@ function EnvironmentTasks({
   const displayTimeZone = useDisplayTimeZone();
   const environmentId = environment.environmentId;
   const tasks = useEnvironmentQuery(
-    serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
+    serverEnvironment.scheduledTasksLive({
+      environmentId,
+      input: { capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+    }),
   );
   const visibleTasks = tasks.data?.tasks.filter(
     (task) => projectIds === null || projectIds.includes(task.projectId),
@@ -1637,9 +1951,19 @@ function EnvironmentTasks({
     if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
     const result =
       action === "run"
-        ? await runNow({ environmentId, input: { id: task.id } })
+        ? await runNow({
+            environmentId,
+            input: { id: task.id, capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+          })
         : action === "toggle"
-          ? await setEnabled({ environmentId, input: { id: task.id, enabled: !task.enabled } })
+          ? await setEnabled({
+              environmentId,
+              input: {
+                id: task.id,
+                enabled: !task.enabled,
+                capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
+              },
+            })
           : await remove({ environmentId, input: { id: task.id } });
     failure(
       action === "run"
@@ -1717,12 +2041,33 @@ function EnvironmentTasks({
                   {task.blockedByPolicy}
                 </Text>
               ) : null}
-              {task.lastRunError ? (
-                <Text className="text-sm text-danger-foreground" numberOfLines={2}>
-                  <T>
-                    Last run failed: <Var>{task.lastRunError}</Var>
-                  </T>
+              {task.lastRunStatus !== "never" || task.lastPrecheck !== undefined ? (
+                <Text className="text-sm text-foreground-muted" numberOfLines={2}>
+                  {[
+                    task.lastRunStatus !== "never"
+                      ? m(TASK_STATUS_LABELS[task.lastRunStatus])
+                      : null,
+                    task.lastPrecheck !== undefined
+                      ? precheckResultLabel(task.lastPrecheck, m)
+                      : null,
+                    task.lastPrecheck?.error ?? null,
+                  ]
+                    .filter((part): part is string => part !== null && part.length > 0)
+                    .join(" · ")}
                 </Text>
+              ) : null}
+              {task.lastRunError ? (
+                task.lastRunStatus === "skipped" ? (
+                  <Text className="text-sm text-foreground-muted" numberOfLines={2}>
+                    {task.lastRunError}
+                  </Text>
+                ) : (
+                  <Text className="text-sm text-danger-foreground" numberOfLines={2}>
+                    <T>
+                      Last run failed: <Var>{task.lastRunError}</Var>
+                    </T>
+                  </Text>
+                )
               ) : null}
             </Pressable>
             <Menu

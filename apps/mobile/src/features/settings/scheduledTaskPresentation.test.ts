@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatNextScheduledTaskRun } from "./scheduledTaskPresentation";
+import {
+  formatNextScheduledTaskRun,
+  precheckConfigSummary,
+  precheckResultLabel,
+} from "./scheduledTaskPresentation";
 
 // Node re-resolves the default zone when TZ is assigned, so a test can pin the device zone.
 function useTimeZone(timeZone: string): Disposable {
@@ -77,5 +81,19 @@ describe("formatNextScheduledTaskRun", () => {
     expect(formatNextScheduledTaskRun(next.toISOString(), now)).toBe(
       `Next run ${next.toLocaleDateString([], { month: "short", day: "numeric" })} at ${next.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`,
     );
+  });
+});
+
+describe("precheck presentation", () => {
+  it("summarizes precheck configuration and run results", () => {
+    expect(
+      precheckConfigSummary({ command: "test -f ready", timeoutMs: 5000, maxOutputBytes: 4096 }),
+    ).toBe("Precheck: test -f ready · timeout 5000 ms · max output 4096 bytes");
+    expect(precheckResultLabel({ status: "succeeded", exitCode: 0 })).toBe("Precheck passed");
+    expect(precheckResultLabel({ status: "skipped", exitCode: 3 })).toBe(
+      "Precheck skipped (exit 3)",
+    );
+    expect(precheckResultLabel({ status: "skipped", exitCode: null })).toBe("Precheck skipped");
+    expect(precheckResultLabel({ status: "failed", exitCode: 1 })).toBe("Precheck failed");
   });
 });

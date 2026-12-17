@@ -34,6 +34,8 @@ type SettingsBotRoutes = {
     readonly environmentId: EnvironmentId;
     readonly botId: BotId;
   };
+  SettingsBotTemplates: undefined;
+  SettingsBotImport: undefined;
 };
 
 export function SettingsBotsRouteScreen() {
@@ -49,9 +51,37 @@ export function SettingsBotsRouteScreen() {
     selectedProjectKey === null ? null : selectedGroup,
   );
   const projectFilter = selectedProjectKey === null ? null : selectedGroup;
+  const canCreateBot = selectedTargets.length > 0 && visibleEnvironments.length > 0;
 
   return (
-    <SettingsScreen title={gt("Bots")} menus={[environmentMenu]}>
+    <SettingsScreen
+      title={gt("Bots")}
+      menus={[
+        environmentMenu,
+        {
+          title: gt("Add bot"),
+          icon: "plus",
+          items: [
+            {
+              id: "template",
+              title: gt("Create from template"),
+              disabled: !canCreateBot,
+              onPress: () => {
+                if (canCreateBot) navigation.navigate("SettingsBotTemplates");
+              },
+            },
+            {
+              id: "import",
+              title: gt("Import bot folder"),
+              disabled: !canCreateBot,
+              onPress: () => {
+                if (canCreateBot) navigation.navigate("SettingsBotImport");
+              },
+            },
+          ],
+        },
+      ]}
+    >
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}

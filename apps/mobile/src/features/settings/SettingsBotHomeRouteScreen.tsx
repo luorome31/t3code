@@ -43,6 +43,13 @@ import {
   BotItemsSection,
   BotRunHistorySection,
 } from "./BotHomeSections";
+import {
+  BotLookAroundSection,
+  BotSkillsSection,
+  BotSuggestionsSection,
+  BotToolPolicySection,
+  BotUpkeepSection,
+} from "./BotIntelligenceSections";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import {
   INITIAL_BOT_SEND_ATTEMPT,
@@ -155,6 +162,11 @@ function BotHome({
               onChanged={botQuery.refresh}
             />
             <BotAutomationsSection environmentId={environmentId} botId={botId} />
+            <BotLookAroundSection environmentId={environmentId} botId={botId} />
+            <BotSuggestionsSection environmentId={environmentId} botId={botId} />
+            <BotUpkeepSection environmentId={environmentId} botId={botId} />
+            <BotSkillsSection environmentId={environmentId} botId={botId} />
+            <BotToolPolicySection environmentId={environmentId} botId={botId} />
             <BotRunHistorySection environmentId={environmentId} botId={botId} />
             <BotThreads environmentId={environmentId} botId={botId} associations={data.threads} />
             <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="soul" />

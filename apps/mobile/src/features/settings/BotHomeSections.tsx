@@ -11,6 +11,7 @@ import {
   resolveBotFollowUpPolicy,
 } from "@t3tools/client-runtime/bots";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { SCHEDULED_TASK_CLIENT_CAPABILITIES } from "@t3tools/client-runtime/scheduled-task-capabilities";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -24,6 +25,7 @@ import {
   type BotItemStatus,
   type BotItemUpsertInput,
   type BotRun,
+  type BotRunAutomationKind,
   type BotRunSourceKind,
   type BotRunStatus,
   type EnvironmentId,
@@ -45,6 +47,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { SettingsSection } from "./components/SettingsSection";
+import { precheckConfigSummary, precheckResultLabel } from "./scheduledTaskPresentation";
 
 const ITEM_STATUS_LABELS: Record<BotItemStatus, string> = {
   open: msg("Planned", { $context: "bot item status" }),
@@ -83,6 +86,12 @@ const TASK_STATUS_LABELS: Record<ScheduledTask["lastRunStatus"], string> = {
   running: msg("Running", { $context: "bot automation status" }),
   succeeded: msg("Succeeded", { $context: "bot automation status" }),
   failed: msg("Failed", { $context: "bot automation status" }),
+  skipped: msg("Skipped", { $context: "bot automation status" }),
+};
+
+const RUN_AUTOMATION_KIND_LABELS: Record<BotRunAutomationKind, string> = {
+  look_around: msg("Look around", { $context: "bot automation kind" }),
+  memory_upkeep: msg("Memory upkeep", { $context: "bot automation kind" }),
 };
 
 const ACTIVE_LABEL = msg("Active", { $context: "bot run state" });
@@ -646,7 +655,10 @@ export function BotAutomationsSection({
     serverEnvironment.setScheduledTaskEnabled.permissionAtom(environmentId),
   );
   const tasksQuery = useEnvironmentQuery(
-    serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
+    serverEnvironment.scheduledTasksLive({
+      environmentId,
+      input: { capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+    }),
   );
   const setTaskEnabled = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
     reportFailure: false,
@@ -668,7 +680,10 @@ export function BotAutomationsSection({
     if (!guard()) return;
     setBusyTaskId(task.id);
     setError(null);
-    const result = await setTaskEnabled({ environmentId, input: { id: task.id, enabled } });
+    const result = await setTaskEnabled({
+      environmentId,
+      input: { id: task.id, enabled, capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+    });
     setBusyTaskId(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       setError(describe(squashAtomCommandFailure(result)));
@@ -679,7 +694,10 @@ export function BotAutomationsSection({
     if (!guard()) return;
     setBusyTaskId(task.id);
     setError(null);
-    const result = await runTaskNow({ environmentId, input: { id: task.id } });
+    const result = await runTaskNow({
+      environmentId,
+      input: { id: task.id, capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+    });
     setBusyTaskId(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       setError(describe(squashAtomCommandFailure(result)));
@@ -708,6 +726,8 @@ export function BotAutomationsSection({
               <Text className="text-base text-foreground">{task.title}</Text>
               <Text className="text-sm text-foreground-muted">
                 {`${task.enabled ? gt("Active") : gt("Paused")} · ${m(TASK_STATUS_LABELS[task.lastRunStatus])}`}
+                {task.lastPrecheck ? ` · ${precheckResultLabel(task.lastPrecheck, m)}` : ""}
+                {task.precheck ? ` · ${precheckConfigSummary(task.precheck, m)}` : ""}
                 {task.lastRunError ? ` · ${task.lastRunError}` : ""}
               </Text>
               <View className="flex-row flex-wrap gap-2">
@@ -775,7 +795,7 @@ export function BotRunHistorySection({
             }
           >
             <Text className="text-base text-foreground">
-              {`${m(RUN_SOURCE_LABELS[run.sourceKind])} · ${m(RUN_STATUS_LABELS[run.status])}`}
+              {`${m(RUN_SOURCE_LABELS[run.sourceKind])}${run.automationKind ? ` · ${m(RUN_AUTOMATION_KIND_LABELS[run.automationKind])}` : ""} · ${m(RUN_STATUS_LABELS[run.status])}`}
             </Text>
             <Text className="text-sm text-foreground-muted">
               {`${dateFormat.format(new Date(run.startedAt))} · ${run.modelSelection.instanceId} / ${run.modelSelection.model}${isTerminalBotRunStatus(run.status) ? "" : ` · ${m(ACTIVE_LABEL)}`}`}
