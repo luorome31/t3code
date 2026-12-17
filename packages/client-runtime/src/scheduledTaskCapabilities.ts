@@ -1,4 +1,7 @@
-import type { ScheduledTaskListCapability } from "@t3tools/contracts";
+import type {
+  ExecutionEnvironmentCapabilities,
+  ScheduledTaskListCapability,
+} from "@t3tools/contracts";
 
 /**
  * Capabilities this client can decode. Sent on scheduled task list/subscribe and
@@ -10,3 +13,10 @@ export const SCHEDULED_TASK_CLIENT_CAPABILITIES: ReadonlyArray<ScheduledTaskList
   "rrule",
   "precheck",
 ];
+
+/** Whether the environment saves scheduled task prechecks; absent or false on legacy servers. */
+export function scheduledTaskPrecheckSupported(
+  capabilities: Pick<ExecutionEnvironmentCapabilities, "scheduledTaskPrecheck"> | null | undefined,
+): boolean {
+  return capabilities?.scheduledTaskPrecheck === true;
+}

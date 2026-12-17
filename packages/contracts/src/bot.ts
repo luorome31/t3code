@@ -19,6 +19,7 @@ import {
   PositiveInt,
   ProjectId,
   RunId,
+  RuntimeRequestId,
   ScheduledTaskId,
   ThreadId,
   TrimmedNonEmptyString,
@@ -108,6 +109,7 @@ export const BotThreadAssociation = Schema.Struct({
   sourceThreadId: Schema.optional(Schema.NullOr(ThreadId)),
   groupId: Schema.optional(BotGroupId),
   roomId: Schema.optional(BotGroupRoomId),
+  quiet: Schema.optional(Schema.Boolean),
   updatedAt: IsoDateTime,
 });
 export type BotThreadAssociation = typeof BotThreadAssociation.Type;
@@ -497,6 +499,21 @@ export const BotItemHandoffResult = Schema.Struct({
 });
 export type BotItemHandoffResult = typeof BotItemHandoffResult.Type;
 
+export const BotItemReplyInput = Schema.Struct({
+  itemId: BotItemId,
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(120_000)),
+  clientRequestId: Schema.optional(BotClientRequestId),
+});
+export type BotItemReplyInput = typeof BotItemReplyInput.Type;
+
+export const BotItemReplyResult = Schema.Struct({
+  item: BotItem,
+  handoff: Schema.optional(BotHandoff),
+  send: Schema.optional(BotSendResult),
+  resolvedRuntimeRequestId: Schema.optional(RuntimeRequestId),
+});
+export type BotItemReplyResult = typeof BotItemReplyResult.Type;
+
 export const BotMentionInput = Schema.Struct({
   targetBotId: BotId,
   sourceThreadId: ThreadId,
@@ -523,6 +540,7 @@ export const BotMentionResult = Schema.Struct({
   status: OrchestrationV2RunStatus,
   delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
   sourceThreadId: ThreadId,
+  itemId: BotItemId,
 });
 export type BotMentionResult = typeof BotMentionResult.Type;
 
@@ -544,6 +562,8 @@ export const BotErrorReason = Schema.Literals([
   "item_conflict",
   "invalid_item",
   "invalid_handoff",
+  "invalid_reply",
+  "reply_failed",
   "source_thread_not_found",
   "bots_disabled",
   "suggestion_not_found",
@@ -621,6 +641,10 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
         return "The bot item is invalid. Waiting items need a waiting reason, and suggested replies only apply while waiting.";
       case "invalid_handoff":
         return "A handoff must move an open item between the bot and the user.";
+      case "invalid_reply":
+        return "This reply cannot answer the item's pending request.";
+      case "reply_failed":
+        return "Could not deliver the reply to the bot.";
       case "source_thread_not_found":
         return "The source thread was not found or has been deleted.";
       case "bots_disabled":
@@ -1342,7 +1366,7 @@ export const BotGroupSettings = Schema.Struct({
   }),
   quietByDefault: Schema.Boolean.annotate({
     description:
-      "Client notification preference for group activity. Group member worker threads are always quiet in the thread list.",
+      "Keep group member worker threads quiet in the thread list and notifications unless they need attention.",
   }),
   followUpPolicy: Schema.optional(BotFollowUpPolicy),
 });
@@ -1638,6 +1662,21 @@ export const BotGroupMessageSendResult = Schema.Struct({
   deliveries: ForwardCompatibleArray(BotGroupDelivery),
 });
 export type BotGroupMessageSendResult = typeof BotGroupMessageSendResult.Type;
+
+export const BotGroupItemReplyInput = Schema.Struct({
+  itemId: BotGroupItemId,
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(120_000)),
+  clientRequestId: Schema.optional(BotClientRequestId),
+});
+export type BotGroupItemReplyInput = typeof BotGroupItemReplyInput.Type;
+
+export const BotGroupItemReplyResult = Schema.Struct({
+  item: BotGroupItem,
+  handoff: Schema.optional(BotGroupItemHandoff),
+  message: Schema.optional(BotGroupMessageSendResult),
+  resolvedRuntimeRequestId: Schema.optional(RuntimeRequestId),
+});
+export type BotGroupItemReplyResult = typeof BotGroupItemReplyResult.Type;
 
 export const BotGroupMessageListInput = Schema.Struct({
   roomId: BotGroupRoomId,

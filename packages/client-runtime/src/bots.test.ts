@@ -44,7 +44,7 @@ import {
   botHomeFileMaxChars,
   botItemHandoffInput,
   botItemHandoffTargets,
-  botItemReplyPlan,
+  botItemReplyInput,
   botItemStatusChangeInput,
   botItemStatusTransitions,
   botItemSuggestedReplies,
@@ -262,34 +262,16 @@ it("builds status changes that clear waiting fields and keep item details", () =
   expect(botItemStatusTransitions("closed")).toEqual(["open", "in_progress"]);
 });
 
-it("plans suggested replies as a bot message and the right item transition", () => {
-  const botAssigned = item({
-    status: "needs_you",
-    assignee: "bot",
-    waitingReason: "Which environment?",
-    suggestedReplies: ["staging"],
-  });
-  expect(botItemReplyPlan(botAssigned, "staging")).toEqual({
+it("builds trimmed item reply inputs with an optional idempotency key", () => {
+  expect(botItemReplyInput(BotItemId.make("item-a"), "  staging  ", "req")).toEqual({
+    itemId: BotItemId.make("item-a"),
     text: "staging",
-    send: { botId: bot, text: "staging" },
-    upsert: {
-      botId: bot,
-      id: BotItemId.make("item-a"),
-      title: "Watch CI",
-      body: "Details",
-      status: "in_progress",
-    },
-    handoff: null,
+    clientRequestId: "req",
   });
-  const userAssigned = { ...botAssigned, assignee: "user" as const };
-  expect(botItemReplyPlan(userAssigned, "staging")).toEqual({
+  expect(botItemReplyInput(BotItemId.make("item-a"), "staging")).toEqual({
+    itemId: BotItemId.make("item-a"),
     text: "staging",
-    send: { botId: bot, text: "staging" },
-    upsert: null,
-    handoff: { itemId: BotItemId.make("item-a"), to: "bot", note: "staging" },
   });
-  expect(botItemReplyPlan(botAssigned, "   ")).toBeNull();
-  expect(botItemReplyPlan({ ...botAssigned, status: "closed" }, "staging")).toBeNull();
 });
 
 it("lists handoff targets and trims empty handoff notes", () => {
@@ -391,9 +373,22 @@ it("ranks bot mention candidates and keeps quiet bot threads out of active state
       sourceThreadId: source,
     },
   ];
-  expect(isQuietBotThread(associations, homeThread)).toBe(false);
-  expect(isQuietBotThread(associations, workerThread)).toBe(true);
-  expect([...quietBotThreadIds(associations)]).toEqual([workerThread, scheduleThread]);
+  const loudGroupThread = ThreadId.make("loud-group-worker");
+  const quietGroupThread = ThreadId.make("quiet-group-worker");
+  const withGroupPolicy = [
+    ...associations,
+    { ...association(bot, loudGroupThread, "worker", "2026-01-04T00:00:00.000Z"), quiet: false },
+    { ...association(bot, quietGroupThread, "worker", "2026-01-05T00:00:00.000Z"), quiet: true },
+  ];
+  expect(isQuietBotThread(withGroupPolicy, homeThread)).toBe(false);
+  expect(isQuietBotThread(withGroupPolicy, workerThread)).toBe(true);
+  expect(isQuietBotThread(withGroupPolicy, loudGroupThread)).toBe(false);
+  expect(isQuietBotThread(withGroupPolicy, quietGroupThread)).toBe(true);
+  expect([...quietBotThreadIds(withGroupPolicy)]).toEqual([
+    workerThread,
+    scheduleThread,
+    quietGroupThread,
+  ]);
   expect(selectBotThreadsFromSource(associations, source).map((entry) => entry.threadId)).toEqual([
     scheduleThread,
     workerThread,

@@ -2074,6 +2074,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:bots:item:handoff",
       tag: WS_METHODS.botsItemHandoff,
     }),
+    replyToBotItem: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:item:reply",
+      tag: WS_METHODS.botsItemReply,
+    }),
     botsLookAroundSet: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:bots:look-around:set",
       tag: WS_METHODS.botsLookAroundSet,
@@ -2205,6 +2209,10 @@ export function createServerEnvironmentAtoms<R, E>(
     botsGroupItemHandoff: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:bots:group:item:handoff",
       tag: WS_METHODS.botsGroupItemHandoff,
+    }),
+    botsGroupItemReply: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:group:item:reply",
+      tag: WS_METHODS.botsGroupItemReply,
     }),
     upsertScheduledTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:upsert",

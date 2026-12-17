@@ -48,4 +48,14 @@ describe("ExecutionEnvironmentDescriptor", () => {
       ).toBeUndefined();
     }
   });
+
+  it("keeps the scheduled task precheck capability optional", () => {
+    expect(decodeDescriptor(descriptor).capabilities.scheduledTaskPrecheck).toBeUndefined();
+    expect(
+      decodeDescriptor({
+        ...descriptor,
+        capabilities: { ...descriptor.capabilities, scheduledTaskPrecheck: true },
+      }).capabilities.scheduledTaskPrecheck,
+    ).toBe(true);
+  });
 });

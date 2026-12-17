@@ -417,6 +417,8 @@ import {
   BotGroupItemHandoffResult,
   BotGroupItemListInput,
   BotGroupItemListResult,
+  BotGroupItemReplyInput,
+  BotGroupItemReplyResult,
   BotGroupItemUpsertInput,
   BotGroupItemUpsertResult,
   BotGroupListInput,
@@ -454,6 +456,8 @@ import {
   BotItemHandoffResult,
   BotItemListInput,
   BotItemListResult,
+  BotItemReplyInput,
+  BotItemReplyResult,
   BotItemUpsertInput,
   BotItemUpsertResult,
   BotListInput,
@@ -704,6 +708,7 @@ export const WS_METHODS = {
   botsItemUpsert: "bots.item.upsert",
   botsItemDelete: "bots.item.delete",
   botsItemHandoff: "bots.item.handoff",
+  botsItemReply: "bots.item.reply",
   botsMention: "bots.mention",
   botsRunsSubscribe: "bots.runs.subscribe",
   botsLookAroundGet: "bots.lookAround.get",
@@ -745,6 +750,7 @@ export const WS_METHODS = {
   botsGroupItemUpsert: "bots.group.item.upsert",
   botsGroupItemDelete: "bots.group.item.delete",
   botsGroupItemHandoff: "bots.group.item.handoff",
+  botsGroupItemReply: "bots.group.item.reply",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
@@ -2423,6 +2429,12 @@ const WsBotsItemHandoffRpc = Rpc.make(WS_METHODS.botsItemHandoff, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsItemReplyRpc = Rpc.make(WS_METHODS.botsItemReply, {
+  payload: BotItemReplyInput,
+  success: BotItemReplyResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsBotsMentionRpc = Rpc.make(WS_METHODS.botsMention, {
   payload: BotMentionInput,
   success: BotMentionResult,
@@ -2675,6 +2687,12 @@ const WsBotsGroupItemHandoffRpc = Rpc.make(WS_METHODS.botsGroupItemHandoff, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsGroupItemReplyRpc = Rpc.make(WS_METHODS.botsGroupItemReply, {
+  payload: BotGroupItemReplyInput,
+  success: BotGroupItemReplyResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2794,6 +2812,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsItemUpsertRpc,
   WsBotsItemDeleteRpc,
   WsBotsItemHandoffRpc,
+  WsBotsItemReplyRpc,
   WsBotsMentionRpc,
   WsBotsRunsSubscribeRpc,
   WsBotsLookAroundGetRpc,
@@ -2835,6 +2854,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsGroupItemUpsertRpc,
   WsBotsGroupItemDeleteRpc,
   WsBotsGroupItemHandoffRpc,
+  WsBotsGroupItemReplyRpc,
   WsSmalltalkSubscribeRpc,
   WsSmalltalkGetRpc,
   WsSmalltalkMutateRpc,

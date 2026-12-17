@@ -7,6 +7,7 @@ import {
   type BotGroup,
   type BotGroupId,
   type BotGroupItem,
+  type BotGroupItemReplyInput,
   type BotGroupMember,
   type BotGroupMemberExecutionState,
   type BotGroupMemberExecutionStatus,
@@ -17,6 +18,7 @@ import {
   type BotItem,
   type BotItemAssignee,
   type BotItemHandoffInput,
+  type BotItemReplyInput,
   type BotItemStatus,
   type BotItemUpsertInput,
   type BotLookAroundCadence,
@@ -82,7 +84,7 @@ export function botForThread(
   return associations.find((association) => association.threadId === threadId)?.botId ?? null;
 }
 
-export const BOT_HOME_FILE_LIMITS: Readonly<Record<BotHomeFileKind, number>> = {
+const BOT_HOME_FILE_LIMITS: Readonly<Record<BotHomeFileKind, number>> = {
   soul: BOT_SOUL_MAX_CHARS,
   memory: BOT_MEMORY_MAX_CHARS,
 };
@@ -139,7 +141,7 @@ export function botItemIsTerminal(item: Pick<BotItem, "status">): boolean {
   return item.status === "done" || item.status === "closed";
 }
 
-export function botItemIsWaiting(item: Pick<BotItem, "status">): boolean {
+function botItemIsWaiting(item: Pick<BotItem, "status">): boolean {
   return item.status === "waiting" || item.status === "needs_you";
 }
 
@@ -271,39 +273,29 @@ export function botItemStatusChangeInput(
   };
 }
 
-export interface BotItemReplyPlan {
-  readonly text: string;
-  readonly send: { readonly botId: BotId; readonly text: string };
-  /** The item transition that resumes work, or null when the handoff already resumes it. */
-  readonly upsert: BotItemUpsertInput | null;
-  readonly handoff: {
-    readonly itemId: BotItem["id"];
-    readonly to: "bot";
-    readonly note?: string;
-  } | null;
+export function botItemReplyInput(
+  itemId: BotItem["id"],
+  text: string,
+  clientRequestId?: string,
+): BotItemReplyInput {
+  const trimmed = text.trim();
+  return {
+    itemId,
+    text: trimmed,
+    ...(clientRequestId === undefined ? {} : { clientRequestId }),
+  };
 }
 
-/** Plans how replying to a waiting item resumes the bot with the user's answer. */
-export function botItemReplyPlan(
-  item: BotItemStatusSource & Pick<BotItem, "assignee">,
+export function botGroupItemReplyInput(
+  itemId: BotGroupItem["id"],
   text: string,
-): BotItemReplyPlan | null {
+  clientRequestId?: string,
+): BotGroupItemReplyInput {
   const trimmed = text.trim();
-  if (trimmed.length === 0 || !botItemIsWaiting(item)) return null;
-  if (item.assignee === "user") {
-    return {
-      text: trimmed,
-      send: { botId: item.botId, text: trimmed },
-      upsert: null,
-      handoff: { itemId: item.id, to: "bot", note: trimmed },
-    };
-  }
-  const input = botItemStatusChangeInput(item, "in_progress");
   return {
+    itemId,
     text: trimmed,
-    send: { botId: item.botId, text: trimmed },
-    upsert: input,
-    handoff: null,
+    ...(clientRequestId === undefined ? {} : { clientRequestId }),
   };
 }
 
@@ -347,8 +339,7 @@ export function orderBotRuns(runs: ReadonlyArray<BotRun>): ReadonlyArray<BotRun>
   });
 }
 
-export const BOT_FOLLOW_UP_POLICIES: ReadonlyArray<BotFollowUpPolicy> = ["queue", "steer"];
-export const DEFAULT_BOT_FOLLOW_UP_POLICY: BotFollowUpPolicy = "queue";
+const DEFAULT_BOT_FOLLOW_UP_POLICY: BotFollowUpPolicy = "queue";
 
 export function resolveBotFollowUpPolicy(bot: Pick<Bot, "followUpPolicy">): BotFollowUpPolicy {
   return bot.followUpPolicy ?? DEFAULT_BOT_FOLLOW_UP_POLICY;
@@ -420,8 +411,12 @@ export function matchBotMentionCandidates<TBot extends Pick<Bot, "id" | "name">>
     .map(({ bot }) => bot);
 }
 
-export function isQuietBotThreadKind(kind: BotThreadKind): boolean {
+function isQuietBotThreadKind(kind: BotThreadKind): boolean {
   return kind !== "home";
+}
+
+function associationIsQuiet(association: BotThreadAssociation): boolean {
+  return association.quiet ?? isQuietBotThreadKind(association.kind);
 }
 
 export function isQuietBotThread(
@@ -429,17 +424,17 @@ export function isQuietBotThread(
   threadId: ThreadId,
 ): boolean {
   return associations.some(
-    (association) => association.threadId === threadId && isQuietBotThreadKind(association.kind),
+    (association) => association.threadId === threadId && associationIsQuiet(association),
   );
 }
 
-/** Automated, mention, and scheduled bot threads stay quiet unless they need the user. */
+/** Automated, mention, scheduled, and quiet group threads stay quiet unless they need the user. */
 export function quietBotThreadIds(
   associations: ReadonlyArray<BotThreadAssociation>,
 ): ReadonlySet<ThreadId> {
   return new Set(
     associations
-      .filter((association) => isQuietBotThreadKind(association.kind))
+      .filter((association) => associationIsQuiet(association))
       .map((association) => association.threadId),
   );
 }
