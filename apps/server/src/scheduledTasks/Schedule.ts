@@ -457,11 +457,3 @@ export function isMissedScheduledRun(
   }
   return DateTime.toEpochMillis(now) - DateTime.toEpochMillis(dueAt) > CALENDAR_MISSED_RUN_GRACE_MS;
 }
-
-export function isMissedFixedTimeRun(
-  schedule: ScheduledTaskSchedule,
-  dueAt: DateTime.DateTime,
-  now: DateTime.DateTime,
-): boolean {
-  return isMissedScheduledRun(schedule, dueAt, now);
-}

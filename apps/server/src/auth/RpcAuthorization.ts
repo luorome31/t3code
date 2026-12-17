@@ -135,6 +135,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.botsItemUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsItemDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsItemHandoff]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsItemReply]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsMention]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsRunsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.botsLookAroundGet]: AuthOrchestrationReadScope,
@@ -142,7 +143,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.botsUpkeepGet]: AuthOrchestrationReadScope,
   [WS_METHODS.botsTemplatesList]: AuthOrchestrationReadScope,
   [WS_METHODS.botsTemplatePreview]: AuthOrchestrationReadScope,
-  [WS_METHODS.botsImportInspect]: AuthOrchestrationReadScope,
+  [WS_METHODS.botsImportInspect]: AuthFilesystemReadScope,
   [WS_METHODS.botsSkillsList]: AuthOrchestrationReadScope,
   [WS_METHODS.botsSkillRead]: AuthOrchestrationReadScope,
   [WS_METHODS.botsToolPolicyGet]: AuthOrchestrationReadScope,
@@ -331,6 +332,9 @@ const requiredScopesForRpcCall = (
 ): ReadonlyArray<AuthEnvironmentScope> => {
   if (method === WS_METHODS.serverRetryResourceTelemetry) {
     return [AuthEnvironmentMaintainScope, AuthDiagnosticsReadScope];
+  }
+  if (method === WS_METHODS.botsImportApply) {
+    return [AuthFilesystemReadScope, AuthOrchestrationOperateScope];
   }
   if (method === WS_METHODS.assetsCreateUrl) {
     const { resource } = decodeAssetCreateUrlInput(payload);

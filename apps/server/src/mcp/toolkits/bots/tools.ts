@@ -78,7 +78,6 @@ import {
   BotSuggestionUpdateResult,
   BotTemplateCreateInput,
   BotTemplateCreateResult,
-  BotTemplateListInput,
   BotTemplateListResult,
   BotTemplatePreviewInput,
   BotTemplatePreviewResult,
@@ -401,7 +400,6 @@ const BotUpkeepUndoTool = Tool.make("bot_upkeep_undo", {
 
 const BotTemplateListTool = Tool.make("bot_template_list", {
   description: "List built-in versioned bot templates.",
-  parameters: BotTemplateListInput,
   success: BotTemplateListResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",

@@ -39,7 +39,6 @@ import {
   SCHEDULED_TASK_PRECHECK_DEFAULT_TIMEOUT_MS,
   isLegacyScheduledTaskScheduleType,
   managedPolicyDeniedMessage,
-  botModelSelectionEquals,
   scheduledTaskThreadMode,
   managedRuntimeModeDenial,
 } from "@t3tools/contracts";
@@ -2319,14 +2318,14 @@ export const layer = Layer.effect(
         existingTask?.interactionMode ??
         bot?.interactionMode ??
         null;
+      const hasExplicitDefaults =
+        input.modelSelection !== undefined ||
+        input.runtimeMode !== undefined ||
+        input.interactionMode !== undefined;
       const inheritsBotDefaults =
         bot !== null &&
-        modelSelection !== null &&
-        runtimeMode !== null &&
-        interactionMode !== null &&
-        botModelSelectionEquals(modelSelection, bot.modelSelection) &&
-        runtimeMode === bot.runtimeMode &&
-        interactionMode === bot.interactionMode;
+        !hasExplicitDefaults &&
+        (existingTask === null || botIdChanged || existingTask.inheritsBotDefaults === true);
       const requestedWorkspaceStrategy =
         input.workspaceStrategy ??
         (botIdChanged ? bot?.workspaceStrategy : undefined) ??

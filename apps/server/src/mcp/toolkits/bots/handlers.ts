@@ -13,7 +13,7 @@ import * as BotGroupService from "../../../bots/BotGroupService.ts";
 import * as BotService from "../../../bots/BotService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { readCaller } from "../../threadAccess.ts";
+import { assertFullAccess, readCaller } from "../../threadAccess.ts";
 import { BotsToolkit } from "./tools.ts";
 
 const botFailure = (error: BotError) =>
@@ -86,6 +86,21 @@ const assertBotTool = Effect.fn("botsMcp.assertBotTool")(function* (
   }
 });
 
+const callerItemSourceThread = Effect.fn("botsMcp.callerItemSourceThread")(function* (
+  requested: ThreadId | undefined,
+) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  const threadId = scope.thread?.threadId;
+  if (threadId === undefined) return requested;
+  if (requested !== undefined && requested !== threadId) {
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: "sourceThreadId must be the calling thread.",
+    });
+  }
+  return threadId;
+});
+
 const callerBotId = Effect.fn("botsMcp.callerBotId")(function* () {
   const scope = yield* McpInvocationContext.McpInvocationContext;
   const threadId = scope.thread?.threadId;
@@ -95,11 +110,21 @@ const callerBotId = Effect.fn("botsMcp.callerBotId")(function* () {
 });
 
 const assertHumanCaller = Effect.fn("botsMcp.assertHumanCaller")(function* (action: string) {
-  const botId = yield* callerBotId();
-  if (botId !== null) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  if (scope.thread !== undefined) {
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
-      message: `${action} is only available to user sessions, not bot threads.`,
+      message: `${action} is only available to user MCP clients, not agent threads.`,
+    });
+  }
+});
+
+const assertUpkeepBotOwner = Effect.fn("botsMcp.assertUpkeepBotOwner")(function* (botId: BotId) {
+  const caller = yield* callerBotId();
+  if (caller !== null && caller !== botId) {
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "A bot thread can only manage memory upkeep for its own bot.",
     });
   }
 });
@@ -265,9 +290,15 @@ const handlers = {
   bot_item_upsert: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
       yield* assertBotTool({ botId: input.botId }, "bot_item_upsert", "items", true);
+      const sourceThreadId = yield* callerItemSourceThread(input.sourceThreadId);
       const bots = yield* BotService.BotService;
       return yield* bots
-        .upsertItem({ ...input, createdBy: "agent", creationSource: "mcp" })
+        .upsertItem({
+          ...input,
+          ...(sourceThreadId === undefined ? {} : { sourceThreadId }),
+          createdBy: "agent",
+          creationSource: "mcp",
+        })
         .pipe(Effect.mapError(botFailure));
     }),
   ),
@@ -281,7 +312,10 @@ const handlers = {
         "items",
         true,
       );
-      return yield* bots.handoffItem(input).pipe(Effect.mapError(botFailure));
+      const caller = yield* readCaller();
+      return yield* bots
+        .handoffItem(input, { modeCeiling: caller.limits })
+        .pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_mention: McpToolAccess.writes((input) =>
@@ -407,6 +441,7 @@ const handlers = {
   ),
   bot_upkeep_get: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
+      yield* assertUpkeepBotOwner(input.botId);
       yield* assertBotTool({ botId: input.botId }, "bot_upkeep_get", "memory_upkeep", false);
       const bots = yield* BotService.BotService;
       return yield* bots.getUpkeep(input).pipe(Effect.mapError(botFailure));
@@ -414,6 +449,7 @@ const handlers = {
   ),
   bot_upkeep_set: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
+      yield* assertUpkeepBotOwner(input.botId);
       yield* assertBotTool({ botId: input.botId }, "bot_upkeep_set", "memory_upkeep", true);
       const bots = yield* BotService.BotService;
       return yield* bots.setUpkeep(input).pipe(Effect.mapError(botFailure));
@@ -421,6 +457,7 @@ const handlers = {
   ),
   bot_upkeep_run: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
+      yield* assertUpkeepBotOwner(input.botId);
       yield* assertBotTool({ botId: input.botId }, "bot_upkeep_run", "memory_upkeep", true);
       const bots = yield* BotService.BotService;
       return yield* bots.runUpkeep(input).pipe(Effect.mapError(botFailure));
@@ -428,6 +465,7 @@ const handlers = {
   ),
   bot_upkeep_apply: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
+      yield* assertUpkeepBotOwner(input.botId);
       yield* assertBotTool({ botId: input.botId }, "bot_upkeep_apply", "memory_upkeep", true);
       const bots = yield* BotService.BotService;
       return yield* bots.applyUpkeepProposal(input).pipe(Effect.mapError(botFailure));
@@ -435,16 +473,17 @@ const handlers = {
   ),
   bot_upkeep_undo: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
+      yield* assertUpkeepBotOwner(input.botId);
       yield* assertBotTool({ botId: input.botId }, "bot_upkeep_undo", "memory_upkeep", true);
       const bots = yield* BotService.BotService;
       return yield* bots.undoUpkeep(input).pipe(Effect.mapError(botFailure));
     }),
   ),
-  bot_template_list: McpToolAccess.reads((input) =>
+  bot_template_list: McpToolAccess.reads(() =>
     Effect.gen(function* () {
       yield* assertBotTool({}, "bot_template_list", "templates", false);
       const bots = yield* BotService.BotService;
-      return yield* bots.listTemplates(input).pipe(Effect.mapError(botFailure));
+      return yield* bots.listTemplates({}).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_template_preview: McpToolAccess.reads((input) =>
@@ -464,6 +503,11 @@ const handlers = {
   bot_import_inspect: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       yield* assertHumanCaller("Inspecting a local bot folder");
+      const caller = yield* readCaller();
+      yield* assertFullAccess(
+        caller,
+        "Inspecting a local bot folder needs a full-access MCP client.",
+      );
       yield* assertBotTool({}, "bot_import_inspect", "templates", false);
       const bots = yield* BotService.BotService;
       return yield* bots.inspectImport(input).pipe(Effect.mapError(botFailure));
@@ -472,6 +516,11 @@ const handlers = {
   bot_import_apply: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
       yield* assertHumanCaller("Applying a bot folder import");
+      const caller = yield* readCaller();
+      yield* assertFullAccess(
+        caller,
+        "Applying a local bot folder import needs a full-access MCP client.",
+      );
       yield* assertBotTool({ botId: input.botId }, "bot_import_apply", "templates", true);
       const bots = yield* BotService.BotService;
       return yield* bots.applyImport(input).pipe(Effect.mapError(botFailure));
@@ -610,8 +659,11 @@ const handlers = {
     Effect.gen(function* () {
       yield* assertHumanCaller("Sending a bot group room message");
       yield* assertBotTool({}, "bot_group_message_send", "messaging", true);
+      const caller = yield* readCaller();
       const groups = yield* groupService();
-      return yield* groups.sendMessage(input).pipe(Effect.mapError(botFailure));
+      return yield* groups
+        .sendMessage(input, { modeCeiling: caller.limits })
+        .pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_group_messages: McpToolAccess.reads((input) =>
@@ -656,9 +708,15 @@ const handlers = {
   bot_group_item_upsert: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
       yield* assertGroupMembership(input.groupId, "bot_group_item_upsert", "items", true);
+      const sourceThreadId = yield* callerItemSourceThread(input.sourceThreadId);
       const groups = yield* groupService();
       return yield* groups
-        .itemUpsert({ ...input, createdBy: "agent", creationSource: "mcp" })
+        .itemUpsert({
+          ...input,
+          ...(sourceThreadId === undefined ? {} : { sourceThreadId }),
+          createdBy: "agent",
+          creationSource: "mcp",
+        })
         .pipe(Effect.mapError(botFailure));
     }),
   ),
@@ -697,7 +755,10 @@ const handlers = {
       } else {
         yield* assertBotTool({}, "bot_group_item_handoff", "items", true);
       }
-      return yield* groups.itemHandoff(input).pipe(Effect.mapError(botFailure));
+      const invocation = yield* readCaller();
+      return yield* groups
+        .itemHandoff(input, { modeCeiling: invocation.limits })
+        .pipe(Effect.mapError(botFailure));
     }),
   ),
 } satisfies McpToolAccess.Handlers<typeof BotsToolkit.tools>;

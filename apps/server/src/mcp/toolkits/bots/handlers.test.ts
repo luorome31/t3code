@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import {
   BotError,
   BotGroupId,
+  BotGroupItemHandoffId,
   BotGroupItemId,
   BotGroupMessageId,
   BotGroupRoomId,
@@ -19,6 +20,7 @@ import {
   type BotAgentSwitchServiceInput,
   type BotGroup,
   type BotGroupItem,
+  type BotGroupItemHandoffResult,
   type BotGroupMentionResult,
   type BotGroupMentionServiceInput,
   type BotGroupMessage,
@@ -26,7 +28,6 @@ import {
   type BotGroupUpsertServiceInput,
   type BotHandoff,
   type BotHomeFile,
-  type BotImportInspectInput,
   type BotItem,
   type BotItemHandoffInput,
   type BotItemListInput,
@@ -130,6 +131,7 @@ const mentionResult: BotMentionResult = {
   status: "running",
   delivery: "started",
   sourceThreadId,
+  itemId: item.id,
 };
 const switchResult: BotAgentSwitchResult = {
   bot: {
@@ -158,6 +160,14 @@ const clientScope: McpInvocationContext.McpInvocationScope = {
   client: { sessionId: "session", label: "Claude Code", access: "auto-accept-edits" },
   capabilities: new Set(["orchestration"]),
   issuedAt: 0,
+};
+const fullAccessClientScope: McpInvocationContext.McpInvocationScope = {
+  ...clientScope,
+  client: { ...clientScope.client!, access: "full-access" },
+};
+const readOnlyClientScope: McpInvocationContext.McpInvocationScope = {
+  ...clientScope,
+  client: { ...clientScope.client!, access: "read-only" },
 };
 const threadScope: McpInvocationContext.McpInvocationScope = {
   environmentId: EnvironmentId.make("environment"),
@@ -260,6 +270,7 @@ it.effect("bot item tools and bot_mention stamp provenance and map failures", ()
     const listed: Array<BotItemListInput> = [];
     const upserted: Array<BotItemUpsertServiceInput> = [];
     const handedOff: Array<BotItemHandoffInput> = [];
+    const handoffOptions: Array<BotService.BotSendOptions | undefined> = [];
     const mentioned: Array<BotMentionServiceInput> = [];
     const mentionOptions: Array<BotService.BotSendOptions | undefined> = [];
     const dependencies = Layer.mergeAll(
@@ -278,8 +289,9 @@ it.effect("bot item tools and bot_mention stamp provenance and map failures", ()
           upserted.push(input);
           return Effect.succeed({ item });
         },
-        handoffItem: (input) => {
+        handoffItem: (input, options) => {
           handedOff.push(input);
+          handoffOptions.push(options);
           return Effect.succeed({ item, handoff });
         },
         mention: (input, options) => {
@@ -334,6 +346,9 @@ it.effect("bot item tools and bot_mention stamp provenance and map failures", ()
       yield* call("bot_item_handoff", { itemId: item.id, to: "user", note: "Over to you" }),
     ).toEqual({ item, handoff });
     expect(handedOff).toEqual([{ itemId: item.id, to: "user", note: "Over to you" }]);
+    expect(handoffOptions).toEqual([
+      { modeCeiling: { runtimeMode: "auto-accept-edits", interactionMode: "default" } },
+    ]);
 
     expect(
       yield* call("bot_mention", {
@@ -416,6 +431,77 @@ it.effect("bot_mention requires the calling thread as its source and applies cal
       },
       options: { modeCeiling: { runtimeMode: "full-access", interactionMode: "default" } },
     });
+  }),
+);
+
+it.effect("bot item tools use the calling thread as the item source and apply caller limits", () =>
+  Effect.gen(function* () {
+    const upserted: Array<BotItemUpsertServiceInput> = [];
+    const handed: Array<{
+      readonly input: BotItemHandoffInput;
+      readonly options: BotService.BotSendOptions | undefined;
+    }> = [];
+    const dependencies = Layer.mergeAll(
+      Layer.succeed(McpInvocationContext.McpInvocationContext, threadScope),
+      Layer.mock(ThreadManagementService.ThreadManagementService)({
+        getThreadShell: (id) => Effect.succeed(id === threadId ? liveThreadShell(threadId) : null),
+      }),
+      Layer.mock(BotService.BotService)({
+        assertToolAllowed: () => Effect.void,
+        upsertItem: (input) => {
+          upserted.push(input);
+          return Effect.succeed({ item });
+        },
+        findItem: (id) => Effect.succeed(id === item.id ? item : null),
+        handoffItem: (input, options) => {
+          handed.push({ input, options });
+          return Effect.succeed({ item, handoff });
+        },
+      }),
+    );
+    const toolkit = yield* BotsToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const call = (name: "bot_item_upsert" | "bot_item_handoff", params: unknown) =>
+      toolkit.handle(name, params as never).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.provide(dependencies),
+        Effect.map((results) => results.at(-1)?.result),
+      );
+
+    expect(
+      yield* call("bot_item_upsert", {
+        botId,
+        title: "Check the deploy",
+        status: "open",
+      }),
+    ).toEqual({ item });
+    expect(upserted[0]?.sourceThreadId).toBe(threadId);
+
+    const spoofed = yield* call("bot_item_upsert", {
+      botId,
+      title: "Check the deploy",
+      status: "open",
+      sourceThreadId,
+    });
+    expect(spoofed).toMatchObject({
+      code: "invalid_request",
+      message: "sourceThreadId must be the calling thread.",
+    });
+    expect(upserted).toHaveLength(1);
+
+    expect(
+      yield* call("bot_item_handoff", { itemId: item.id, to: "user", note: "Over to you" }),
+    ).toEqual({ item, handoff });
+    expect(handed).toEqual([
+      {
+        input: { itemId: item.id, to: "user", note: "Over to you" },
+        options: { modeCeiling: { runtimeMode: "full-access", interactionMode: "default" } },
+      },
+    ]);
   }),
 );
 
@@ -543,7 +629,6 @@ it.effect(
       const upkeep: Array<BotUpkeepApplyInput> = [];
       const skillLists: Array<BotSkillListInput> = [];
       const policyGets: Array<BotToolPolicyGetInput> = [];
-      const imports: Array<BotImportInspectInput> = [];
       let denial: BotError | null = null;
       const dependencies = Layer.mergeAll(
         Layer.succeed(McpInvocationContext.McpInvocationContext, clientScope),
@@ -610,20 +695,6 @@ it.effect(
               enforcement: { enforced: ["handler"], sandboxDependent: ["provider"] },
             } as never);
           },
-          inspectImport: (input) => {
-            imports.push(input);
-            return Effect.succeed({
-              sourcePath: input.path,
-              layout: "orca",
-              files: [],
-              tasks: [],
-              skipped: [],
-              warnings: [],
-              planHash: "plan-hash",
-              untrusted: true,
-              requiresConfirmation: true,
-            } as never);
-          },
         }),
       );
       const toolkit = yield* BotsToolkit.pipe(
@@ -637,8 +708,7 @@ it.effect(
           | "bot_suggestion_create"
           | "bot_upkeep_apply"
           | "bot_skill_list"
-          | "bot_tool_policy_get"
-          | "bot_import_inspect",
+          | "bot_tool_policy_get",
       >(
         name: Name,
         params: unknown,
@@ -721,13 +791,6 @@ it.effect(
         capability: "tool_policy",
         write: false,
       });
-
-      expect(yield* call("bot_import_inspect", { path: "/tmp/bot-folder" })).toMatchObject({
-        layout: "orca",
-        planHash: "plan-hash",
-        untrusted: true,
-      });
-      expect(imports).toEqual([{ path: "/tmp/bot-folder" }]);
 
       denial = new BotError({ reason: "tool_denied", botId });
       const denied = yield* call("bot_skill_list", { botId });
@@ -939,6 +1002,18 @@ const groupMessageSendResult: BotGroupMessageSendResult = {
   deliveries: [],
 };
 const groupMentionResult: BotGroupMentionResult = groupMessageSendResult;
+const groupHandoffResult: BotGroupItemHandoffResult = {
+  item: groupItem,
+  handoff: {
+    id: BotGroupItemHandoffId.make("group-handoff-toolkit"),
+    itemId: groupItem.id,
+    groupId: groupIdA,
+    from: { kind: "user" },
+    to: { kind: "bot", botId },
+    note: "Over to you",
+    createdAt: groupNow,
+  },
+};
 
 it("advertises group tools with object input schemas and keeps group mention hidden from outside clients", () => {
   for (const name of [
@@ -973,6 +1048,10 @@ it.effect("group tools scope bot callers to membership and deny human-only mutat
   Effect.gen(function* () {
     const gets: Array<BotGroupId> = [];
     const itemUpserts: Array<unknown> = [];
+    const itemHandoffs: Array<{
+      readonly input: unknown;
+      readonly options: BotService.BotSendOptions | undefined;
+    }> = [];
     const itemLists: Array<unknown> = [];
     const messagesLists: Array<unknown> = [];
     const humanOnlyCalls: Array<string> = [];
@@ -1020,6 +1099,11 @@ it.effect("group tools scope bot callers to membership and deny human-only mutat
           itemUpserts.push(input);
           return Effect.succeed({ item: groupItem });
         },
+        itemFind: (itemId) => Effect.succeed(itemId === groupItem.id ? groupItem : null),
+        itemHandoff: (input, options) => {
+          itemHandoffs.push({ input, options });
+          return Effect.succeed(groupHandoffResult);
+        },
         itemsList: (input) => {
           itemLists.push(input);
           return Effect.succeed({ items: [groupItem], handoffs: [] });
@@ -1062,7 +1146,8 @@ it.effect("group tools scope bot callers to membership and deny human-only mutat
         | "bot_group_room_list"
         | "bot_group_messages"
         | "bot_group_item_list"
-        | "bot_group_item_upsert",
+        | "bot_group_item_upsert"
+        | "bot_group_item_handoff",
       params: unknown,
     ) =>
       toolkit.handle(name, params as never).pipe(
@@ -1147,9 +1232,38 @@ it.effect("group tools scope bot callers to membership and deny human-only mutat
       groupId: groupIdA,
       title: "Shared item",
       status: "open",
+      sourceThreadId: threadId,
       createdBy: "agent",
       creationSource: "mcp",
     });
+    const spoofedUpsert = yield* call("bot_group_item_upsert", {
+      groupId: groupIdA,
+      title: "Spoofed item",
+      status: "open",
+      sourceThreadId,
+    });
+    expect(spoofedUpsert).toMatchObject({
+      code: "invalid_request",
+      message: "sourceThreadId must be the calling thread.",
+    });
+    expect(itemUpserts).toHaveLength(1);
+    expect(
+      yield* call("bot_group_item_handoff", {
+        itemId: groupItem.id,
+        to: { kind: "bot", botId },
+        note: "Over to you",
+      }),
+    ).toEqual(groupHandoffResult);
+    expect(itemHandoffs).toEqual([
+      {
+        input: {
+          itemId: groupItem.id,
+          to: { kind: "bot", botId },
+          note: "Over to you",
+        },
+        options: { modeCeiling: { runtimeMode: "full-access", interactionMode: "default" } },
+      },
+    ]);
   }),
 );
 
@@ -1230,7 +1344,10 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const upserts: Array<BotGroupUpsertServiceInput> = [];
-      const sends: Array<unknown> = [];
+      const sends: Array<{
+        readonly input: unknown;
+        readonly options: BotService.BotSendOptions | undefined;
+      }> = [];
       const state = { error: null as BotError | null };
       const dependencies = Layer.mergeAll(
         Layer.succeed(McpInvocationContext.McpInvocationContext, clientScope),
@@ -1249,8 +1366,8 @@ it.effect(
             upserts.push(input);
             return Effect.succeed({ group: groupA });
           },
-          sendMessage: (input) => {
-            sends.push(input);
+          sendMessage: (input, options?: BotService.BotSendOptions) => {
+            sends.push({ input, options });
             return Effect.succeed(groupMessageSendResult);
           },
           delete: () =>
@@ -1296,7 +1413,14 @@ it.effect(
       expect(yield* call("bot_group_message_send", { roomId, text: "Hello room" })).toEqual(
         groupMessageSendResult,
       );
-      expect(sends).toEqual([{ roomId, text: "Hello room" }]);
+      expect(sends).toEqual([
+        {
+          input: { roomId, text: "Hello room" },
+          options: {
+            modeCeiling: { runtimeMode: "auto-accept-edits", interactionMode: "default" },
+          },
+        },
+      ]);
 
       expect(yield* call("bot_group_get", { groupId: groupIdA })).toMatchObject({
         group: { id: groupIdA },
@@ -1310,4 +1434,248 @@ it.effect(
         code: "orchestration_error",
       });
     }),
+);
+
+it.effect("rejects every thread caller for human-only bot tools", () =>
+  Effect.gen(function* () {
+    const dependencies = Layer.mergeAll(
+      Layer.succeed(McpInvocationContext.McpInvocationContext, threadScope),
+      Layer.mock(ThreadManagementService.ThreadManagementService)({
+        getThreadShell: (id) => Effect.succeed(id === threadId ? liveThreadShell(threadId) : null),
+      }),
+      Layer.mock(BotService.BotService)({
+        threadBotId: () => Effect.succeed(null),
+        assertToolAllowed: () => Effect.void,
+      }),
+    );
+    const toolkit = yield* BotsToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const call = (
+      name:
+        | "bot_tool_policy_set"
+        | "bot_group_create"
+        | "bot_group_message_send"
+        | "bot_import_inspect"
+        | "bot_import_apply",
+      params: unknown,
+    ) =>
+      toolkit.handle(name, params as never).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.provide(dependencies),
+        Effect.map((results) => results.at(-1)?.result),
+      );
+
+    expect(
+      yield* call("bot_tool_policy_set", { botId, policy: { mode: "inherit" } }),
+    ).toMatchObject({ code: "capability_denied" });
+    expect(
+      yield* call("bot_group_create", {
+        name: "Crew",
+        homeProjectId: projectId,
+        memberBotIds: [],
+      }),
+    ).toMatchObject({ code: "capability_denied" });
+    expect(yield* call("bot_group_message_send", { roomId, text: "Hi" })).toMatchObject({
+      code: "capability_denied",
+    });
+    expect(yield* call("bot_import_inspect", { path: "/tmp/bot-folder" })).toMatchObject({
+      code: "capability_denied",
+    });
+    expect(
+      yield* call("bot_import_apply", {
+        botId,
+        path: "/tmp/bot-folder",
+        confirmed: true,
+      }),
+    ).toMatchObject({ code: "capability_denied" });
+  }),
+);
+
+it.effect("bot import tools require a full-access user MCP client", () =>
+  Effect.gen(function* () {
+    const calls: Array<string> = [];
+    const plan = {
+      sourcePath: "/tmp/bot-folder",
+      layout: "orca",
+      files: [],
+      tasks: [],
+      skipped: [],
+      warnings: [],
+      planHash: "plan-hash",
+      untrusted: true,
+      requiresConfirmation: true,
+    };
+    const run = (
+      scope: McpInvocationContext.McpInvocationScope,
+      name: "bot_import_inspect" | "bot_import_apply",
+      params: unknown,
+    ) =>
+      Effect.gen(function* () {
+        const dependencies = Layer.mergeAll(
+          Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+          Layer.mock(BotService.BotService)({
+            assertToolAllowed: () => Effect.void,
+            inspectImport: (input) => {
+              calls.push(`inspect:${input.path}`);
+              return Effect.succeed(plan as never);
+            },
+            applyImport: (input) => {
+              calls.push(`apply:${input.path}`);
+              return Effect.succeed({
+                botId: input.botId,
+                importId: "import-1",
+                plan,
+                appliedFiles: [],
+                createdTaskIds: [],
+              } as never);
+            },
+          }),
+        );
+        const toolkit = yield* BotsToolkit.pipe(
+          Effect.provide(
+            McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(Layer.provide(dependencies)),
+          ),
+        );
+        const results = yield* toolkit
+          .handle(name, params as never)
+          .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+        return results.at(-1)?.result;
+      });
+
+    for (const scope of [clientScope, readOnlyClientScope]) {
+      expect(yield* run(scope, "bot_import_inspect", { path: "/tmp/bot-folder" })).toMatchObject({
+        code: "capability_denied",
+      });
+      expect(
+        yield* run(scope, "bot_import_apply", {
+          botId,
+          path: "/tmp/bot-folder",
+          confirmed: true,
+        }),
+      ).toMatchObject({ code: "capability_denied" });
+    }
+    expect(calls).toEqual([]);
+
+    expect(
+      yield* run(fullAccessClientScope, "bot_import_inspect", { path: "/tmp/bot-folder" }),
+    ).toMatchObject({ layout: "orca", planHash: "plan-hash" });
+    expect(
+      yield* run(fullAccessClientScope, "bot_import_apply", {
+        botId,
+        path: "/tmp/bot-folder",
+        confirmed: true,
+      }),
+    ).toMatchObject({ botId, importId: "import-1" });
+    expect(calls).toEqual(["inspect:/tmp/bot-folder", "apply:/tmp/bot-folder"]);
+  }),
+);
+
+it.effect("bot threads can only manage their own bot's memory upkeep", () =>
+  Effect.gen(function* () {
+    const otherBotId = BotId.make("bot-other-toolkit");
+    const calls: Array<string> = [];
+    const mocks = Layer.mergeAll(
+      Layer.mock(ThreadManagementService.ThreadManagementService)({
+        getThreadShell: (id) => Effect.succeed(id === threadId ? liveThreadShell(threadId) : null),
+      }),
+      Layer.mock(BotService.BotService)({
+        threadBotId: (id) => Effect.succeed(id === threadId ? botId : null),
+        assertToolAllowed: () => Effect.void,
+        getUpkeep: (input) => {
+          calls.push(`get:${input.botId}`);
+          return Effect.succeed({
+            botId: input.botId,
+            config: { enabled: true, frequency: "daily", hour: 3 },
+            status: {},
+          } as never);
+        },
+        setUpkeep: (input) => {
+          calls.push(`set:${input.botId}`);
+          return Effect.succeed({
+            botId: input.botId,
+            config: { enabled: true, frequency: "daily", hour: 3 },
+            status: {},
+          } as never);
+        },
+        runUpkeep: (input) => {
+          calls.push(`run:${input.botId}`);
+          return Effect.succeed({
+            botId: input.botId,
+            status: "succeeded",
+            applied: false,
+          } as never);
+        },
+        applyUpkeepProposal: (input) => {
+          calls.push(`apply:${input.botId}`);
+          return Effect.succeed({
+            botId: input.botId,
+            status: "succeeded",
+            applied: true,
+          } as never);
+        },
+        undoUpkeep: (input) => {
+          calls.push(`undo:${input.botId}`);
+          return Effect.succeed({
+            botId: input.botId,
+            memory: { ...homeFile("memory", "Memory"), botId: input.botId },
+            restoredFromRevision: 0,
+          } as never);
+        },
+      }),
+    );
+    const call = (
+      scope: McpInvocationContext.McpInvocationScope,
+      name:
+        | "bot_upkeep_get"
+        | "bot_upkeep_set"
+        | "bot_upkeep_run"
+        | "bot_upkeep_apply"
+        | "bot_upkeep_undo",
+      params: unknown,
+    ) =>
+      Effect.gen(function* () {
+        const dependencies = Layer.merge(
+          Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
+          mocks,
+        );
+        const toolkit = yield* BotsToolkit.pipe(
+          Effect.provide(
+            McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(Layer.provide(dependencies)),
+          ),
+        );
+        const results = yield* toolkit
+          .handle(name, params as never)
+          .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+        return results.at(-1)?.result;
+      });
+    const operations = [
+      ["bot_upkeep_get", "get", { botId: otherBotId }],
+      ["bot_upkeep_set", "set", { botId: otherBotId, enabled: true }],
+      ["bot_upkeep_run", "run", { botId: otherBotId }],
+      ["bot_upkeep_apply", "apply", { botId: otherBotId, content: "Memory" }],
+      ["bot_upkeep_undo", "undo", { botId: otherBotId }],
+    ] as const;
+
+    for (const [name, _prefix, params] of operations) {
+      expect(yield* call(threadScope, name, params)).toMatchObject({ code: "capability_denied" });
+    }
+    expect(calls).toEqual([]);
+
+    for (const [name, prefix, params] of operations) {
+      expect(yield* call(threadScope, name, { ...params, botId })).not.toHaveProperty("code");
+      expect(calls.at(-1)).toBe(`${prefix}:${botId}`);
+    }
+    expect(calls).toHaveLength(operations.length);
+
+    calls.length = 0;
+    for (const [name, _prefix, params] of operations) {
+      expect(yield* call(clientScope, name, params)).not.toHaveProperty("code");
+    }
+    expect(calls).toEqual(operations.map(([, prefix]) => `${prefix}:${otherBotId}`));
+  }),
 );

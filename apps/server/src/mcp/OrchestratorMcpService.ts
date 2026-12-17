@@ -2,6 +2,7 @@ import {
   BotError,
   CommandId,
   type RunId,
+  botModelSelectionEquals,
   isProviderAvailable,
   MessageId,
   type ModelSelection,
@@ -247,6 +248,22 @@ export const isThreadManagementError = Schema.is(ThreadManagementService.ThreadM
 function failure(code: OrchestratorMcpFailure["code"], message: string): OrchestratorMcpFailure {
   return new OrchestratorMcpFailure({ code, message });
 }
+
+const requirePrecheckFullAccess = (
+  limits: {
+    readonly runtimeMode: RuntimeMode;
+    readonly interactionMode: ProviderInteractionMode;
+  },
+  action: string,
+) =>
+  limits.runtimeMode === "full-access" && limits.interactionMode === "default"
+    ? Effect.void
+    : Effect.fail(
+        failure(
+          "capability_denied",
+          `${action} needs a full-access/default caller: prechecks run shell commands as the server user.`,
+        ),
+      );
 
 export function threadManagementFailure(error: unknown): OrchestratorMcpFailure {
   if (!isThreadManagementError(error)) return failure("orchestration_error", errorMessage(error));
@@ -2366,6 +2383,9 @@ const make = Effect.gen(function* () {
   return OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
+      if (input.precheck !== undefined) {
+        yield* requirePrecheckFullAccess(limits, "Scheduling a task with a precheck");
+      }
       const bot =
         input.botId === undefined
           ? null
@@ -2439,6 +2459,11 @@ const make = Effect.gen(function* () {
         .slice(0, 80)
         .replace(/[\uD800-\uDBFF]$/, "");
       const title = input.title ?? (derivedTitle.length > 0 ? derivedTitle : "Scheduled task");
+      const useBotDefaults =
+        bot !== null &&
+        botModelSelectionEquals(modelSelection, bot.modelSelection) &&
+        runtimeMode === bot.runtimeMode &&
+        interactionMode === bot.interactionMode;
       const upsertInput: ScheduledTaskUpsertInput = {
         title,
         prompt: input.prompt,
@@ -2455,9 +2480,7 @@ const make = Effect.gen(function* () {
             ? "continue"
             : "new_thread",
         workspaceStrategy,
-        modelSelection,
-        runtimeMode,
-        interactionMode,
+        ...(useBotDefaults ? {} : { modelSelection, runtimeMode, interactionMode }),
         ...(input.precheck === undefined ? {} : { precheck: input.precheck }),
         capabilities: ["cron", "rrule", "precheck"],
         createdBy: "agent",
@@ -2510,6 +2533,16 @@ const make = Effect.gen(function* () {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
         const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
+        const setsPrecheck = input.precheck !== undefined && input.precheck !== null;
+        const keepsPrecheck = input.precheck === undefined && existing.precheck !== undefined;
+        if (setsPrecheck || keepsPrecheck) {
+          yield* requirePrecheckFullAccess(
+            limits,
+            setsPrecheck
+              ? "Setting a scheduled task precheck"
+              : "Updating a scheduled task that keeps its precheck",
+          );
+        }
         if (
           input.bindToCurrentThread === true &&
           (parent === undefined || parent.thread.projectId !== existing.projectId)
@@ -2583,9 +2616,13 @@ const make = Effect.gen(function* () {
                   ? "new_thread"
                   : "continue",
           workspaceStrategy,
-          modelSelection: existing.modelSelection,
-          runtimeMode: existing.runtimeMode,
-          interactionMode: existing.interactionMode,
+          ...(existingBot !== null && existing.inheritsBotDefaults === true
+            ? {}
+            : {
+                modelSelection: existing.modelSelection,
+                runtimeMode: existing.runtimeMode,
+                interactionMode: existing.interactionMode,
+              }),
           ...(input.precheck === undefined ? {} : { precheck: input.precheck }),
           capabilities: ["cron", "rrule", "precheck"],
           createdBy: existing.createdBy,

@@ -122,6 +122,7 @@ import Migration0106 from "./Migrations/106_BotRunsAndAutomationDefaults.ts";
 import Migration0107 from "./Migrations/107_BotIntelligence.ts";
 import Migration0108 from "./Migrations/108_ScheduledTaskPrecheck.ts";
 import Migration0109 from "./Migrations/109_BotGroups.ts";
+import Migration0110 from "./Migrations/110_BotItemRuntimeRequests.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -234,6 +235,7 @@ const migrationEntries = [
   [107, "BotIntelligence", Migration0107],
   [108, "ScheduledTaskPrecheck", Migration0108],
   [109, "BotGroups", Migration0109],
+  [110, "BotItemRuntimeRequests", Migration0110],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

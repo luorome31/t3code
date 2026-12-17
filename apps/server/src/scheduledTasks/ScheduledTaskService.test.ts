@@ -1436,14 +1436,26 @@ it.effect(
         });
         assert.isTrue(savedInheriting.task.inheritsBotDefaults);
 
-        const resentInheriting = yield* service.upsert({
+        const resentSource = yield* service.upsert({
           ...base,
-          id: savedInheriting.task.id,
+          id: ScheduledTaskId.make("task:bot-resent"),
+        });
+        assert.isTrue(resentSource.task.inheritsBotDefaults);
+        const resentExplicit = yield* service.upsert({
+          ...base,
+          id: resentSource.task.id,
           modelSelection: state.bot.modelSelection,
           runtimeMode: state.bot.runtimeMode,
           interactionMode: state.bot.interactionMode,
         });
-        assert.isTrue(resentInheriting.task.inheritsBotDefaults);
+        assert.isFalse(resentExplicit.task.inheritsBotDefaults);
+        assert.deepEqual(resentExplicit.task.modelSelection, state.bot.modelSelection);
+
+        const savedExplicitAgain = yield* service.upsert({
+          ...base,
+          id: resentExplicit.task.id,
+        });
+        assert.isFalse(savedExplicitAgain.task.inheritsBotDefaults);
 
         const reassignedExplicit = yield* service.upsert({
           ...base,

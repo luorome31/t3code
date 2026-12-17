@@ -311,16 +311,6 @@ const layerSecretRequestsProvided = SecretRequests.layer.pipe(
 );
 const layerBotStoreProvided = BotStore.layer;
 const layerBotGroupStoreProvided = BotGroupStore.layer;
-const layerBotServiceProvided = BotService.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      layerBotStoreProvided,
-      layerThreadLaunchProvided,
-      layerThreadManagementProvided,
-      layerManagedProjectFoldersProvided,
-    ).pipe(Layer.provideMerge(layerProjectService)),
-  ),
-);
 const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -331,6 +321,20 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
       layerBotStoreProvided,
       layerBotGroupStoreProvided,
       ProcessRunner.layer,
+    ),
+  ),
+);
+const layerBotServiceProvided = BotService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerBotStoreProvided,
+      layerScheduledTaskProvided,
+      layerThreadLaunchProvided,
+      layerThreadManagementProvided,
+      layerManagedProjectFoldersProvided,
+    ).pipe(
+      Layer.provideMerge(TextGeneration.layer.pipe(Layer.provide(ProviderInstallationGate.layer))),
+      Layer.provideMerge(layerProjectService),
     ),
   ),
 );

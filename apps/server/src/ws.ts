@@ -2415,6 +2415,7 @@ export const layerWsRpc = (
         [WS_METHODS.botsItemUpsert]: (input) => bots.upsertItem(input),
         [WS_METHODS.botsItemDelete]: (input) => bots.deleteItem(input),
         [WS_METHODS.botsItemHandoff]: (input) => bots.handoffItem(input),
+        [WS_METHODS.botsItemReply]: (input) => bots.replyItem(input),
         [WS_METHODS.botsMention]: (input) => bots.mention(input),
         [WS_METHODS.botsRunsSubscribe]: (input) => bots.subscribeRuns(input),
         [WS_METHODS.botsLookAroundGet]: (input) => bots.getLookAround(input),
@@ -2456,6 +2457,7 @@ export const layerWsRpc = (
         [WS_METHODS.botsGroupItemUpsert]: (input) => botGroups.itemUpsert(input),
         [WS_METHODS.botsGroupItemDelete]: (input) => botGroups.itemDelete(input),
         [WS_METHODS.botsGroupItemHandoff]: (input) => botGroups.itemHandoff(input),
+        [WS_METHODS.botsGroupItemReply]: (input) => botGroups.itemReply(input),
         [WS_METHODS.scheduledTasksSubscribe]: (input) =>
           scheduledTasks.subscribeList(input ?? {}).pipe(Stream.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),

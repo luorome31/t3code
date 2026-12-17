@@ -17,10 +17,7 @@ export function isValidBotSkillName(name: string): boolean {
   );
 }
 
-export function effectiveBotSkillName(
-  folderName: string,
-  frontmatterName: string | undefined,
-): string {
+function effectiveBotSkillName(folderName: string, frontmatterName: string | undefined): string {
   const candidate = frontmatterName?.trim();
   if (candidate !== undefined && candidate.length > 0) {
     if (isValidBotSkillName(candidate)) return candidate;
@@ -54,12 +51,6 @@ export function parseBotSkillFile(folderName: string, contents: string): ParsedB
       : { description: rawDescription.slice(0, 1_000) }),
     malformed: false,
   };
-}
-
-/** A skill written under a safe folder name is always addressed by the folder name. */
-export function botSkillFolderName(name: string, contents: string): string {
-  const parsed = parseBotSkillFile(name, contents);
-  return isValidBotSkillName(parsed.name) ? parsed.name : name;
 }
 
 export function botSkillRelativePath(name: string): string {

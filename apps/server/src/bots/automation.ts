@@ -20,7 +20,7 @@ import {
   BOT_UPKEEP_DEFAULT_CONFIG,
 } from "@t3tools/contracts";
 
-export const ALL_BOT_TOOL_CAPABILITIES: ReadonlyArray<BotToolCapability> = [
+const ALL_BOT_TOOL_CAPABILITIES: ReadonlyArray<BotToolCapability> = [
   "look_around",
   "memory_upkeep",
   "skills",

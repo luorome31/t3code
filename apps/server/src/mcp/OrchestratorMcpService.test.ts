@@ -4113,6 +4113,255 @@ describe("OrchestratorMcpService provider resolution", () => {
     );
   });
 
+  describe("scheduled task precheck authorization", () => {
+    const projectId = ProjectId.make("project:mcp-test");
+    const threadId = ThreadId.make("thread:precheck");
+    const schedule = { type: "interval", everyMs: 3_600_000 } as const;
+    const precheck = { command: "npm test" };
+    const storedPrecheck = { command: "npm test", timeoutMs: 10_000, maxOutputBytes: 16_384 };
+    const baseTask = (overrides: Partial<ScheduledTask> = {}): ScheduledTask => ({
+      id: ScheduledTaskId.make("scheduled-task:precheck"),
+      title: "Nightly",
+      prompt: "Check the build",
+      enabled: true,
+      schedule,
+      projectId,
+      threadId: null,
+      workspaceStrategy: { type: "root" },
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      createdBy: "agent",
+      creationSource: "mcp",
+      createdAt: "2026-10-05T00:00:00.000Z",
+      updatedAt: "2026-10-05T00:00:00.000Z",
+      nextRunAt: null,
+      lastRunAt: null,
+      lastRunStatus: "never",
+      lastRunError: null,
+      runCount: 0,
+      ...overrides,
+    });
+    const clientScope = (access: "approval-required" | "full-access"): McpInvocationScope => ({
+      environmentId: EnvironmentId.make("environment:precheck"),
+      requestNamespace: `client:precheck:${access}`,
+      thread: undefined,
+      client: { sessionId: "precheck", label: "Claude Code", access },
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 1,
+    });
+    const threadScope: McpInvocationScope = {
+      environmentId: EnvironmentId.make("environment:precheck"),
+      requestNamespace: "provider:precheck",
+      thread: {
+        threadId,
+        providerSessionId: "provider:precheck",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+      client: undefined,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 1,
+    };
+    const layer = (
+      tasks: ReadonlyArray<ScheduledTask>,
+      shell: OrchestrationV2ThreadShell,
+      upserted: Ref.Ref<ReadonlyArray<ScheduledTaskUpsertInput>>,
+    ) =>
+      OrchestratorMcpService.layer.pipe(
+        Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
+        Layer.provide(
+          Layer.mock(GitVcsDriver.GitVcsDriver)({
+            resolvePrimaryRemoteName: () => Effect.succeed("origin"),
+            resolveDefaultBranchName: () => Effect.succeed("main"),
+            resolveCommit: () => Effect.succeed({ commitSha: "abc123" }),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(BotService.BotService)({ recordWorkerThreadFromParent: () => Effect.void }),
+        ),
+        Layer.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              getThreadShell: (id) => Effect.succeed(id === threadId ? shell : null),
+              getThreadRecords: () => Effect.succeed(idleThreadProjection(shell)),
+            }),
+            ServerSettings.layerTest(),
+            Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+            Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+              list: () => Effect.succeed([]),
+            }),
+            Layer.mock(ProjectService.ProjectService)({
+              getById: (id) =>
+                Effect.succeedSome({
+                  id,
+                  workspaceRoot: "/repo/precheck",
+                  defaultModelSelection: {
+                    instanceId: ProviderInstanceId.make("codex"),
+                    model: "gpt-5",
+                  },
+                } as Project),
+            }),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+              list: () => Effect.succeed({ tasks }),
+              upsert: (input) =>
+                Ref.update(upserted, (all) => [...all, input]).pipe(
+                  Effect.as({ task: tasks[0] ?? baseTask() }),
+                ),
+            }),
+          ),
+        ),
+      );
+    const makeService = (
+      tasks: ReadonlyArray<ScheduledTask>,
+      shell: OrchestrationV2ThreadShell = liveThreadShell(threadId),
+    ) =>
+      Effect.gen(function* () {
+        const upserted = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(layer(tasks, shell, upserted)),
+        );
+        return { mcp, upserted } as const;
+      });
+
+    it.effect(
+      "requires full access for a client to set or keep a precheck and allows clearing",
+      () =>
+        Effect.gen(function* () {
+          const withPrecheck = baseTask({ precheck: storedPrecheck });
+          const plain = baseTask();
+
+          const restrictedCreate = yield* makeService([plain]);
+          const createDenied = yield* restrictedCreate.mcp
+            .scheduleTask(clientScope("approval-required"), {
+              projectId,
+              prompt: "Check",
+              schedule,
+              precheck,
+            })
+            .pipe(Effect.flip);
+          assert.equal(createDenied.code, "capability_denied");
+          assert.deepEqual(yield* Ref.get(restrictedCreate.upserted), []);
+
+          const fullCreate = yield* makeService([plain]);
+          yield* fullCreate.mcp.scheduleTask(clientScope("full-access"), {
+            projectId,
+            prompt: "Check",
+            schedule,
+            precheck,
+          });
+          assert.deepEqual(
+            (yield* Ref.get(fullCreate.upserted)).map((input) => input.precheck),
+            [precheck],
+          );
+
+          const restrictedKeep = yield* makeService([withPrecheck]);
+          const keepDenied = yield* restrictedKeep.mcp
+            .updateScheduledTask(clientScope("approval-required"), {
+              scheduledTaskId: withPrecheck.id,
+              prompt: "Other",
+            })
+            .pipe(Effect.flip);
+          assert.equal(keepDenied.code, "capability_denied");
+          assert.deepEqual(yield* Ref.get(restrictedKeep.upserted), []);
+
+          const restrictedSet = yield* makeService([plain]);
+          const setDenied = yield* restrictedSet.mcp
+            .updateScheduledTask(clientScope("approval-required"), {
+              scheduledTaskId: plain.id,
+              precheck,
+            })
+            .pipe(Effect.flip);
+          assert.equal(setDenied.code, "capability_denied");
+          assert.deepEqual(yield* Ref.get(restrictedSet.upserted), []);
+
+          const cleared = yield* makeService([withPrecheck]);
+          yield* cleared.mcp.updateScheduledTask(clientScope("approval-required"), {
+            scheduledTaskId: withPrecheck.id,
+            precheck: null,
+          });
+          assert.deepEqual(
+            (yield* Ref.get(cleared.upserted)).map((input) => input.precheck),
+            [null],
+          );
+
+          const fullKeep = yield* makeService([withPrecheck]);
+          yield* fullKeep.mcp.updateScheduledTask(clientScope("full-access"), {
+            scheduledTaskId: withPrecheck.id,
+            prompt: "Other",
+          });
+          assert.equal((yield* Ref.get(fullKeep.upserted)).length, 1);
+
+          const fullSet = yield* makeService([plain]);
+          yield* fullSet.mcp.updateScheduledTask(clientScope("full-access"), {
+            scheduledTaskId: plain.id,
+            precheck,
+          });
+          assert.deepEqual(
+            (yield* Ref.get(fullSet.upserted)).map((input) => input.precheck),
+            [precheck],
+          );
+        }),
+    );
+
+    it.effect(
+      "requires full access for a thread caller to set or keep a precheck and allows clearing",
+      () =>
+        Effect.gen(function* () {
+          const withPrecheck = baseTask({ precheck: storedPrecheck });
+          const restrictedShell = liveThreadShell(threadId, {
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+          });
+          const fullShell = liveThreadShell(threadId, {
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          });
+
+          const restrictedCreate = yield* makeService([baseTask()], restrictedShell);
+          const createDenied = yield* restrictedCreate.mcp
+            .scheduleTask(threadScope, { prompt: "Check", schedule, precheck })
+            .pipe(Effect.flip);
+          assert.equal(createDenied.code, "capability_denied");
+          assert.deepEqual(yield* Ref.get(restrictedCreate.upserted), []);
+
+          const restrictedKeep = yield* makeService([withPrecheck], restrictedShell);
+          const keepDenied = yield* restrictedKeep.mcp
+            .updateScheduledTask(threadScope, {
+              scheduledTaskId: withPrecheck.id,
+              prompt: "Other",
+            })
+            .pipe(Effect.flip);
+          assert.equal(keepDenied.code, "capability_denied");
+          assert.deepEqual(yield* Ref.get(restrictedKeep.upserted), []);
+
+          const cleared = yield* makeService([withPrecheck], restrictedShell);
+          yield* cleared.mcp.updateScheduledTask(threadScope, {
+            scheduledTaskId: withPrecheck.id,
+            precheck: null,
+          });
+          assert.deepEqual(
+            (yield* Ref.get(cleared.upserted)).map((input) => input.precheck),
+            [null],
+          );
+
+          const fullCreate = yield* makeService([baseTask()], fullShell);
+          yield* fullCreate.mcp.scheduleTask(threadScope, {
+            prompt: "Check",
+            schedule,
+            precheck,
+          });
+          assert.deepEqual(
+            (yield* Ref.get(fullCreate.upserted)).map((input) => input.precheck),
+            [precheck],
+          );
+        }),
+    );
+  });
+
   describe("the base branch of an unbound scheduled task", () => {
     const projectId = ProjectId.make("project:scheduled-base");
     const workspaceRoot = "/repo/scheduled-base";
@@ -4543,6 +4792,7 @@ describe("OrchestratorMcpService provider resolution", () => {
     const layerFor = (
       botState: { current: Bot | null },
       inputs: Ref.Ref<ReadonlyArray<ScheduledTaskUpsertInput>>,
+      tasks: ReadonlyArray<ScheduledTask> = [],
     ) =>
       OrchestratorMcpService.layer.pipe(
         Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
@@ -4587,7 +4837,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
             Layer.mock(ScheduledTaskService.ScheduledTaskService)({
-              list: () => Effect.succeed({ tasks: [] }),
+              list: () => Effect.succeed({ tasks: [...tasks] }),
               upsert: (input) =>
                 Ref.update(inputs, (all) => [...all, input]).pipe(Effect.as({ task: savedTask })),
             }),
@@ -4621,8 +4871,9 @@ describe("OrchestratorMcpService provider resolution", () => {
         };
         yield* mcp.scheduleTask(caller, { botId: bot.id, prompt: "Check lower", schedule });
         const second = (yield* Ref.get(inputs))[1]!;
-        assert.equal(second.runtimeMode, "approval-required");
-        assert.equal(second.interactionMode, "default");
+        assert.isUndefined(second.modelSelection);
+        assert.isUndefined(second.runtimeMode);
+        assert.isUndefined(second.interactionMode);
 
         botState.current = {
           ...bot,
@@ -4635,6 +4886,40 @@ describe("OrchestratorMcpService provider resolution", () => {
           baseRef: "main",
           startFromOrigin: true,
         });
+        assert.equal(third.runtimeMode, "auto-accept-edits");
+      }),
+    );
+
+    it.effect("keeps inherited bot defaults on update and pins explicit ones", () =>
+      Effect.gen(function* () {
+        const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
+        const botState = { current: bot as Bot | null };
+        const inheriting = { ...savedTask, inheritsBotDefaults: true };
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(layerFor(botState, inputs, [inheriting])),
+        );
+        yield* mcp.updateScheduledTask(caller, {
+          scheduledTaskId: savedTask.id,
+          prompt: "Updated prompt",
+        });
+        const kept = (yield* Ref.get(inputs))[0]!;
+        assert.isUndefined(kept.modelSelection);
+        assert.isUndefined(kept.runtimeMode);
+        assert.isUndefined(kept.interactionMode);
+
+        const pinnedInputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
+        const pinned = { ...savedTask, inheritsBotDefaults: false };
+        const pinnedMcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(layerFor(botState, pinnedInputs, [pinned])),
+        );
+        yield* pinnedMcp.updateScheduledTask(caller, {
+          scheduledTaskId: savedTask.id,
+          prompt: "Updated prompt",
+        });
+        const keptPinned = (yield* Ref.get(pinnedInputs))[0]!;
+        assert.deepEqual(keptPinned.modelSelection, savedTask.modelSelection);
+        assert.equal(keptPinned.runtimeMode, savedTask.runtimeMode);
+        assert.equal(keptPinned.interactionMode, savedTask.interactionMode);
       }),
     );
 

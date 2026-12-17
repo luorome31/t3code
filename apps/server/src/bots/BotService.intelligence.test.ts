@@ -17,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -27,6 +28,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 
@@ -57,12 +59,17 @@ interface CapturedLaunch {
 const testLayer = (input?: {
   readonly launches?: Array<CapturedLaunch>;
   readonly upserts?: Array<ScheduledTaskUpsertInput>;
+  readonly deletedTasks?: Array<string>;
+  readonly failUpsertOnCall?: number;
+  readonly taskState?: Map<string, ScheduledTaskUpsertInput>;
   readonly threads?: ReadonlyArray<{
     readonly id: ThreadId;
     readonly title: string;
     readonly updatedAt: DateTime.DateTime;
   }>;
 }) => {
+  const scheduledTaskState = input?.taskState ?? new Map<string, ScheduledTaskUpsertInput>();
+  let upsertCalls = 0;
   const projects = Layer.mock(ProjectService.ProjectService)({
     getById: (id) =>
       id === projectId
@@ -99,14 +106,34 @@ const testLayer = (input?: {
       }),
   });
   const management = Layer.mock(ThreadManagementService.ThreadManagementService)({
+    streamDomainEvents: Stream.empty,
     listProjectThreads: () => Effect.succeed((input?.threads ?? []) as never),
   });
   const scheduled = Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+    list: () =>
+      Effect.succeed({
+        tasks: [...scheduledTaskState.values()].map((task) => ({
+          id: task.id,
+          botId: task.botId ?? undefined,
+        })),
+      } as never),
     upsert: (task) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
+        upsertCalls += 1;
         input?.upserts?.push(task);
-        return { task: { id: task.id ?? "task-1" } } as never;
+        if (input?.failUpsertOnCall === upsertCalls) {
+          return Effect.fail(new Error("forced scheduled task failure") as never);
+        }
+        scheduledTaskState.set(task.id ?? "task-1", task);
+        return Effect.succeed({ task: { id: task.id ?? "task-1" } } as never);
       }),
+    delete: (task) =>
+      Effect.sync(() => {
+        scheduledTaskState.delete(task.id);
+        input?.deletedTasks?.push(task.id);
+        return { id: task.id } as never;
+      }),
+    clearBotTasks: () => Effect.void,
   });
   const store = BotStore.layer.pipe(
     Layer.provideMerge(SqlitePersistence.layerMemory),
@@ -116,18 +143,28 @@ const testLayer = (input?: {
       ),
     ),
   );
-  return BotService.layer.pipe(
-    Layer.provideMerge(store),
-    Layer.provide(
-      Layer.mergeAll(
-        projects,
-        managedFolders,
-        launch,
-        management,
-        scheduled,
-        Layer.mock(Scheduler.Scheduler)({ register: () => Effect.void }),
+  return Layer.mergeAll(
+    BotService.layer.pipe(
+      Layer.provideMerge(store),
+      Layer.provide(
+        Layer.mergeAll(
+          projects,
+          managedFolders,
+          launch,
+          management,
+          scheduled,
+          Layer.mock(Scheduler.Scheduler)({ register: () => Effect.void }),
+          Layer.mock(TextGeneration.TextGeneration)({
+            generateSmalltalk: (input) =>
+              Effect.succeed({
+                explanation: "Updated memory from upkeep",
+                modelSelection: input.modelSelection,
+              }),
+          }),
+        ),
       ),
     ),
+    scheduled,
   );
 };
 
@@ -519,6 +556,29 @@ it.effect("gates upkeep runs on new conversations and applies submitted proposal
   }).pipe(Effect.provide(testLayer())),
 );
 
+it.effect("generates and applies a memory proposal for scheduled upkeep", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const store = yield* BotStore.BotStore;
+    yield* service.upsert(botInput);
+    yield* service.writeHomeFile({ botId, kind: "memory", content: "Initial memory" });
+    yield* store.recordRun({
+      botId,
+      sourceKind: "manual",
+      commandId: CommandId.make("scheduled-upkeep-conversation"),
+      modelSelection: botInput.modelSelection,
+      status: "succeeded",
+      startedAt: "2026-01-04T00:00:00.000Z",
+      finishedAt: "2026-01-04T00:01:00.000Z",
+    });
+    const result = yield* service.runUpkeep({ botId, trigger: "scheduled" });
+    assert.equal(result.status, "succeeded");
+    assert.equal(result.applied, true);
+    assert.equal(result.memory?.content, "Updated memory from upkeep");
+    assert.equal(result.memory?.revision, 2);
+  }).pipe(Effect.provide(testLayer())),
+);
+
 it.effect(
   "previews templates and creates bots with paused tasks without mutating existing bots",
   () => {
@@ -619,6 +679,148 @@ it.effect(
     }).pipe(Effect.provide(testLayer({ upserts })));
   },
 );
+
+it.effect(
+  "wires ScheduledTaskService as a sibling layer and rolls back template creation on schedule failure",
+  () => {
+    const upserts: Array<ScheduledTaskUpsertInput> = [];
+    const deletedTasks: Array<string> = [];
+    const taskState = new Map<string, ScheduledTaskUpsertInput>();
+    return Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      const failed = yield* service
+        .createFromTemplate({
+          templateId: "code-reviewer",
+          name: "My Reviewer",
+          homeProjectId: projectId,
+          modelSelection: botInput.modelSelection,
+          clientRequestId: "template-rollback-1",
+        })
+        .pipe(Effect.flip);
+      assert.isTrue(isBotError(failed));
+      if (isBotError(failed)) assert.equal(failed.reason, "storage");
+      assert.lengthOf(upserts, 1);
+      assert.lengthOf((yield* service.list()).bots, 0);
+      assert.equal(taskState.size, 0);
+      assert.lengthOf(deletedTasks, 0);
+
+      const created = yield* service.createFromTemplate({
+        templateId: "code-reviewer",
+        name: "My Reviewer",
+        homeProjectId: projectId,
+        modelSelection: botInput.modelSelection,
+        clientRequestId: "template-rollback-1",
+      });
+      assert.lengthOf(created.createdTaskIds, 1);
+      assert.lengthOf((yield* service.list()).bots, 1);
+      assert.equal(taskState.size, 1);
+      assert.include(created.soul.content, "# Code Reviewer");
+    }).pipe(
+      Effect.provide(
+        testLayer({
+          upserts,
+          deletedTasks,
+          taskState,
+          failUpsertOnCall: 1,
+        }),
+      ),
+    );
+  },
+);
+
+it.effect("keeps previously created template tasks when a repeat schedule save fails", () => {
+  const upserts: Array<ScheduledTaskUpsertInput> = [];
+  const deletedTasks: Array<string> = [];
+  const taskState = new Map<string, ScheduledTaskUpsertInput>();
+  return Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const created = yield* service.createFromTemplate({
+      templateId: "code-reviewer",
+      name: "My Reviewer",
+      homeProjectId: projectId,
+      modelSelection: botInput.modelSelection,
+      clientRequestId: "template-repeat-failure-1",
+    });
+    const failed = yield* service
+      .createFromTemplate({
+        templateId: "code-reviewer",
+        name: "My Reviewer",
+        homeProjectId: projectId,
+        modelSelection: botInput.modelSelection,
+        clientRequestId: "template-repeat-failure-1",
+      })
+      .pipe(Effect.flip);
+    assert.isTrue(isBotError(failed));
+    if (isBotError(failed)) assert.equal(failed.reason, "storage");
+    assert.lengthOf(upserts, 2);
+    assert.lengthOf(deletedTasks, 0);
+    assert.equal(taskState.size, 1);
+    assert.deepEqual([...taskState.keys()], created.createdTaskIds.map(String));
+    assert.equal((yield* service.find(created.bot.id))?.id, created.bot.id);
+  }).pipe(
+    Effect.provide(
+      testLayer({
+        upserts,
+        deletedTasks,
+        taskState,
+        failUpsertOnCall: 2,
+      }),
+    ),
+  );
+});
+
+it.effect("rolls back only the tasks created by a failed import schedule save", () => {
+  const upserts: Array<ScheduledTaskUpsertInput> = [];
+  const deletedTasks: Array<string> = [];
+  const taskState = new Map<string, ScheduledTaskUpsertInput>();
+  return Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* service.upsert(botInput);
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bot-import-rollback-" });
+    yield* fs.writeFileString(path.join(dir, "soul.md"), "Imported soul");
+    yield* fs.writeFileString(
+      path.join(dir, "schedules.json"),
+      JSON.stringify([
+        {
+          title: "First imported task",
+          prompt: "First prompt",
+          schedule: { type: "interval", everyMs: 600_000 },
+        },
+        {
+          title: "Second imported task",
+          prompt: "Second prompt",
+          schedule: { type: "interval", everyMs: 1_200_000 },
+        },
+      ]),
+    );
+    const plan = yield* service.inspectImport({ path: dir });
+    const failed = yield* service
+      .applyImport({
+        botId,
+        path: dir,
+        confirmed: true,
+        expectedPlanHash: plan.planHash,
+      })
+      .pipe(Effect.flip);
+    assert.isTrue(isBotError(failed));
+    if (isBotError(failed)) assert.equal(failed.reason, "storage");
+    assert.lengthOf(upserts, 2);
+    assert.lengthOf(deletedTasks, 1);
+    assert.equal(taskState.size, 0);
+    assert.isNotNull(yield* service.find(botId));
+  }).pipe(
+    Effect.provide(
+      testLayer({
+        upserts,
+        deletedTasks,
+        taskState,
+        failUpsertOnCall: 2,
+      }),
+    ),
+  );
+});
 
 it.effect("inspects and imports local folders safely only after confirmation", () => {
   const upserts: Array<ScheduledTaskUpsertInput> = [];

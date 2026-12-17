@@ -13,6 +13,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
 import * as TestClock from "effect/testing/TestClock";
 
@@ -25,6 +26,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 
@@ -93,6 +95,7 @@ function makeLayer(input?: {
     isNonGitProject: () => Effect.succeed(false),
   });
   const management = Layer.mock(ThreadManagementService.ThreadManagementService)({
+    streamDomainEvents: Stream.empty,
     listProjectThreads: () => Effect.succeed([] as never),
   });
   const scheduled = Layer.mock(ScheduledTaskService.ScheduledTaskService)({});
@@ -145,6 +148,13 @@ function makeLayer(input?: {
         management,
         scheduled,
         Layer.succeed(Scheduler.Scheduler, Scheduler.Scheduler.of(scheduler as never)),
+        Layer.mock(TextGeneration.TextGeneration)({
+          generateSmalltalk: (input) =>
+            Effect.succeed({
+              explanation: "Updated memory from upkeep",
+              modelSelection: input.modelSelection,
+            }),
+        }),
       ),
     ),
   );

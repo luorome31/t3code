@@ -8,6 +8,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   isBotError,
   type BotUpsertInput,
@@ -27,7 +28,9 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
@@ -99,6 +102,8 @@ const testLayer = (input?: {
   readonly dispatches?: Array<OrchestrationV2ServerCommand>;
   readonly dispatchFailure?: { current: unknown };
   readonly onDispatch?: (command: OrchestrationV2ServerCommand) => Effect.Effect<void>;
+  readonly getThreadProjection?: (threadId: ThreadId) => Effect.Effect<unknown>;
+  readonly domainEvents?: Stream.Stream<unknown>;
   readonly firstThread?: ThreadId;
   readonly nextThread?: ThreadId;
   readonly sourceThreadId?: ThreadId;
@@ -157,6 +162,7 @@ const testLayer = (input?: {
       }),
   });
   const management = Layer.mock(ThreadManagementService.ThreadManagementService)({
+    streamDomainEvents: (input?.domainEvents ?? Stream.empty) as never,
     getThreadShell: (threadId) =>
       Effect.sync(() => {
         const current =
@@ -182,6 +188,8 @@ const testLayer = (input?: {
           delivery: "queued",
         } as never;
       }),
+    getThreadProjection: (threadId) =>
+      (input?.getThreadProjection?.(threadId) ?? Effect.succeed(null)) as never,
     waitForThread: (waited) => (input?.waitForThread?.(waited) ?? Effect.never) as never,
     dispatch: (command) => {
       input?.dispatches?.push(command);
@@ -221,7 +229,15 @@ const testLayer = (input?: {
         managedFolders,
         launch,
         management,
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({ clearBotTasks: () => Effect.void }),
         Layer.mock(Scheduler.Scheduler)({ register: () => Effect.void }),
+        Layer.mock(TextGeneration.TextGeneration)({
+          generateSmalltalk: (input) =>
+            Effect.succeed({
+              explanation: "Updated memory from upkeep",
+              modelSelection: input.modelSelection,
+            }),
+        }),
       ),
     ),
   );
@@ -592,6 +608,310 @@ it.effect(
 );
 
 it.effect(
+  "replies to waiting items answer pending runtime requests and fall back to bot messages",
+  () => {
+    const dispatches: Array<OrchestrationV2ServerCommand> = [];
+    const launches: Array<CapturedLaunch> = [];
+    const sourceThreadId = ThreadId.make("thread:item-source");
+    const requestId = RuntimeRequestId.make("runtime-request-1");
+    const userInputThreadId = ThreadId.make("thread:user-input-source");
+    const userInputRequestId = RuntimeRequestId.make("runtime-request-2");
+    const createdAt = { epochMillis: 0 } as never;
+    const projection = (
+      id: RuntimeRequestId,
+      requestKind: string,
+      item: Record<string, unknown>,
+    ) => ({
+      runtimeRequests: [
+        {
+          id,
+          nodeId: "node-1",
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: requestKind,
+          status: "pending",
+          responseCapability: {
+            type: "live",
+            providerSessionId: "session-1",
+            supportsFeedback: true,
+          },
+          createdAt,
+        },
+      ],
+      turnItems: [item],
+    });
+    return Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      yield* service.upsert(botInput);
+      const waiting = yield* service.upsertItem({
+        botId,
+        title: "Deploy staging",
+        status: "needs_you",
+        waitingReason: "Approve deployment?",
+        suggestedReplies: ["approve"],
+        sourceThreadId,
+      });
+      const answered = yield* service.replyItem({
+        itemId: waiting.item.id,
+        text: "approve",
+        clientRequestId: "reply-approve-1",
+      });
+      assert.equal(answered.item.status, "in_progress");
+      assert.deepEqual(answered.item.suggestedReplies, []);
+      assert.equal(answered.resolvedRuntimeRequestId, requestId);
+      assert.lengthOf(dispatches, 1);
+      const approvalDispatch = dispatches[0];
+      assert.equal(approvalDispatch?.type, "runtime-request.respond");
+      if (approvalDispatch?.type === "runtime-request.respond") {
+        assert.equal(approvalDispatch.threadId, sourceThreadId);
+        assert.equal(approvalDispatch.requestId, requestId);
+        assert.equal(approvalDispatch.decision, "accept");
+      }
+      const replay = yield* service.replyItem({
+        itemId: waiting.item.id,
+        text: "approve",
+        clientRequestId: "reply-approve-1",
+      });
+      assert.equal(replay.resolvedRuntimeRequestId, requestId);
+      assert.lengthOf(dispatches, 1);
+
+      const question = yield* service.upsertItem({
+        botId,
+        title: "Choose target",
+        status: "waiting",
+        waitingReason: "Where should it go?",
+        sourceThreadId: userInputThreadId,
+      });
+      const questionReply = yield* service.replyItem({
+        itemId: question.item.id,
+        text: "Production",
+        clientRequestId: "reply-question-1",
+      });
+      assert.equal(questionReply.resolvedRuntimeRequestId, userInputRequestId);
+      const questionDispatch = dispatches[1];
+      assert.equal(questionDispatch?.type, "runtime-request.respond");
+      if (questionDispatch?.type === "runtime-request.respond") {
+        assert.deepEqual(questionDispatch.answers, { target: "Production" });
+      }
+
+      const fallback = yield* service.upsertItem({
+        botId,
+        title: "Needs a message",
+        status: "needs_you",
+        waitingReason: "Anything else?",
+      });
+      const messaged = yield* service.replyItem({
+        itemId: fallback.item.id,
+        text: "Continue from the item",
+        clientRequestId: "reply-message-1",
+      });
+      assert.equal(messaged.item.status, "in_progress");
+      assert.isUndefined(messaged.resolvedRuntimeRequestId);
+      assert.equal(messaged.send?.delivery, "started");
+      assert.lengthOf(launches, 1);
+      assert.include(launches[0]?.initialText ?? "", "Continue from the item");
+    }).pipe(
+      Effect.provide(
+        testLayer({
+          dispatches,
+          launches,
+          getThreadProjection: (threadId) =>
+            Effect.succeed(
+              threadId === sourceThreadId
+                ? projection(requestId, "command", {
+                    type: "approval_request",
+                    requestKind: "command",
+                    requestId,
+                    options: [
+                      { decision: "accept", label: "Allow" },
+                      { decision: "decline", label: "Deny" },
+                    ],
+                  })
+                : threadId === userInputThreadId
+                  ? projection(userInputRequestId, "user_input", {
+                      type: "user_input_request",
+                      requestId: userInputRequestId,
+                      questions: [
+                        {
+                          id: "target",
+                          header: "Target",
+                          question: "Where should it go?",
+                          options: [
+                            { label: "Production", description: "Live" },
+                            { label: "Staging", description: "Preview" },
+                          ],
+                        },
+                      ],
+                    })
+                  : null,
+            ),
+        }),
+      ),
+    );
+  },
+);
+
+it.effect("handoff to the bot respects caller mode ceilings", () => {
+  const launches: Array<CapturedLaunch> = [];
+  return Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const store = yield* BotStore.BotStore;
+    yield* service.upsert(botInput);
+    yield* store.setHomeThread({ botId, threadId: homeThreadId, contextHash: "hash" });
+    const waiting = yield* service.upsertItem({
+      botId,
+      title: "Hand back",
+      status: "needs_you",
+      waitingReason: "Ready for the bot",
+    });
+    yield* service.handoffItem({ itemId: waiting.item.id, to: "user" });
+    const blocked = yield* service
+      .handoffItem(
+        { itemId: waiting.item.id, to: "bot" },
+        { modeCeiling: { runtimeMode: "approval-required", interactionMode: "plan" } },
+      )
+      .pipe(Effect.flip);
+    assert.isTrue(isBotError(blocked));
+    if (isBotError(blocked)) assert.equal(blocked.reason, "mode_ceiling");
+    assert.lengthOf(launches, 0);
+    const item = yield* service.findItem(waiting.item.id);
+    assert.equal(item?.status, "needs_you");
+  }).pipe(Effect.provide(testLayer({ launches })));
+});
+
+it.effect("reconciles waiting items when runtime requests resolve in the background", () =>
+  Effect.gen(function* () {
+    const sourceThreadId = ThreadId.make("thread:item-event-source");
+    const requestId = RuntimeRequestId.make("runtime-request-event");
+    const gate = yield* Deferred.make<unknown>();
+    let requestStatus = "pending";
+    const layer = testLayer({
+      domainEvents: Stream.fromEffect(Deferred.await(gate)).pipe(
+        Stream.map(() => ({ type: "runtime-request.updated" })),
+      ),
+      getThreadProjection: () =>
+        Effect.sync(() => ({
+          runtimeRequests: [
+            {
+              id: requestId,
+              nodeId: "node-1",
+              providerTurnId: null,
+              nativeRequestRef: null,
+              kind: "command",
+              status: requestStatus,
+              responseCapability: { type: "live", providerSessionId: "session-1" },
+              createdAt: { epochMillis: 0 },
+            },
+          ],
+          turnItems: [
+            {
+              type: "approval_request",
+              requestKind: "command",
+              requestId,
+              options: [{ decision: "accept", label: "Allow" }],
+            },
+          ],
+        })),
+    });
+    yield* Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      yield* service.upsert(botInput);
+      const waiting = yield* service.upsertItem({
+        botId,
+        title: "Waiting on approval",
+        status: "needs_you",
+        waitingReason: "Approve command",
+        sourceThreadId,
+      });
+      const subscribed = yield* Deferred.make<void>();
+      const reconciled = yield* Deferred.make<void>();
+      const fiber = yield* service.subscribeItems({ botId }).pipe(
+        Stream.tap((result) =>
+          result.items.some((item) => item.id === waiting.item.id)
+            ? Deferred.succeed(subscribed, undefined).pipe(Effect.asVoid)
+            : Effect.void,
+        ),
+        Stream.filter((result) =>
+          result.items.some((item) => item.id === waiting.item.id && item.status === "in_progress"),
+        ),
+        Stream.runForEach(() => Deferred.succeed(reconciled, undefined).pipe(Effect.asVoid)),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Deferred.await(subscribed);
+      requestStatus = "resolved";
+      yield* Deferred.succeed(gate, undefined);
+      yield* Deferred.await(reconciled);
+      yield* Fiber.interrupt(fiber);
+      const item = yield* service.findItem(waiting.item.id);
+      assert.equal(item?.status, "in_progress");
+      assert.isUndefined(item?.waitingReason);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect(
+  "a reply to a waiting item whose runtime request already resolved is sent to the bot",
+  () =>
+    Effect.gen(function* () {
+      const dispatches: Array<OrchestrationV2ServerCommand> = [];
+      const launches: Array<CapturedLaunch> = [];
+      const sourceThreadId = ThreadId.make("thread:item-stale-source");
+      const requestId = RuntimeRequestId.make("runtime-request-stale");
+      let requestStatus = "pending";
+      const layer = testLayer({
+        dispatches,
+        launches,
+        getThreadProjection: () =>
+          Effect.sync(() => ({
+            runtimeRequests: [
+              {
+                id: requestId,
+                nodeId: "node-1",
+                providerTurnId: null,
+                nativeRequestRef: null,
+                kind: "command",
+                status: requestStatus,
+                responseCapability: { type: "live", providerSessionId: "session-1" },
+                createdAt: { epochMillis: 0 },
+              },
+            ],
+            turnItems: [
+              {
+                type: "approval_request",
+                requestKind: "command",
+                requestId,
+                options: [{ decision: "accept", label: "Allow" }],
+              },
+            ],
+          })),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* BotService.BotService;
+        yield* service.upsert(botInput);
+        const waiting = yield* service.upsertItem({
+          botId,
+          title: "Approve deploy",
+          status: "needs_you",
+          waitingReason: "Approve command",
+          sourceThreadId,
+        });
+        requestStatus = "resolved";
+        const replied = yield* service.replyItem({
+          itemId: waiting.item.id,
+          text: "Continue after the approval",
+          clientRequestId: "reply-stale-1",
+        });
+        assert.equal(replied.item.status, "in_progress");
+        assert.isUndefined(replied.resolvedRuntimeRequestId);
+        assert.isDefined(replied.send);
+        assert.lengthOf(dispatches, 0);
+        assert.lengthOf(launches, 1);
+        assert.include(launches[0]?.initialText ?? "", "Continue after the approval");
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect(
   "mentions start a bot worker thread with bot context, source provenance and stable ids",
   () => {
     const launches: Array<CapturedLaunch> = [];
@@ -620,6 +940,15 @@ it.effect(
       assert.equal(mentioned.status, "queued");
       assert.equal(mentioned.runId, RunId.make("run:home-1"));
       assert.isTrue(mentioned.messageId.startsWith("bot-message:"));
+
+      const linkedItems = yield* service.listItems({ botId });
+      assert.lengthOf(linkedItems.items, 1);
+      assert.equal(linkedItems.items[0]?.id, mentioned.itemId);
+      assert.equal(linkedItems.items[0]?.title, "Please check this PR.");
+      assert.equal(linkedItems.items[0]?.body, "Please check this PR.");
+      assert.equal(linkedItems.items[0]?.status, "in_progress");
+      assert.equal(linkedItems.items[0]?.assignee, "bot");
+      assert.equal(linkedItems.items[0]?.sourceThreadId, sourceThreadId);
 
       const launch = launches[0];
       assert.equal(launch?.projectId, projectId);
@@ -661,6 +990,8 @@ it.effect(
       );
       assert.equal(replay.threadId, mentioned.threadId);
       assert.equal(replay.messageId, mentioned.messageId);
+      assert.equal(replay.itemId, mentioned.itemId);
+      assert.lengthOf((yield* service.listItems({ botId })).items, 1);
       assert.equal(launches[1]?.messageId, launches[0]?.messageId);
       assert.equal(launches[1]?.runtimeMode, "auto");
       assert.equal(launches[1]?.interactionMode, "plan");
@@ -696,6 +1027,20 @@ it.effect(
         .pipe(Effect.flip);
       assert.isTrue(isBotError(missingBot));
       if (isBotError(missingBot)) assert.equal(missingBot.reason, "not_found");
+
+      shell.current = {
+        ...defaultShell(sourceThreadId),
+        projectId: ProjectId.make("project-other"),
+      };
+      const foreignSource = yield* service
+        .mention({
+          targetBotId: botId,
+          sourceThreadId,
+          text: "Hello from another project",
+        })
+        .pipe(Effect.flip);
+      assert.isTrue(isBotError(foreignSource));
+      if (isBotError(foreignSource)) assert.equal(foreignSource.reason, "project_mismatch");
 
       shell.current = {
         ...defaultShell(sourceThreadId),
@@ -902,6 +1247,62 @@ it.effect(
         loweredCommandIds,
       );
     }).pipe(Effect.provide(testLayer({ dispatches, shell })));
+  },
+);
+
+it.effect(
+  "lowering bot defaults updates a live home thread and later sends use the lower mode",
+  () => {
+    const dispatches: Array<OrchestrationV2ServerCommand> = [];
+    const launches: Array<CapturedLaunch> = [];
+    const sends: Array<CapturedSend> = [];
+    const shell = { current: defaultShell(homeThreadId) as ShellRecord | null };
+    return Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      yield* service.upsert(botInput);
+      yield* service.send({ botId, text: "Start home." });
+      assert.lengthOf(launches, 1);
+
+      yield* service.upsert({
+        ...botInput,
+        runtimeMode: "approval-required",
+        interactionMode: "plan",
+      });
+      assert.deepEqual(
+        dispatches.map((command) => command.type),
+        ["thread.runtime-mode.set", "thread.interaction-mode.set"],
+      );
+      const runtimeCommand = dispatches[0];
+      if (runtimeCommand?.type === "thread.runtime-mode.set") {
+        assert.equal(runtimeCommand.runtimeMode, "approval-required");
+        assert.equal(runtimeCommand.threadId, homeThreadId);
+      }
+      const interactionCommand = dispatches[1];
+      if (interactionCommand?.type === "thread.interaction-mode.set") {
+        assert.equal(interactionCommand.interactionMode, "plan");
+      }
+      assert.equal(shell.current?.runtimeMode, "approval-required");
+      assert.equal(shell.current?.interactionMode, "plan");
+
+      yield* service.send(
+        { botId, text: "Follow up at the lower mode." },
+        { modeCeiling: { runtimeMode: "auto", interactionMode: "plan" } },
+      );
+      assert.lengthOf(sends, 1);
+
+      shell.current = defaultShell(homeThreadId);
+      yield* service.send(
+        { botId, text: "Repair stale thread modes before sending." },
+        { modeCeiling: { runtimeMode: "auto", interactionMode: "plan" } },
+      );
+      assert.lengthOf(sends, 2);
+      assert.equal(shell.current?.runtimeMode, "approval-required");
+      assert.equal(shell.current?.interactionMode, "plan");
+      assert.deepEqual(
+        dispatches.slice(2).map((command) => command.type),
+        ["thread.runtime-mode.set", "thread.interaction-mode.set"],
+      );
+    }).pipe(Effect.provide(testLayer({ dispatches, launches, sends, shell })));
   },
 );
 

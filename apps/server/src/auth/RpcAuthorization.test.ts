@@ -5,6 +5,7 @@ import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
+  BotId,
   DEFAULT_SERVER_SETTINGS,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -568,6 +569,96 @@ it.effect("separates host file URLs from readable attachment URLs", () =>
     }
     expect(handled).toBe(2);
   }),
+);
+
+it.effect(
+  "guards bot import inspection and apply behind filesystem read and orchestration permissions",
+  () =>
+    Effect.gen(function* () {
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (
+            tag,
+          ): tag is Exclude<
+            keyof typeof RPC_REQUIRED_SCOPES,
+            typeof WS_METHODS.botsImportInspect | typeof WS_METHODS.botsImportApply
+          > => tag !== WS_METHODS.botsImportInspect && tag !== WS_METHODS.botsImportApply,
+        ),
+      );
+      const plan = {
+        sourcePath: "/tmp/bot",
+        layout: "orca" as const,
+        files: [],
+        tasks: [],
+        skipped: [],
+        warnings: [],
+        planHash: "plan-hash",
+        untrusted: true as const,
+        requiresConfirmation: true as const,
+      };
+      const handled = { inspect: 0, apply: 0 };
+      const handlers = Layer.mergeAll(
+        group.toLayerHandler(WS_METHODS.botsImportInspect, () =>
+          Effect.sync(() => {
+            handled.inspect++;
+            return plan;
+          }),
+        ),
+        group.toLayerHandler(WS_METHODS.botsImportApply, ({ botId }) =>
+          Effect.sync(() => {
+            handled.apply++;
+            return {
+              botId,
+              importId: "import-1",
+              plan,
+              appliedFiles: [],
+              createdTaskIds: [],
+            };
+          }),
+        ),
+      );
+      const input = { path: "/tmp/bot" };
+      const applyInput = { botId: BotId.make("bot"), path: "/tmp/bot", confirmed: true };
+      const operator = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            handlers,
+            RpcAuthorization.layer([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
+          ),
+        ),
+      );
+      expect(yield* operator[WS_METHODS.botsImportInspect](input).pipe(Effect.flip)).toMatchObject({
+        requiredPermission: AuthFilesystemReadScope,
+      });
+      expect(
+        yield* operator[WS_METHODS.botsImportApply](applyInput).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthFilesystemReadScope });
+      expect(handled).toEqual({ inspect: 0, apply: 0 });
+
+      const reader = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthFilesystemReadScope]))),
+      );
+      expect(yield* reader[WS_METHODS.botsImportInspect](input)).toEqual(plan);
+      expect(handled.inspect).toBe(1);
+      expect(yield* reader[WS_METHODS.botsImportApply](applyInput).pipe(Effect.flip)).toMatchObject(
+        { requiredPermission: AuthOrchestrationOperateScope },
+      );
+      expect(handled.apply).toBe(0);
+
+      const importer = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            handlers,
+            RpcAuthorization.layer([AuthFilesystemReadScope, AuthOrchestrationOperateScope]),
+          ),
+        ),
+      );
+      expect(yield* importer[WS_METHODS.botsImportApply](applyInput)).toMatchObject({
+        botId: BotId.make("bot"),
+        importId: "import-1",
+      });
+      expect(handled.apply).toBe(1);
+    }),
 );
 
 it.effect("denies manual cleanup before the handler without settings permission", () =>

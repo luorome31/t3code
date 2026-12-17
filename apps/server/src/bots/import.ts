@@ -54,7 +54,7 @@ const SKIPPED_DIRECTORIES = new Set([
 const failedImport = (cause?: unknown) =>
   new BotError({ reason: "import_failed", ...(cause === undefined ? {} : { cause }) });
 
-export function isSkippedCredentialPath(relativePath: string): boolean {
+function isSkippedCredentialPath(relativePath: string): boolean {
   const segments = relativePath.split("/").filter(Boolean);
   if (segments.some((segment) => SKIPPED_DIRECTORIES.has(segment.toLowerCase()))) return true;
   if (segments.some((segment) => SECRET_SEGMENT_PATTERN.test(segment))) return true;

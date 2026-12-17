@@ -1,5 +1,7 @@
 import {
   BOT_DEFAULT_TOOL_POLICY,
+  BOT_ITEM_BODY_MAX_CHARS,
+  BOT_ITEM_TITLE_MAX_CHARS,
   BotError,
   BotId,
   BotItemId,
@@ -41,6 +43,8 @@ import {
   type BotItemHandoffResult,
   type BotItemListInput,
   type BotItemListResult,
+  type BotItemReplyInput,
+  type BotItemReplyResult,
   type BotItemUpsertResult,
   type BotItemUpsertServiceInput,
   type BotListResult,
@@ -55,6 +59,7 @@ import {
   type BotMentionResult,
   type BotMentionServiceInput,
   type BotMutationResult,
+  type BotRun,
   type BotRunId,
   type BotRunListInput,
   type BotRunListResult,
@@ -137,6 +142,7 @@ import {
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
@@ -158,6 +164,10 @@ import {
 import * as BotStore from "./BotStore.ts";
 import { formatBotContextWithinLimit } from "./context.ts";
 import { inspectBotImport } from "./import.ts";
+import {
+  answerablePendingRuntimeRequest,
+  mapItemReplyToRuntimeResponse,
+} from "./itemReplyRuntime.ts";
 import { isValidBotSkillName } from "./skills.ts";
 import { findBotTemplate, templatePreview, templateSummary, BOT_TEMPLATES } from "./templates.ts";
 
@@ -198,6 +208,21 @@ const mapRunStatus = (status: OrchestrationV2RunStatus): BotRunStatus => {
   }
 };
 
+const isMissingThreadError = (value: unknown, depth = 0): boolean => {
+  if (depth > 5 || typeof value !== "object" || value === null) return false;
+  const tag = "_tag" in value && typeof value._tag === "string" ? value._tag : undefined;
+  if (
+    tag === "ThreadManagementThreadNotFoundError" ||
+    tag === "ProjectionStoreThreadNotFoundError"
+  ) {
+    return true;
+  }
+  if (tag === "OrchestratorProjectionError" || tag === "ThreadManagementProjectionLoadError") {
+    return isMissingThreadError("cause" in value ? value.cause : undefined, depth + 1);
+  }
+  return false;
+};
+
 export interface BotSendOptions {
   readonly modeCeiling?: {
     readonly runtimeMode: RuntimeMode;
@@ -205,6 +230,7 @@ export interface BotSendOptions {
   };
   readonly createdBy?: OrchestrationV2Actor;
   readonly creationSource?: OrchestrationV2CreationSource;
+  readonly sourceKind?: BotStore.BotRunRecordInput["sourceKind"];
 }
 
 export interface BotGroupMemberRunInput {
@@ -260,7 +286,9 @@ export class BotService extends Context.Service<
     ) => Effect.Effect<BotItemDeleteResult, BotError>;
     readonly handoffItem: (
       input: BotItemHandoffInput,
+      options?: BotSendOptions,
     ) => Effect.Effect<BotItemHandoffResult, BotError>;
+    readonly replyItem: (input: BotItemReplyInput) => Effect.Effect<BotItemReplyResult, BotError>;
     readonly mention: (
       input: BotMentionServiceInput,
       options?: BotSendOptions,
@@ -362,6 +390,7 @@ const make = Effect.gen(function* () {
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const textGeneration = yield* TextGeneration.TextGeneration;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
   const fs = yield* FileSystem.FileSystem;
@@ -371,13 +400,14 @@ const make = Effect.gen(function* () {
   const sendLocks = yield* KeyedLock.make<BotId>();
   const activeRunStatuses = new Set<BotRunStatus>(["queued", "running", "waiting", "needs_you"]);
   const sweepRunning = yield* Ref.make(false);
-  const scheduledTasks = yield* Effect.serviceOption(ScheduledTaskService.ScheduledTaskService);
+  const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const encodeLookAroundConfig = Schema.encodeEffect(Schema.fromJsonString(BotLookAroundConfig));
   const decodeLookAroundConfig = Schema.decodeUnknownEffect(
     Schema.fromJsonString(BotLookAroundConfig),
   );
   const validateLookAroundConfig = Schema.decodeUnknownEffect(BotLookAroundConfig);
   const encodeUpkeepConfig = Schema.encodeEffect(Schema.fromJsonString(BotUpkeepConfig));
+  const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
   const decodeUpkeepConfig = Schema.decodeUnknownEffect(Schema.fromJsonString(BotUpkeepConfig));
   const validateUpkeepConfig = Schema.decodeUnknownEffect(BotUpkeepConfig);
   const nowLocal = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
@@ -556,6 +586,185 @@ const make = Effect.gen(function* () {
       );
   });
 
+  const failInterruptedRun = Effect.fn("BotService.failInterruptedRun")(function* (run: BotRun) {
+    yield* store
+      .finishRun({
+        botId: run.botId,
+        commandId: run.commandId,
+        status: "failed",
+        finishedAt: yield* nowIso,
+        error: "Run was interrupted by a server restart.",
+      })
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not mark an unrecoverable bot run failed.", {
+            botId: run.botId,
+            commandId: run.commandId,
+            cause,
+          }),
+        ),
+      );
+  });
+
+  const readThreadProjection = Effect.fn("BotService.readThreadProjection")(function* (
+    threadId: ThreadId,
+  ) {
+    return yield* threadManagement
+      .getThreadProjection(threadId)
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logDebug("Could not read a bot thread projection.", { threadId, cause }).pipe(
+            Effect.as(null),
+          ),
+        ),
+      );
+  });
+
+  const syncItemRequestAssociation = Effect.fn("BotService.syncItemRequestAssociation")(function* (
+    item: BotItem,
+  ) {
+    const waiting = item.status === "waiting" || item.status === "needs_you";
+    if (!waiting || item.sourceThreadId === undefined) return;
+    const projection = yield* readThreadProjection(item.sourceThreadId);
+    const pending = projection === null ? null : answerablePendingRuntimeRequest(projection);
+    const association =
+      pending === null ? null : { threadId: item.sourceThreadId, requestId: pending.request.id };
+    const existing = yield* store.findItemRequest(item.id);
+    if (
+      association === null
+        ? existing === null
+        : existing !== null &&
+          existing.threadId === association.threadId &&
+          existing.requestId === association.requestId
+    ) {
+      return;
+    }
+    yield* store.setItemRequestAssociation({ itemId: item.id, association }).pipe(Effect.ignore);
+  });
+
+  const reconcileItemRequestAssociations = Effect.fn("BotService.reconcileItemRequestAssociations")(
+    function* (botId?: BotId) {
+      const associations = yield* store.listItemRequestAssociations();
+      for (const association of associations) {
+        if (botId !== undefined && association.item.botId !== botId) continue;
+        const projection = yield* readThreadProjection(association.threadId);
+        const request = projection?.runtimeRequests.find(
+          (candidate) => candidate.id === association.requestId,
+        );
+        if (request === undefined || request.status === "pending") continue;
+        yield* store
+          .reconcileItemRuntimeRequest({
+            itemId: association.item.id,
+            requestId: association.requestId,
+            status: request.status === "resolved" ? "in_progress" : "open",
+          })
+          .pipe(Effect.ignore);
+      }
+      const items = (yield* store.listItems(botId === undefined ? {} : { botId })).items;
+      for (const item of items) {
+        if (item.status !== "waiting" && item.status !== "needs_you") continue;
+        yield* syncItemRequestAssociation(item).pipe(Effect.ignore);
+      }
+    },
+  );
+
+  const reconcileRunsOnStartup = Effect.fn("BotService.reconcileRunsOnStartup")(function* () {
+    const activeRuns = yield* store.listActiveRuns();
+    for (const run of activeRuns) {
+      if (run.threadId === undefined) {
+        yield* failInterruptedRun(run);
+        continue;
+      }
+      const records = yield* threadManagement.getThreadRecords(run.threadId, ["runs"]).pipe(
+        Effect.map((projection) => ({ _tag: "loaded" as const, projection })),
+        Effect.catchCause((cause) => {
+          const error = Cause.squash(cause);
+          if (isMissingThreadError(error)) {
+            return Effect.succeed({ _tag: "failed" as const, unreadable: false as boolean });
+          }
+          return Effect.logWarning("Could not read a bot thread during startup recovery.", {
+            botId: run.botId,
+            threadId: run.threadId,
+            cause,
+          }).pipe(Effect.as({ _tag: "failed" as const, unreadable: true as boolean }));
+        }),
+      );
+      if (records._tag === "failed") {
+        if (!records.unreadable) {
+          yield* failInterruptedRun(run);
+        }
+        continue;
+      }
+      const orchestrationRun =
+        run.sourceMessageId === undefined
+          ? records.projection.runs.toSorted((left, right) => right.ordinal - left.ordinal)[0]
+          : records.projection.runs.findLast(
+              (candidate) => candidate.userMessageId === run.sourceMessageId,
+            );
+      if (orchestrationRun === undefined) {
+        yield* failInterruptedRun(run);
+        continue;
+      }
+      if (ThreadManagementService.isTerminalRunStatus(orchestrationRun.status)) {
+        const finishedAt =
+          orchestrationRun.completedAt === null ? yield* nowIso : iso(orchestrationRun.completedAt);
+        yield* store
+          .finishRun({
+            botId: run.botId,
+            commandId: run.commandId,
+            status: mapRunStatus(orchestrationRun.status),
+            finishedAt,
+            error: orchestrationRun.status === "failed" ? "The run failed." : null,
+          })
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not reconcile a terminal bot run on startup.", {
+                botId: run.botId,
+                commandId: run.commandId,
+                cause,
+              }),
+            ),
+          );
+        continue;
+      }
+      yield* trackRunOutcomeBestEffort({
+        botId: run.botId,
+        commandId: run.commandId,
+        projectId: records.projection.thread.projectId,
+        threadId: run.threadId,
+        messageId: run.sourceMessageId ?? orchestrationRun.userMessageId,
+        runId: orchestrationRun.id,
+      });
+    }
+  });
+
+  yield* reconcileRunsOnStartup().pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not reconcile active bot runs on startup.", { cause }),
+    ),
+  );
+  yield* reconcileItemRequestAssociations().pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not reconcile waiting bot item requests on startup.", { cause }),
+    ),
+  );
+  yield* Effect.forkIn(
+    threadManagement.streamDomainEvents.pipe(
+      Stream.filter((event) => event.type === "runtime-request.updated"),
+      Stream.runForEach(() =>
+        reconcileItemRequestAssociations().pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not reconcile waiting bot item requests.", { cause }),
+          ),
+        ),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Bot item request reconciliation stream stopped.", { cause }),
+      ),
+    ),
+    serviceScope,
+  );
+
   const requireProject = Effect.fn("BotService.requireProject")(function* (
     botId: BotId,
     projectId: BotUpsertServiceInput["homeProjectId"],
@@ -586,6 +795,46 @@ const make = Effect.gen(function* () {
           : bot.interactionMode,
     };
   };
+
+  const syncHomeThreadModes = Effect.fn("BotService.syncHomeThreadModes")(function* (input: {
+    readonly botId: BotId;
+    readonly threadId: ThreadId;
+    readonly shellRuntimeMode: RuntimeMode | null;
+    readonly shellInteractionMode: ProviderInteractionMode | null;
+    readonly runtimeMode: RuntimeMode;
+    readonly interactionMode: ProviderInteractionMode;
+    readonly commandIdFor: (
+      suffix: "runtime-mode" | "interaction-mode",
+    ) => Effect.Effect<CommandId>;
+    readonly failureReason: "agent_switch_failed" | "send_failed";
+  }) {
+    const dispatch = (command: OrchestrationV2ServerCommand) =>
+      threadManagement
+        .dispatch(command)
+        .pipe(
+          Effect.mapError((cause) =>
+            isBotError(cause)
+              ? cause
+              : new BotError({ reason: input.failureReason, botId: input.botId, cause }),
+          ),
+        );
+    if ((input.shellRuntimeMode ?? "approval-required") !== input.runtimeMode) {
+      yield* dispatch({
+        type: "thread.runtime-mode.set",
+        commandId: yield* input.commandIdFor("runtime-mode"),
+        threadId: input.threadId,
+        runtimeMode: input.runtimeMode,
+      });
+    }
+    if ((input.shellInteractionMode ?? "plan") !== input.interactionMode) {
+      yield* dispatch({
+        type: "thread.interaction-mode.set",
+        commandId: yield* input.commandIdFor("interaction-mode"),
+        threadId: input.threadId,
+        interactionMode: input.interactionMode,
+      });
+    }
+  });
 
   const assertWorktreeAvailable = Effect.fn("BotService.assertWorktreeAvailable")(function* (
     bot: Bot,
@@ -625,17 +874,14 @@ const make = Effect.gen(function* () {
         );
     }
     const deleted = yield* store.delete(input);
-    const scheduled = Option.getOrUndefined(scheduledTasks);
-    if (scheduled !== undefined) {
-      yield* scheduled.clearBotTasks({ botId: input.botId }).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Could not clean up a deleted bot's automations.", {
-            botId: input.botId,
-            cause,
-          }),
-        ),
-      );
-    }
+    yield* scheduledTasks.clearBotTasks({ botId: input.botId }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not clean up a deleted bot's automations.", {
+          botId: input.botId,
+          cause,
+        }),
+      ),
+    );
     return deleted;
   });
 
@@ -654,258 +900,311 @@ const make = Effect.gen(function* () {
           : BotId.make(`bot-${(yield* hashKey(key)).slice(0, 32)}`);
     }
     yield* validateHomeProject(botId, input.homeProjectId);
-    return yield* store.upsert({
-      ...input,
-      createdBy: input.createdBy ?? "user",
-      creationSource: input.creationSource ?? "web",
-      id: botId,
-    });
-  });
-
-  const send = Effect.fn("BotService.send")(function* (
-    input: BotSendServiceInput,
-    options?: BotSendOptions,
-  ) {
     return yield* sendLocks.withLock(
-      input.botId,
+      botId,
       Effect.gen(function* () {
-        const bot = yield* store.find(input.botId);
-        if (bot === null) {
-          return yield* new BotError({ reason: "not_found", botId: input.botId });
-        }
-        if (!(yield* botsEnabled())) {
-          return yield* new BotError({ reason: "bots_disabled", botId: bot.id });
-        }
-        const ceiling = options?.modeCeiling;
-        const { runtimeMode, interactionMode } = resolveModes(bot, options);
-        const snapshot = yield* store.contextSnapshot(bot.id);
-        const createdBy = input.createdBy ?? "user";
-        const creationSource = input.creationSource ?? "web";
-        const stableKey =
-          input.clientRequestId === undefined
-            ? null
-            : yield* hashKey(`bot-send:${bot.id}:${input.clientRequestId}`);
-        const newMessageId = Effect.fnUntraced(function* () {
-          return (
-            input.messageId ??
-            MessageId.make(
-              stableKey === null
-                ? `bot-message:${yield* random.uuidV4()}`
-                : `bot-message:${stableKey.slice(0, 32)}`,
-            )
-          );
-        });
-        const newCommandId = Effect.fnUntraced(function* () {
-          return (
-            input.commandId ??
-            CommandId.make(
-              stableKey === null
-                ? `bot-send:${yield* random.uuidV4()}`
-                : `bot-send:${stableKey.slice(0, 32)}`,
-            )
-          );
-        });
-
-        const existingHomeThreadId = bot.homeThreadId ?? null;
-        if (existingHomeThreadId !== null) {
+        const existing = yield* store.find(botId);
+        const modesChanged =
+          existing !== null &&
+          (existing.runtimeMode !== input.runtimeMode ||
+            existing.interactionMode !== input.interactionMode);
+        if (
+          existing !== null &&
+          modesChanged &&
+          existing.homeProjectId === input.homeProjectId &&
+          typeof existing.homeThreadId === "string"
+        ) {
+          const homeThreadId = existing.homeThreadId;
           const shell = yield* threadManagement
-            .getThreadShell(existingHomeThreadId)
+            .getThreadShell(homeThreadId)
             .pipe(Effect.orElseSucceed(() => null));
-          const existingAssociation = yield* store.findThreadAssociation(existingHomeThreadId);
-          const ownedByOtherBot =
-            existingAssociation !== null && existingAssociation.botId !== bot.id;
+          const association = yield* store.findThreadAssociation(homeThreadId);
+          const ownedByOtherBot = association !== null && association.botId !== existing.id;
           if (
             shell !== null &&
             shell.deletedAt === null &&
             shell.archivedAt === null &&
-            shell.projectId === bot.homeProjectId &&
+            shell.projectId === existing.homeProjectId &&
             !ownedByOtherBot
           ) {
-            const shellRuntimeMode = shell.runtimeMode ?? "approval-required";
-            const shellInteractionMode = shell.interactionMode ?? "plan";
-            if (
-              ceiling !== undefined &&
-              (runtimeRank(ceiling.runtimeMode) < runtimeRank(shellRuntimeMode) ||
-                interactionRank(ceiling.interactionMode) < interactionRank(shellInteractionMode))
-            ) {
-              return yield* new BotError({ reason: "mode_ceiling", botId: bot.id });
-            }
-            const association = existingAssociation;
-            const storedHash =
-              association !== null && association.botId === bot.id
-                ? (association.contextHash ?? null)
-                : null;
-            const inject = storedHash !== snapshot.hash;
-            const text = inject
-              ? (() => {
-                  const formatted = formatBotContextWithinLimit(snapshot, input.text);
-                  return formatted === null ? null : formatted.text;
-                })()
-              : input.text;
-            if (text === null) {
-              return yield* new BotError({ reason: "context_too_large", botId: bot.id });
-            }
-            const messageId = yield* newMessageId();
-            const commandId = yield* newCommandId();
-            const requestedMode = input.mode ?? "auto";
-            const effectiveMode =
-              (input.mode === undefined || input.mode === "auto") &&
-              (bot.followUpPolicy ?? "queue") === "queue"
-                ? "queue"
-                : requestedMode;
-            const refused = yield* Ref.make<DispatchModeRefusal | undefined>(undefined);
-            const sent = yield* threadManagement
-              .sendToThread({
-                projectId: bot.homeProjectId,
-                commandId,
-                threadId: existingHomeThreadId,
-                messageId,
-                text,
-                attachments: [],
-                mode: effectiveMode,
-                createdBy,
-                creationSource,
-              })
-              .pipe(
-                ceiling === undefined
-                  ? (effect) => effect
-                  : Effect.provideService(DispatchModeLimit, {
-                      runtimeMode: ceiling.runtimeMode,
-                      interactionMode: ceiling.interactionMode,
-                      refused,
-                    }),
-                Effect.mapError((cause) =>
-                  isBotError(cause)
-                    ? cause
-                    : new BotError({ reason: "send_failed", botId: bot.id, cause }),
-                ),
-                ceiling === undefined
-                  ? (effect) => effect
-                  : Effect.catch((cause) =>
-                      Ref.get(refused).pipe(
-                        Effect.flatMap((refusal) =>
-                          refusal === undefined
-                            ? Effect.fail(cause)
-                            : Effect.fail(new BotError({ reason: "mode_ceiling", botId: bot.id })),
-                        ),
-                      ),
-                    ),
-              );
-            if (inject || association === null || association.botId !== bot.id) {
-              yield* store.recordThreadAssociation({
-                threadId: existingHomeThreadId,
-                botId: bot.id,
-                kind: "home",
-                contextHash: snapshot.hash,
-              });
-            }
-            yield* recordRunBestEffort({
-              botId: bot.id,
-              sourceKind: "manual",
-              sourceMessageId: messageId,
-              commandId,
-              threadId: existingHomeThreadId,
-              modelSelection: bot.modelSelection,
-              contextHash: snapshot.hash,
-              status: mapRunStatus(sent.run.status),
-              startedAt: yield* nowIso,
+            yield* syncHomeThreadModes({
+              botId: existing.id,
+              threadId: homeThreadId,
+              shellRuntimeMode: shell.runtimeMode ?? null,
+              shellInteractionMode: shell.interactionMode ?? null,
+              runtimeMode: input.runtimeMode,
+              interactionMode: input.interactionMode,
+              commandIdFor: (suffix) =>
+                input.commandId === undefined
+                  ? random
+                      .uuidV4()
+                      .pipe(Effect.map((uuid) => CommandId.make(`bot-home-mode:${uuid}:${suffix}`)))
+                  : Effect.succeed(CommandId.make(`${input.commandId}:${suffix}`)),
+              failureReason: "agent_switch_failed",
             });
-            yield* trackRunOutcomeBestEffort({
-              botId: bot.id,
-              commandId,
-              projectId: bot.homeProjectId,
-              threadId: existingHomeThreadId,
-              messageId,
-              runId: sent.run.id,
-            });
-            return {
-              botId: bot.id,
-              threadId: existingHomeThreadId,
-              messageId,
-              runId: sent.run.id,
-              status: sent.run.status,
-              delivery: sent.delivery,
-            } satisfies BotSendResult;
           }
-          if (!ownedByOtherBot) {
-            yield* store.removeThreadAssociation(existingHomeThreadId).pipe(Effect.ignore);
-          }
-          yield* store.setHomeThread({ botId: bot.id, threadId: null }).pipe(Effect.ignore);
         }
+        return yield* store.upsert({
+          ...input,
+          createdBy: input.createdBy ?? "user",
+          creationSource: input.creationSource ?? "web",
+          id: botId,
+        });
+      }),
+    );
+  });
 
-        const formatted = formatBotContextWithinLimit(snapshot, input.text);
-        if (formatted === null) {
+  const sendUnlocked = Effect.fn("BotService.send")(function* (
+    input: BotSendServiceInput,
+    options?: BotSendOptions,
+    runContext?: {
+      readonly sourceKind: BotStore.BotRunRecordInput["sourceKind"];
+      readonly itemId?: BotItem["id"];
+    },
+  ) {
+    const bot = yield* store.find(input.botId);
+    if (bot === null) {
+      return yield* new BotError({ reason: "not_found", botId: input.botId });
+    }
+    if (!(yield* botsEnabled())) {
+      return yield* new BotError({ reason: "bots_disabled", botId: bot.id });
+    }
+    const ceiling = options?.modeCeiling;
+    const { runtimeMode, interactionMode } = resolveModes(bot, options);
+    const snapshot = yield* store.contextSnapshot(bot.id);
+    const createdBy = input.createdBy ?? "user";
+    const creationSource = input.creationSource ?? "web";
+    const stableKey =
+      input.clientRequestId === undefined
+        ? null
+        : yield* hashKey(`bot-send:${bot.id}:${input.clientRequestId}`);
+    const newMessageId = Effect.fnUntraced(function* () {
+      return (
+        input.messageId ??
+        MessageId.make(
+          stableKey === null
+            ? `bot-message:${yield* random.uuidV4()}`
+            : `bot-message:${stableKey.slice(0, 32)}`,
+        )
+      );
+    });
+    const newCommandId = Effect.fnUntraced(function* () {
+      return (
+        input.commandId ??
+        CommandId.make(
+          stableKey === null
+            ? `bot-send:${yield* random.uuidV4()}`
+            : `bot-send:${stableKey.slice(0, 32)}`,
+        )
+      );
+    });
+
+    const existingHomeThreadId = bot.homeThreadId ?? null;
+    if (existingHomeThreadId !== null) {
+      const shell = yield* threadManagement
+        .getThreadShell(existingHomeThreadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      const existingAssociation = yield* store.findThreadAssociation(existingHomeThreadId);
+      const ownedByOtherBot = existingAssociation !== null && existingAssociation.botId !== bot.id;
+      if (
+        shell !== null &&
+        shell.deletedAt === null &&
+        shell.archivedAt === null &&
+        shell.projectId === bot.homeProjectId &&
+        !ownedByOtherBot
+      ) {
+        if (
+          ceiling !== undefined &&
+          (runtimeRank(ceiling.runtimeMode) < runtimeRank(bot.runtimeMode) ||
+            interactionRank(ceiling.interactionMode) < interactionRank(bot.interactionMode))
+        ) {
+          return yield* new BotError({ reason: "mode_ceiling", botId: bot.id });
+        }
+        const association = existingAssociation;
+        const storedHash =
+          association !== null && association.botId === bot.id
+            ? (association.contextHash ?? null)
+            : null;
+        const inject = storedHash !== snapshot.hash;
+        const text = inject
+          ? (() => {
+              const formatted = formatBotContextWithinLimit(snapshot, input.text);
+              return formatted === null ? null : formatted.text;
+            })()
+          : input.text;
+        if (text === null) {
           return yield* new BotError({ reason: "context_too_large", botId: bot.id });
         }
-        yield* assertWorktreeAvailable(bot);
         const messageId = yield* newMessageId();
         const commandId = yield* newCommandId();
-        const launched = yield* threadLaunch
-          .launch({
-            commandId,
+        yield* syncHomeThreadModes({
+          botId: bot.id,
+          threadId: existingHomeThreadId,
+          shellRuntimeMode: shell.runtimeMode ?? null,
+          shellInteractionMode: shell.interactionMode ?? null,
+          runtimeMode,
+          interactionMode,
+          commandIdFor: (suffix) => Effect.succeed(CommandId.make(`${commandId}:${suffix}`)),
+          failureReason: "send_failed",
+        });
+        const requestedMode = input.mode ?? "auto";
+        const effectiveMode =
+          (input.mode === undefined || input.mode === "auto") &&
+          (bot.followUpPolicy ?? "queue") === "queue"
+            ? "queue"
+            : requestedMode;
+        const refused = yield* Ref.make<DispatchModeRefusal | undefined>(undefined);
+        const sent = yield* threadManagement
+          .sendToThread({
             projectId: bot.homeProjectId,
-            title: bot.name.slice(0, 80),
-            modelSelection: bot.modelSelection,
-            runtimeMode,
-            interactionMode,
-            workspaceStrategy: bot.workspaceStrategy,
-            initialMessage: {
-              messageId,
-              text: formatted.text,
-              attachments: [],
-            },
+            commandId,
+            threadId: existingHomeThreadId,
+            messageId,
+            text,
+            attachments: [],
+            mode: effectiveMode,
             createdBy,
             creationSource,
           })
           .pipe(
+            ceiling === undefined
+              ? (effect) => effect
+              : Effect.provideService(DispatchModeLimit, {
+                  runtimeMode: ceiling.runtimeMode,
+                  interactionMode: ceiling.interactionMode,
+                  refused,
+                }),
             Effect.mapError((cause) =>
               isBotError(cause)
                 ? cause
                 : new BotError({ reason: "send_failed", botId: bot.id, cause }),
             ),
+            ceiling === undefined
+              ? (effect) => effect
+              : Effect.catch((cause) =>
+                  Ref.get(refused).pipe(
+                    Effect.flatMap((refusal) =>
+                      refusal === undefined
+                        ? Effect.fail(cause)
+                        : Effect.fail(new BotError({ reason: "mode_ceiling", botId: bot.id })),
+                    ),
+                  ),
+                ),
           );
-        yield* store.setHomeThread({
-          botId: bot.id,
-          threadId: launched.threadId,
-          contextHash: snapshot.hash,
-        });
-        const run = launched.projection.runs.toSorted(
-          (left, right) => right.ordinal - left.ordinal,
-        )[0];
-        yield* recordRunBestEffort({
-          botId: bot.id,
-          sourceKind: "manual",
-          sourceMessageId: messageId,
-          commandId,
-          threadId: launched.threadId,
-          modelSelection: bot.modelSelection,
-          contextHash: snapshot.hash,
-          status: mapRunStatus(run?.status ?? "queued"),
-          startedAt: yield* nowIso,
-        });
-        if (run === undefined) {
-          yield* finishMissingRun({ botId: bot.id, commandId });
-        } else {
-          yield* trackRunOutcomeBestEffort({
+        if (inject || association === null || association.botId !== bot.id) {
+          yield* store.recordThreadAssociation({
+            threadId: existingHomeThreadId,
             botId: bot.id,
-            commandId,
-            projectId: bot.homeProjectId,
-            threadId: launched.threadId,
-            messageId,
-            runId: run.id,
+            kind: "home",
+            contextHash: snapshot.hash,
           });
         }
+        yield* recordRunBestEffort({
+          botId: bot.id,
+          sourceKind: runContext?.sourceKind ?? "manual",
+          ...(runContext?.itemId === undefined ? {} : { itemId: runContext.itemId }),
+          sourceMessageId: messageId,
+          commandId,
+          threadId: existingHomeThreadId,
+          modelSelection: bot.modelSelection,
+          contextHash: snapshot.hash,
+          status: mapRunStatus(sent.run.status),
+          startedAt: yield* nowIso,
+        });
+        yield* trackRunOutcomeBestEffort({
+          botId: bot.id,
+          commandId,
+          projectId: bot.homeProjectId,
+          threadId: existingHomeThreadId,
+          messageId,
+          runId: sent.run.id,
+        });
         return {
           botId: bot.id,
-          threadId: launched.threadId,
+          threadId: existingHomeThreadId,
           messageId,
-          runId: run?.id ?? null,
-          status: run?.status ?? "queued",
-          delivery: "started",
+          runId: sent.run.id,
+          status: sent.run.status,
+          delivery: sent.delivery,
         } satisfies BotSendResult;
-      }),
-    );
+      }
+      if (!ownedByOtherBot) {
+        yield* store.removeThreadAssociation(existingHomeThreadId).pipe(Effect.ignore);
+      }
+      yield* store.setHomeThread({ botId: bot.id, threadId: null }).pipe(Effect.ignore);
+    }
+
+    const formatted = formatBotContextWithinLimit(snapshot, input.text);
+    if (formatted === null) {
+      return yield* new BotError({ reason: "context_too_large", botId: bot.id });
+    }
+    yield* assertWorktreeAvailable(bot);
+    const messageId = yield* newMessageId();
+    const commandId = yield* newCommandId();
+    const launched = yield* threadLaunch
+      .launch({
+        commandId,
+        projectId: bot.homeProjectId,
+        title: bot.name.slice(0, 80),
+        modelSelection: bot.modelSelection,
+        runtimeMode,
+        interactionMode,
+        workspaceStrategy: bot.workspaceStrategy,
+        initialMessage: {
+          messageId,
+          text: formatted.text,
+          attachments: [],
+        },
+        createdBy,
+        creationSource,
+      })
+      .pipe(
+        Effect.mapError((cause) =>
+          isBotError(cause) ? cause : new BotError({ reason: "send_failed", botId: bot.id, cause }),
+        ),
+      );
+    yield* store.setHomeThread({
+      botId: bot.id,
+      threadId: launched.threadId,
+      contextHash: snapshot.hash,
+    });
+    const run = launched.projection.runs.toSorted((left, right) => right.ordinal - left.ordinal)[0];
+    yield* recordRunBestEffort({
+      botId: bot.id,
+      sourceKind: runContext?.sourceKind ?? "manual",
+      ...(runContext?.itemId === undefined ? {} : { itemId: runContext.itemId }),
+      sourceMessageId: messageId,
+      commandId,
+      threadId: launched.threadId,
+      modelSelection: bot.modelSelection,
+      contextHash: snapshot.hash,
+      status: mapRunStatus(run?.status ?? "queued"),
+      startedAt: yield* nowIso,
+    });
+    if (run === undefined) {
+      yield* finishMissingRun({ botId: bot.id, commandId });
+    } else {
+      yield* trackRunOutcomeBestEffort({
+        botId: bot.id,
+        commandId,
+        projectId: bot.homeProjectId,
+        threadId: launched.threadId,
+        messageId,
+        runId: run.id,
+      });
+    }
+    return {
+      botId: bot.id,
+      threadId: launched.threadId,
+      messageId,
+      runId: run?.id ?? null,
+      status: run?.status ?? "queued",
+      delivery: "started",
+    } satisfies BotSendResult;
   });
+
+  const send = (input: BotSendServiceInput, options?: BotSendOptions) =>
+    sendLocks.withLock(input.botId, sendUnlocked(input, options));
 
   const switchAgent = Effect.fn("BotService.switchAgent")(function* (
     input: BotAgentSwitchServiceInput,
@@ -1044,6 +1343,14 @@ const make = Effect.gen(function* () {
   });
 
   const listItems = Effect.fn("BotService.listItems")(function* (input: BotItemListInput) {
+    yield* reconcileItemRequestAssociations(input.botId).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logDebug("Could not reconcile waiting bot item requests.", {
+          botId: input.botId,
+          cause,
+        }),
+      ),
+    );
     return yield* store.listItems(input);
   });
 
@@ -1066,12 +1373,194 @@ const make = Effect.gen(function* () {
           ? BotItemId.make(`bot-item-${yield* random.uuidV4()}`)
           : BotItemId.make(`bot-item-${(yield* hashKey(key)).slice(0, 32)}`);
     }
-    return yield* store.upsertItem({
+    const result = yield* store.upsertItem({
       ...input,
       createdBy: input.createdBy ?? "user",
       creationSource: input.creationSource ?? "web",
       id: itemId,
     });
+    yield* syncItemRequestAssociation(result.item).pipe(Effect.ignore);
+    return result;
+  });
+
+  const handoffPrompt = (item: BotItem, note: string | undefined): string =>
+    [
+      "# Bot item handoff",
+      "",
+      `Item: ${item.title} (${item.id})`,
+      ...(item.body.trim().length === 0 ? [] : ["", item.body.trim()]),
+      ...(item.waitingReason === undefined ? [] : [`Waiting reason: ${item.waitingReason}`]),
+      ...(note === undefined ? [] : [`Handoff note: ${note}`]),
+      "",
+      "Continue working on this item in the bot home chat, and update its status with the bot item tools.",
+    ].join("\n");
+
+  const handoffItem = Effect.fn("BotService.handoffItem")(function* (
+    input: BotItemHandoffInput,
+    options?: BotSendOptions,
+  ) {
+    const initial = yield* store.findItem(input.itemId);
+    if (initial === null) return yield* new BotError({ reason: "item_not_found" });
+    return yield* sendLocks.withLock(
+      initial.botId,
+      Effect.gen(function* () {
+        const current = yield* store.findItem(input.itemId);
+        if (current === null) return yield* new BotError({ reason: "item_not_found" });
+        if (input.clientRequestId !== undefined) {
+          const existing = yield* store.findHandoff({
+            itemId: input.itemId,
+            clientRequestId: input.clientRequestId,
+          });
+          if (existing !== null) {
+            const replay = yield* store.handoffItem(input);
+            yield* syncItemRequestAssociation(replay.item).pipe(Effect.ignore);
+            return replay;
+          }
+        }
+        if (input.to === "bot") {
+          const terminal = current.status === "done" || current.status === "closed";
+          if (terminal || current.assignee === "bot") {
+            return yield* new BotError({ reason: "invalid_handoff", botId: current.botId });
+          }
+          const trimmedNote = input.note?.trim();
+          const note =
+            trimmedNote === undefined || trimmedNote.length === 0 ? undefined : trimmedNote;
+          const requestKey =
+            input.clientRequestId === undefined
+              ? yield* random.uuidV4()
+              : `item:${input.itemId}:${input.clientRequestId}`;
+          yield* sendUnlocked(
+            {
+              botId: current.botId,
+              text: handoffPrompt(current, note),
+              clientRequestId: `bot-item-handoff:${requestKey}`,
+              createdBy: "user",
+              creationSource: "web",
+            },
+            options,
+            { sourceKind: "handoff", itemId: current.id },
+          );
+        }
+        const result = yield* store.handoffItem(input);
+        yield* syncItemRequestAssociation(result.item).pipe(Effect.ignore);
+        return result;
+      }),
+    );
+  });
+
+  const replyItem = Effect.fn("BotService.replyItem")(function* (input: BotItemReplyInput) {
+    const initial = yield* store.findItem(input.itemId);
+    if (initial === null) return yield* new BotError({ reason: "item_not_found" });
+    return yield* sendLocks.withLock(
+      initial.botId,
+      Effect.gen(function* () {
+        if (!(yield* botsEnabled())) {
+          return yield* new BotError({ reason: "bots_disabled", botId: initial.botId });
+        }
+        const item = yield* store.findItem(input.itemId);
+        if (item === null) return yield* new BotError({ reason: "item_not_found" });
+        if (input.clientRequestId !== undefined) {
+          const existing = yield* store.findItemReply({
+            itemId: item.id,
+            clientRequestId: input.clientRequestId,
+          });
+          if (existing !== null) return existing;
+        }
+        if (item.status !== "waiting" && item.status !== "needs_you") {
+          return yield* new BotError({ reason: "invalid_item", botId: item.botId });
+        }
+        const text = input.text.trim();
+        const association = yield* store.findItemRequest(item.id);
+        let pending = null as ReturnType<typeof answerablePendingRuntimeRequest>;
+        let requestThreadId: ThreadId | undefined;
+        let associatedStatus: string | null = null;
+        if (association !== null) {
+          const projection = yield* readThreadProjection(association.threadId);
+          const request = projection?.runtimeRequests.find(
+            (candidate) => candidate.id === association.requestId,
+          );
+          if (request === undefined) {
+            associatedStatus = "missing";
+          } else if (request.status === "pending") {
+            associatedStatus = "pending";
+            pending = answerablePendingRuntimeRequest({
+              runtimeRequests: [request],
+              turnItems: projection?.turnItems ?? [],
+            });
+            if (pending !== null) requestThreadId = association.threadId;
+          } else {
+            associatedStatus = request.status;
+          }
+        } else if (item.sourceThreadId !== undefined) {
+          const projection = yield* readThreadProjection(item.sourceThreadId);
+          if (projection !== null) {
+            pending = answerablePendingRuntimeRequest(projection);
+            if (pending !== null) requestThreadId = item.sourceThreadId;
+          }
+        }
+        if (association !== null && pending === null && associatedStatus === "pending") {
+          return yield* new BotError({ reason: "invalid_reply", botId: item.botId });
+        }
+        if (pending !== null && requestThreadId !== undefined) {
+          const mapped = mapItemReplyToRuntimeResponse(pending, text);
+          if (mapped === null) {
+            return yield* new BotError({ reason: "invalid_reply", botId: item.botId });
+          }
+          const stableKey =
+            input.clientRequestId === undefined
+              ? null
+              : yield* hashKey(`bot-item-reply:${item.id}:${input.clientRequestId}`);
+          const commandId = CommandId.make(
+            stableKey === null
+              ? `bot-item-reply:${yield* random.uuidV4()}`
+              : `bot-item-reply:${stableKey.slice(0, 32)}`,
+          );
+          yield* threadManagement
+            .dispatch({
+              type: "runtime-request.respond",
+              commandId,
+              threadId: requestThreadId,
+              requestId: pending.request.id,
+              ...(mapped.kind === "approval"
+                ? {
+                    decision: mapped.decision,
+                    ...(mapped.feedback === undefined ? {} : { feedback: mapped.feedback }),
+                  }
+                : { answers: mapped.answers }),
+            })
+            .pipe(
+              Effect.mapError((cause) =>
+                isBotError(cause)
+                  ? cause
+                  : new BotError({ reason: "reply_failed", botId: item.botId, cause }),
+              ),
+            );
+          return yield* store.completeItemReply({
+            itemId: item.id,
+            ...(input.clientRequestId === undefined
+              ? {}
+              : { clientRequestId: input.clientRequestId }),
+            text,
+            payload: { resolvedRuntimeRequestId: pending.request.id },
+          });
+        }
+        const sent = yield* sendUnlocked({
+          botId: item.botId,
+          text,
+          ...(input.clientRequestId === undefined
+            ? {}
+            : { clientRequestId: input.clientRequestId }),
+        });
+        return yield* store.completeItemReply({
+          itemId: item.id,
+          ...(input.clientRequestId === undefined
+            ? {}
+            : { clientRequestId: input.clientRequestId }),
+          text,
+          payload: { send: sent },
+        });
+      }),
+    );
   });
 
   const mention = Effect.fn("BotService.mention")(function* (
@@ -1091,6 +1580,9 @@ const make = Effect.gen(function* () {
     if (sourceShell === null || sourceShell.deletedAt !== null) {
       return yield* new BotError({ reason: "source_thread_not_found", botId: bot.id });
     }
+    if (sourceShell.projectId !== bot.homeProjectId) {
+      return yield* new BotError({ reason: "project_mismatch", botId: bot.id });
+    }
     yield* assertWorktreeAvailable(bot);
     const snapshot = yield* store.contextSnapshot(bot.id);
     const formatted = formatBotContextWithinLimit(snapshot, input.text);
@@ -1098,8 +1590,6 @@ const make = Effect.gen(function* () {
       return yield* new BotError({ reason: "context_too_large", botId: bot.id });
     }
     const { runtimeMode, interactionMode } = resolveModes(bot, options);
-    const createdBy = input.createdBy ?? "user";
-    const creationSource = input.creationSource ?? "web";
     const stableKey =
       input.clientRequestId === undefined
         ? null
@@ -1118,6 +1608,35 @@ const make = Effect.gen(function* () {
           ? `bot-mention:${yield* random.uuidV4()}`
           : `bot-mention:${stableKey.slice(0, 32)}`,
       );
+    const createdBy = input.createdBy ?? "user";
+    const creationSource = input.creationSource ?? "web";
+    const itemId = BotItemId.make(
+      `bot-item-${
+        stableKey === null
+          ? yield* random.uuidV4()
+          : (yield* hashKey(`bot-mention-item:${stableKey}`)).slice(0, 32)
+      }`,
+    );
+    const existingItem = yield* store.findItem(itemId);
+    if (existingItem === null) {
+      const titleLine =
+        input.text
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .find((line) => line.length > 0) ?? input.text.trim();
+      const title = Array.from(titleLine.replace(/\s+/g, " ")).slice(0, BOT_ITEM_TITLE_MAX_CHARS);
+      yield* upsertItem({
+        ...(input.clientRequestId === undefined ? {} : { clientRequestId: input.clientRequestId }),
+        id: itemId,
+        botId: bot.id,
+        title: title.join(""),
+        body: Array.from(input.text).slice(0, BOT_ITEM_BODY_MAX_CHARS).join(""),
+        status: "in_progress",
+        sourceThreadId: input.sourceThreadId,
+        createdBy,
+        creationSource,
+      });
+    }
     const launched = yield* threadLaunch
       .launch({
         commandId,
@@ -1151,6 +1670,7 @@ const make = Effect.gen(function* () {
     const run = launched.projection.runs.toSorted((left, right) => right.ordinal - left.ordinal)[0];
     yield* recordRunBestEffort({
       botId: bot.id,
+      itemId,
       sourceKind: "mention",
       sourceMessageId: messageId,
       sourceThreadId: input.sourceThreadId,
@@ -1181,6 +1701,7 @@ const make = Effect.gen(function* () {
       status: run?.status ?? "queued",
       delivery: "started",
       sourceThreadId: input.sourceThreadId,
+      itemId,
     } satisfies BotMentionResult;
   });
 
@@ -2368,7 +2889,83 @@ const make = Effect.gen(function* () {
     if (newConversations.length === 0) {
       return yield* upkeepSkip(bot, at, "no_new_conversations", trigger);
     }
-    return yield* upkeepSkip(bot, at, "proposal_required", trigger);
+    if (trigger === "manual") {
+      return yield* upkeepSkip(bot, at, "proposal_required", trigger);
+    }
+    const currentMemory = yield* store.readHomeFile({ botId: bot.id, kind: "memory" });
+    const recentConversations = newConversations
+      .toSorted((left, right) => right.startedAt.localeCompare(left.startedAt))
+      .slice(0, 10);
+    const conversationInputs: Array<Record<string, unknown>> = [];
+    for (const run of recentConversations) {
+      let messages: Array<{ readonly role: string; readonly text: string }> = [];
+      if (run.threadId !== undefined) {
+        const projection = yield* readThreadProjection(run.threadId);
+        messages = (projection?.messages ?? []).slice(-8).map((message) => ({
+          role: message.role,
+          text: message.text.slice(0, 4_000),
+        }));
+      }
+      conversationInputs.push({
+        runId: run.id,
+        sourceKind: run.sourceKind,
+        status: run.status,
+        startedAt: run.startedAt,
+        ...(run.error === undefined ? {} : { error: run.error }),
+        ...(run.threadId === undefined ? {} : { threadId: run.threadId }),
+        ...(messages.length === 0 ? {} : { messages }),
+      });
+    }
+    const settingsOption = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+    const settings = Option.isSome(settingsOption)
+      ? yield* settingsOption.value.getSettings.pipe(Effect.orElseSucceed(() => null))
+      : null;
+    const modelSelection = settings?.textGenerationModelSelection ?? bot.modelSelection;
+    const generated = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bot-upkeep-" });
+        return yield* textGeneration.generateSmalltalk({
+          cwd,
+          sourceText: yield* encodeJson({
+            memory: currentMemory.content,
+            conversations: conversationInputs,
+          }),
+          question:
+            "Update the bot's long-term memory file using only the recent conversations and the current memory.",
+          instructions:
+            "You maintain a bot's memory file. Keep durable facts, user preferences, decisions, and open follow-ups; drop stale or duplicate notes. Return only the complete updated memory markdown document, without code fences, JSON, or commentary.",
+          modelSelection,
+        });
+      }),
+    ).pipe(
+      Effect.map((result) => ({ ok: true as const, text: result.explanation })),
+      Effect.catch((cause) =>
+        Effect.logWarning("Bot memory upkeep generation failed.", {
+          botId: bot.id,
+          cause,
+        }).pipe(Effect.as({ ok: false as const })),
+      ),
+    );
+    if (!generated.ok) {
+      return yield* upkeepSkip(bot, at, "generation_failed", trigger);
+    }
+    const fenced = /^```(?:markdown|md)?\s*\n([\s\S]*?)\n```\s*$/i.exec(generated.text.trim());
+    const proposal = (fenced?.[1] ?? generated.text).trim();
+    if (memoryProposalValidationMessage(proposal) !== null) {
+      return yield* upkeepSkip(bot, at, "invalid_memory_proposal", trigger);
+    }
+    return yield* applyUpkeepProposal({
+      botId: bot.id,
+      content: proposal,
+      trigger,
+      expectedRevision: currentMemory.revision,
+      ...(input.clientRequestId === undefined ? {} : { clientRequestId: input.clientRequestId }),
+    }).pipe(
+      Effect.catchIf(
+        (cause): cause is BotError => isBotError(cause) && cause.reason === "revision_conflict",
+        () => upkeepSkip(bot, at, "revision_conflict", trigger),
+      ),
+    );
   });
 
   const sweepErrorReason = (cause: Cause.Cause<unknown>) => {
@@ -2561,6 +3158,29 @@ const make = Effect.gen(function* () {
     return taskIds;
   });
 
+  const deletePausedTaskBestEffort = (botId: BotId, taskId: ScheduledTaskId) =>
+    scheduledTasks.delete({ id: taskId }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not roll back a partially created bot schedule task.", {
+          botId,
+          taskId,
+          cause,
+        }),
+      ),
+    );
+
+  const deleteBotTasksBestEffort = Effect.fn("BotService.deleteBotTasksBestEffort")(function* (
+    botId: BotId,
+  ) {
+    const listed = yield* scheduledTasks
+      .list()
+      .pipe(Effect.mapError((cause) => new BotError({ reason: "storage", botId, cause })));
+    for (const task of listed.tasks) {
+      if (task.botId !== botId) continue;
+      yield* deletePausedTaskBestEffort(botId, task.id);
+    }
+  });
+
   const createPausedTasks = Effect.fn("BotService.createPausedTasks")(function* (input: {
     readonly bot: Bot;
     readonly tasks: ReadonlyArray<{
@@ -2571,38 +3191,53 @@ const make = Effect.gen(function* () {
     readonly keyPrefix: string;
   }) {
     if (input.tasks.length === 0) return [] as Array<ScheduledTaskId>;
-    const scheduled = Option.getOrUndefined(scheduledTasks);
-    if (scheduled === undefined) {
-      return yield* new BotError({ reason: "storage", botId: input.bot.id });
-    }
     const taskIds = yield* pausedTaskIds({
       botId: input.bot.id,
       tasks: input.tasks,
       keyPrefix: input.keyPrefix,
     });
-    for (const [index, task] of input.tasks.entries()) {
-      const taskId = taskIds[index]!;
-      yield* scheduled
-        .upsert({
-          id: taskId,
-          title: task.title,
-          prompt: task.prompt,
-          enabled: false,
-          schedule: toScheduledTaskSchedule(task.schedule),
-          botId: input.bot.id,
-          projectId: input.bot.homeProjectId,
-          createdBy: "user",
-          creationSource: "web",
-        })
-        .pipe(
-          Effect.mapError((cause) =>
-            isBotError(cause)
-              ? cause
-              : new BotError({ reason: "storage", botId: input.bot.id, cause }),
-          ),
-        );
-    }
-    return taskIds;
+    const existingTasks = yield* scheduledTasks
+      .list()
+      .pipe(
+        Effect.mapError((cause) => new BotError({ reason: "storage", botId: input.bot.id, cause })),
+      );
+    const existingTaskIds = new Set(existingTasks.tasks.map((task) => task.id));
+    const createdTaskIds: Array<ScheduledTaskId> = [];
+    return yield* Effect.gen(function* () {
+      for (const [index, task] of input.tasks.entries()) {
+        const taskId = taskIds[index]!;
+        yield* scheduledTasks
+          .upsert({
+            id: taskId,
+            title: task.title,
+            prompt: task.prompt,
+            enabled: false,
+            schedule: toScheduledTaskSchedule(task.schedule),
+            botId: input.bot.id,
+            projectId: input.bot.homeProjectId,
+            createdBy: "user",
+            creationSource: "web",
+          })
+          .pipe(
+            Effect.mapError((cause) =>
+              isBotError(cause)
+                ? cause
+                : new BotError({ reason: "storage", botId: input.bot.id, cause }),
+            ),
+          );
+        if (!existingTaskIds.has(taskId)) createdTaskIds.push(taskId);
+      }
+      return taskIds;
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.gen(function* () {
+          for (const taskId of createdTaskIds.toReversed()) {
+            yield* deletePausedTaskBestEffort(input.bot.id, taskId);
+          }
+          return yield* Effect.failCause(cause);
+        }),
+      ),
+    );
   });
 
   const createFromTemplate = Effect.fn("BotService.createFromTemplate")(function* (
@@ -2676,38 +3311,62 @@ const make = Effect.gen(function* () {
         template.defaults.workspaceStrategy ?? { type: "root" },
     });
     const bot = created.bot;
-    for (const file of preview.files) {
-      if (file.path === "soul.md" || file.path === "memory.md") {
-        const kind = file.path === "soul.md" ? "soul" : "memory";
-        const current = yield* store.readHomeFile({ botId: bot.id, kind });
-        if (current.content !== file.content) {
-          yield* store.writeHomeFile({ botId: bot.id, kind, content: file.content });
+    return yield* Effect.gen(function* () {
+      for (const file of preview.files) {
+        if (file.path === "soul.md" || file.path === "memory.md") {
+          const kind = file.path === "soul.md" ? "soul" : "memory";
+          const current = yield* store.readHomeFile({ botId: bot.id, kind });
+          if (current.content !== file.content) {
+            yield* store.writeHomeFile({ botId: bot.id, kind, content: file.content });
+          }
+          continue;
         }
-        continue;
-      }
-      if (file.path.startsWith("skills/")) {
-        const segments = file.path.split("/");
-        const name = segments[1];
-        if (name === undefined || !isValidBotSkillName(name)) {
-          return yield* new BotError({ reason: "invalid_skill", botId: bot.id });
+        if (file.path.startsWith("skills/")) {
+          const segments = file.path.split("/");
+          const name = segments[1];
+          if (name === undefined || !isValidBotSkillName(name)) {
+            return yield* new BotError({ reason: "invalid_skill", botId: bot.id });
+          }
+          yield* store.writeSkill({ botId: bot.id, name, content: file.content });
         }
-        yield* store.writeSkill({ botId: bot.id, name, content: file.content });
       }
-    }
-    const createdTaskIds = yield* createPausedTasks({
-      bot,
-      tasks: preview.tasks,
-      keyPrefix,
-    });
-    const soul = yield* store.readHomeFile({ botId: bot.id, kind: "soul" });
-    const memory = yield* store.readHomeFile({ botId: bot.id, kind: "memory" });
-    return {
-      bot,
-      preview,
-      soul,
-      memory,
-      createdTaskIds,
-    } satisfies BotTemplateCreateResult;
+      const createdTaskIds = yield* createPausedTasks({
+        bot,
+        tasks: preview.tasks,
+        keyPrefix,
+      });
+      const soul = yield* store.readHomeFile({ botId: bot.id, kind: "soul" });
+      const memory = yield* store.readHomeFile({ botId: bot.id, kind: "memory" });
+      return {
+        bot,
+        preview,
+        soul,
+        memory,
+        createdTaskIds,
+      } satisfies BotTemplateCreateResult;
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.gen(function* () {
+          yield* deleteBotTasksBestEffort(bot.id).pipe(
+            Effect.catchCause((cleanupCause) =>
+              Effect.logWarning("Could not roll back a partially created bot's schedule tasks.", {
+                botId: bot.id,
+                cause: cleanupCause,
+              }),
+            ),
+          );
+          yield* store.delete({ botId: bot.id }).pipe(
+            Effect.catchCause((cleanupCause) =>
+              Effect.logWarning("Could not roll back a partially created bot.", {
+                botId: bot.id,
+                cause: cleanupCause,
+              }),
+            ),
+          );
+          return yield* Effect.failCause(cause);
+        }),
+      ),
+    );
   });
 
   const inspectImport = Effect.fn("BotService.inspectImport")(function* (
@@ -2729,9 +3388,6 @@ const make = Effect.gen(function* () {
     const plan = yield* inspectImport({ path: input.path });
     if (input.expectedPlanHash === undefined || input.expectedPlanHash !== plan.planHash) {
       return yield* new BotError({ reason: "import_changed", botId: bot.id });
-    }
-    if (plan.tasks.length > 0 && Option.getOrUndefined(scheduledTasks) === undefined) {
-      return yield* new BotError({ reason: "storage", botId: bot.id });
     }
     const appliedFiles: Array<string> = [];
     for (const file of plan.files) {
@@ -2867,7 +3523,8 @@ const make = Effect.gen(function* () {
     subscribeItems: store.subscribeItems,
     upsertItem,
     deleteItem: store.deleteItem,
-    handoffItem: store.handoffItem,
+    handoffItem,
+    replyItem,
     mention,
     runGroupMember,
     recordWorkerThreadFromParent,

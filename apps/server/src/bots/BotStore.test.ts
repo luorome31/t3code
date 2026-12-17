@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import {
   BOT_MEMORY_MAX_CHARS,
   BotError,
+  BotGroupId,
   BotId,
   BotItemId,
   CommandId,
@@ -211,7 +212,51 @@ it.effect("records thread associations and updates their context hash", () =>
       contextHash: "hash-4",
     });
     assert.isTrue(yield* store.isThreadQuiet(workerThread));
-    assert.deepEqual(yield* store.listQuietThreadIds(), [workerThread]);
+
+    const quietGroupId = BotGroupId.make("group-store-quiet");
+    const loudGroupId = BotGroupId.make("group-store-loud");
+    const sql = yield* SqlClient.SqlClient;
+    for (const [groupId, quietByDefault] of [
+      [quietGroupId, true],
+      [loudGroupId, false],
+    ] as const) {
+      yield* sql`
+        INSERT INTO bot_groups (
+          group_id, name, home_project_id, settings_json, created_at, updated_at
+        )
+        VALUES (
+          ${groupId}, ${groupId}, ${"project-1"},
+          ${JSON.stringify({ mentionOnly: false, quietByDefault })}, ${"2026-11-01T00:00:00.000Z"},
+          ${"2026-11-01T00:00:00.000Z"}
+        )
+      `;
+    }
+    const quietGroupThread = ThreadId.make("thread:quiet-group-worker");
+    yield* store.recordThreadAssociation({
+      threadId: quietGroupThread,
+      botId,
+      kind: "worker",
+      contextHash: "hash-5",
+      groupId: quietGroupId,
+    });
+    const loudGroupThread = ThreadId.make("thread:loud-group-worker");
+    yield* store.recordThreadAssociation({
+      threadId: loudGroupThread,
+      botId,
+      kind: "worker",
+      contextHash: "hash-6",
+      groupId: loudGroupId,
+    });
+    assert.isTrue(yield* store.isThreadQuiet(quietGroupThread));
+    assert.isFalse(yield* store.isThreadQuiet(loudGroupThread));
+    const associations = (yield* store.list()).threads;
+    assert.isFalse(associations.find((entry) => entry.threadId === threadId)?.quiet);
+    assert.isTrue(associations.find((entry) => entry.threadId === quietGroupThread)?.quiet);
+    assert.isFalse(associations.find((entry) => entry.threadId === loudGroupThread)?.quiet);
+    assert.deepEqual(
+      (yield* store.listQuietThreadIds()).toSorted(),
+      [quietGroupThread, workerThread].toSorted(),
+    );
     assert.isFalse(yield* store.isThreadQuiet(ThreadId.make("thread:unassociated")));
 
     yield* store.removeThreadAssociation(threadId);
@@ -1001,26 +1046,37 @@ it.effect("updates inheriting automation defaults when a bot changes agent setti
   }).pipe(Effect.provide(layerStore)),
 );
 
-it.effect("recovers interrupted runs and clears task inheritance when a bot is removed", () =>
-  Effect.gen(function* () {
-    const store = yield* BotStore.BotStore;
-    const sql = yield* SqlClient.SqlClient;
-    yield* createBot(store);
-    yield* store.recordRun({
-      botId,
-      sourceKind: "manual",
-      commandId: CommandId.make("interrupted-run"),
-      modelSelection: botInput.modelSelection,
-      status: "running",
-      startedAt: "2026-11-01T00:00:00.000Z",
-    });
-    yield* store.recoverInterruptedRuns();
-    const [recovered] = (yield* store.listRuns({ botId })).runs;
-    assert.equal(recovered?.status, "failed");
-    assert.equal(recovered?.error, "Run was interrupted by a server restart.");
-    assert.isNotNull(recovered?.finishedAt);
+it.effect(
+  "lists active runs for startup reconciliation and clears task inheritance when a bot is removed",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* BotStore.BotStore;
+      const sql = yield* SqlClient.SqlClient;
+      yield* createBot(store);
+      yield* store.recordRun({
+        botId,
+        sourceKind: "manual",
+        commandId: CommandId.make("interrupted-run"),
+        modelSelection: botInput.modelSelection,
+        status: "running",
+        startedAt: "2026-11-01T00:00:00.000Z",
+      });
+      yield* store.recordRun({
+        botId,
+        sourceKind: "manual",
+        commandId: CommandId.make("finished-run"),
+        modelSelection: botInput.modelSelection,
+        status: "failed",
+        startedAt: "2026-11-01T00:00:00.000Z",
+        finishedAt: "2026-11-01T00:01:00.000Z",
+      });
+      const active = yield* store.listActiveRuns();
+      assert.deepEqual(
+        active.map((run) => run.commandId),
+        [CommandId.make("interrupted-run")],
+      );
 
-    yield* sql`
+      yield* sql`
       INSERT INTO scheduled_tasks (
         task_id, title, prompt, enabled, schedule_json, project_id, bot_id,
         inherits_bot_defaults, thread_id, thread_mode, workspace_strategy_json,
@@ -1035,12 +1091,12 @@ it.effect("recovers interrupted runs and clears task inheritance when a bot is r
         '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z', NULL, NULL, 'never', NULL, 0
       )
     `;
-    yield* store.delete({ botId });
-    const [task] = yield* sql<{
-      readonly bot_id: string | null;
-      readonly inherits_bot_defaults: number;
-    }>`SELECT bot_id, inherits_bot_defaults FROM scheduled_tasks WHERE task_id = 'task-bot-clear'`;
-    assert.isNull(task?.bot_id);
-    assert.equal(task?.inherits_bot_defaults, 0);
-  }).pipe(Effect.provide(layerStore)),
+      yield* store.delete({ botId });
+      const [task] = yield* sql<{
+        readonly bot_id: string | null;
+        readonly inherits_bot_defaults: number;
+      }>`SELECT bot_id, inherits_bot_defaults FROM scheduled_tasks WHERE task_id = 'task-bot-clear'`;
+      assert.isNull(task?.bot_id);
+      assert.equal(task?.inherits_bot_defaults, 0);
+    }).pipe(Effect.provide(layerStore)),
 );

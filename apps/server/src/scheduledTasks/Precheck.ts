@@ -8,7 +8,7 @@ import * as ProcessRunner from "../processRunner.ts";
 
 export const PRECHECK_OUTPUT_BEGIN = "---BEGIN PRECHECK STDOUT---";
 export const PRECHECK_OUTPUT_END = "---END PRECHECK STDOUT---";
-export const PRECHECK_TRUNCATED_MARKER = "\n...[precheck output truncated]...\n";
+const PRECHECK_TRUNCATED_MARKER = "\n...[precheck output truncated]...\n";
 
 /** Structured precheck outcome without the completion timestamp. */
 export type PrecheckOutcome = Omit<ScheduledTaskPrecheckResult, "ranAt">;
