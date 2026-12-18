@@ -10,7 +10,9 @@ import {
   CommandId,
   ProjectId,
   ProviderInstanceId,
+  RuntimeRequestId,
   ThreadId,
+  type Bot,
   type BotGroup,
   type BotGroupItem,
   type BotGroupMember,
@@ -42,13 +44,18 @@ import {
   botGroupsForBot,
   botHomeFileCharCount,
   botHomeFileMaxChars,
+  botItemCanResume,
   botItemHandoffInput,
   botItemHandoffTargets,
+  botItemHasLiveRuntimeRequest,
+  botItemHasStaleRuntimeRequest,
   botItemReplyInput,
   botItemStatusChangeInput,
   botItemStatusTransitions,
   botItemSuggestedReplies,
+  botItemTargetThreadId,
   botItemsForBot,
+  botNeedsYouThreadIds,
   botLookAroundCadenceIssue,
   botLookAroundIsActive,
   botSuggestionCanConvert,
@@ -81,6 +88,7 @@ import {
   resolveBotFollowUpPolicy,
   resolveBotGroupMemberName,
   resolveBotUpkeepWeekday,
+  selectBotInboxNeedsYouItems,
   selectBotThreads,
   selectBotThreadsFromSource,
   summarizeBotLookAroundCadence,
@@ -332,7 +340,7 @@ it("preserves follow-up policy and settings when updating a bot", () => {
     updatedAt: "2026-01-03T00:00:00.000Z",
   };
   expect(resolveBotFollowUpPolicy(existing)).toBe("steer");
-  expect(resolveBotFollowUpPolicy({ ...existing, followUpPolicy: undefined })).toBe("queue");
+  expect(resolveBotFollowUpPolicy({ ...existing, followUpPolicy: undefined })).toBe("steer");
   expect(botUpdateInput(existing, { followUpPolicy: "queue" })).toMatchObject({
     id: bot,
     requireExisting: true,
@@ -695,4 +703,206 @@ it("resolves group member names, execution states, and @mentions", () => {
     "Triage",
     "Triage Bot",
   ]);
+});
+
+it("projects and deduplicates personal and group needs_you items for the Inbox", () => {
+  const homeThread = ThreadId.make("home-thread");
+  const workerThread = ThreadId.make("worker-thread");
+  const nativeThread = ThreadId.make("native-thread");
+  const groupThread = ThreadId.make("group-thread");
+  const liveRequest = RuntimeRequestId.make("req-live");
+  const staleRequest = RuntimeRequestId.make("req-stale");
+  const groupLiveRequest = RuntimeRequestId.make("req-group-live");
+  const groupId = BotGroupId.make("group-1");
+
+  const bots: ReadonlyArray<Bot> = [
+    {
+      id: bot,
+      name: "Ops Bot",
+      purpose: "Ops",
+      homeProjectId: ProjectId.make("project-1"),
+      homeThreadId: homeThread,
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5.4",
+      },
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      workspaceStrategy: { type: "root" },
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    },
+  ];
+
+  const groups: ReadonlyArray<BotGroup> = [
+    {
+      id: groupId,
+      name: "Ops Group",
+      homeProjectId: ProjectId.make("project-1"),
+      memberBotIds: [bot],
+      settings: { mentionOnly: false, quietByDefault: true },
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    },
+  ];
+
+  const manualItem: BotItem = {
+    id: BotItemId.make("item-manual"),
+    botId: bot,
+    title: "Manual check",
+    body: "",
+    status: "needs_you",
+    waitingReason: "Confirm deploy",
+    suggestedReplies: ["Deploy"],
+    assignee: "user",
+    workerThreadId: workerThread,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-02T10:00:00.000Z",
+  };
+  const liveNativeItem: BotItem = {
+    id: BotItemId.make("item-live"),
+    botId: bot,
+    title: "Live approval",
+    body: "",
+    status: "needs_you",
+    waitingReason: "Approve command",
+    suggestedReplies: [],
+    assignee: "user",
+    runtimeRequestId: liveRequest,
+    runtimeRequestThreadId: nativeThread,
+    requestKind: "approval",
+    requestState: "pending",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-02T12:00:00.000Z",
+  };
+  const staleNativeItem: BotItem = {
+    id: BotItemId.make("item-stale"),
+    botId: bot,
+    title: "Stale approval",
+    body: "",
+    status: "needs_you",
+    waitingReason: "Approval expired",
+    suggestedReplies: [],
+    assignee: "user",
+    runtimeRequestId: staleRequest,
+    runtimeRequestThreadId: nativeThread,
+    requestKind: "approval",
+    requestState: "stale",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-02T11:00:00.000Z",
+  };
+  const waitingItem: BotItem = {
+    id: BotItemId.make("item-waiting"),
+    botId: bot,
+    title: "Waiting",
+    body: "",
+    status: "waiting",
+    waitingReason: "CI",
+    suggestedReplies: [],
+    assignee: "bot",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-02T15:00:00.000Z",
+  };
+
+  const groupManualItem: BotGroupItem = {
+    id: BotGroupItemId.make("group-item-manual"),
+    groupId,
+    title: "Group check",
+    body: "",
+    status: "needs_you",
+    waitingReason: "Pick owner",
+    suggestedReplies: [],
+    assignee: { kind: "user" },
+    sourceThreadId: groupThread,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-02T13:00:00.000Z",
+  };
+  const groupLiveItem: BotGroupItem = {
+    id: BotGroupItemId.make("group-item-live"),
+    groupId,
+    title: "Group live approval",
+    body: "",
+    status: "needs_you",
+    waitingReason: "Approve",
+    suggestedReplies: [],
+    assignee: { kind: "user" },
+    runtimeRequestId: groupLiveRequest,
+    runtimeRequestThreadId: groupThread,
+    requestKind: "approval",
+    requestState: "pending",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-02T14:00:00.000Z",
+  };
+
+  expect(botItemHasLiveRuntimeRequest(liveNativeItem)).toBe(true);
+  expect(botItemHasLiveRuntimeRequest(staleNativeItem)).toBe(false);
+  expect(botItemHasStaleRuntimeRequest(staleNativeItem)).toBe(true);
+  expect(botItemCanResume(liveNativeItem)).toBe(false);
+  expect(botItemCanResume(staleNativeItem)).toBe(true);
+  expect(botItemCanResume(manualItem)).toBe(true);
+  expect(botItemTargetThreadId(manualItem, bots[0])).toBe(workerThread);
+  expect(botItemTargetThreadId(waitingItem, bots[0])).toBe(homeThread);
+
+  const selected = selectBotInboxNeedsYouItems({
+    bots,
+    items: [manualItem, liveNativeItem, staleNativeItem, waitingItem],
+    groups,
+    groupItems: [groupManualItem, groupLiveItem],
+    nativePendingRequestIds: new Set([liveRequest]),
+    nativePendingThreadIds: new Set([groupThread]),
+  });
+
+  expect(selected.map((entry) => entry.dedupeKey)).toEqual([
+    "bot-group-item:group-item-manual",
+    "bot-item:item-stale",
+    "bot-item:item-manual",
+  ]);
+  expect(selected[0]).toMatchObject({
+    scope: "group",
+    group: groups[0],
+    bot: null,
+    threadId: groupThread,
+    hasLiveRuntimeRequest: false,
+    isStale: false,
+  });
+  expect(selected[1]).toMatchObject({
+    scope: "personal",
+    bot: bots[0],
+    group: null,
+    threadId: nativeThread,
+    hasLiveRuntimeRequest: false,
+    isStale: true,
+  });
+
+  // Live native items without a matching nativePending* entry still surface if the thread is absent.
+  const withoutNativeSets = selectBotInboxNeedsYouItems({
+    bots,
+    items: [liveNativeItem],
+  });
+  expect(withoutNativeSets).toHaveLength(1);
+  expect(withoutNativeSets[0]?.hasLiveRuntimeRequest).toBe(true);
+
+  // Quiet-thread un-suppression includes manual and stale needs_you threads, not live native ones.
+  const unquietThreads = botNeedsYouThreadIds(
+    [
+      manualItem,
+      liveNativeItem,
+      staleNativeItem,
+      waitingItem,
+      {
+        botId: bot,
+        status: "needs_you",
+        runtimeRequestId: undefined,
+        requestState: undefined,
+        runtimeRequestThreadId: undefined,
+        workerThreadId: undefined,
+        sourceThreadId: undefined,
+      },
+    ],
+    bots,
+  );
+  expect([...unquietThreads].toSorted()).toEqual([homeThread, nativeThread, workerThread]);
+
+  const liveOnlyThreads = botNeedsYouThreadIds([liveNativeItem], bots);
+  expect(liveOnlyThreads.size).toBe(0);
 });

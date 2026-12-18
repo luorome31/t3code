@@ -9,26 +9,37 @@ import {
   Bot,
   BotAgentSwitchInput,
   BotAgentSwitchServiceInput,
+  BotAvatar,
   BotError,
   BotGroup,
   BotGroupItem,
+  BotGroupItemReplyInput,
   BotGroupItemUpsertInput,
   BotGroupMentionInput,
+  BotGroupMessage,
   BotGroupMessageSendInput,
   BotGroupRoom,
   BotGroupRoomUpsertInput,
   BotGroupUpsertInput,
+  BotHandoff,
   BotHomeFileWriteInput,
+  BotImportApplyInput,
+  BotImportInspectInput,
   BotItem,
+  BotItemHandoffInput,
+  BotItemReplyInput,
   BotItemUpsertInput,
   BotMemoryAppendInput,
   BotMentionInput,
   BotRun,
   BotRunListInput,
   BotSendInput,
+  BotSlug,
   BotThreadAssociation,
   BotUpsertInput,
   botModelSelectionEquals,
+  resolveBotReference,
+  slugifyBotName,
 } from "./bot.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 import {
@@ -51,6 +62,11 @@ const decodeBotUpsertInput = Schema.decodeSync(BotUpsertInput);
 const decodeScheduledTask = Schema.decodeSync(ScheduledTask);
 const decodeScheduledTaskUpsertInput = Schema.decodeSync(ScheduledTaskUpsertInput);
 const decodeBotItem = Schema.decodeSync(BotItem);
+const decodeBotItemUnknown = Schema.decodeUnknownSync(BotItem);
+const decodeBotHandoffUnknown = Schema.decodeUnknownSync(BotHandoff);
+const decodeBotItemHandoffInputUnknown = Schema.decodeUnknownSync(BotItemHandoffInput);
+const decodeBotItemReplyInputUnknown = Schema.decodeUnknownSync(BotItemReplyInput);
+const decodeBotGroupItemReplyInputUnknown = Schema.decodeUnknownSync(BotGroupItemReplyInput);
 const decodeBotItemUpsertInput = Schema.decodeSync(BotItemUpsertInput);
 const decodeBotItemUpsertInputUnknown = Schema.decodeUnknownSync(BotItemUpsertInput);
 const decodeBotMentionInputUnknown = Schema.decodeUnknownSync(BotMentionInput);
@@ -603,6 +619,111 @@ describe("bot contracts", () => {
     ).toMatchObject({ groupId: null, roomId: null });
   });
 
+  it("decodes structured item replies, request metadata, and local bot-to-bot handoffs", () => {
+    const now = "2026-11-01T00:00:00.000Z";
+    const item = decodeBotItemUnknown({
+      id: "item-1",
+      botId: "bot-1",
+      title: "Approve deploy",
+      body: "Deploy release",
+      status: "needs_you",
+      waitingReason: "Allow deploy command?",
+      suggestedReplies: ["Allow", "Deny"],
+      assignee: "bot",
+      sourceThreadId: "thread-source",
+      workerThreadId: "thread-worker",
+      runtimeRequestId: "req-1",
+      runtimeRequestThreadId: "thread-worker",
+      requestKind: "approval",
+      requestState: "pending",
+      requestPrompt: "Run deploy script?",
+      approvalOptions: [
+        { decision: "accept", label: "Allow" },
+        { decision: "decline", label: "Deny" },
+      ],
+      approvalSupportsFeedback: true,
+      pendingHandoffId: "handoff-1",
+      pendingHandoffTargetBotId: "bot-2",
+      createdAt: now,
+      updatedAt: now,
+    });
+    expect(item.runtimeRequestId).toBe("req-1");
+    expect(item.requestState).toBe("pending");
+    expect(item.approvalOptions).toHaveLength(2);
+    expect(item.pendingHandoffTargetBotId).toBe("bot-2");
+
+    const handoffInput = decodeBotItemHandoffInputUnknown({
+      itemId: "item-1",
+      to: "bot",
+      targetBotId: "bot-2",
+      note: "Take over QA",
+      clientRequestId: "handoff-req-1",
+    });
+    expect(handoffInput.targetBotId).toBe("bot-2");
+    expect(() =>
+      decodeBotItemHandoffInputUnknown({
+        itemId: "item-1",
+        to: "user",
+        targetBotId: "bot-2",
+      }),
+    ).toThrow();
+
+    const handoff = decodeBotHandoffUnknown({
+      id: "handoff-1",
+      itemId: "item-1",
+      botId: "bot-2",
+      fromBotId: "bot-1",
+      targetBotId: "bot-2",
+      from: "bot",
+      to: "bot",
+      status: "queued",
+      createdAt: now,
+    });
+    expect(handoff.status).toBe("queued");
+    expect(handoff.targetBotId).toBe("bot-2");
+
+    expect(
+      decodeBotItemReplyInputUnknown({
+        itemId: "item-1",
+        decision: "accept",
+      }),
+    ).toEqual({ itemId: "item-1", decision: "accept" });
+    expect(
+      decodeBotItemReplyInputUnknown({
+        itemId: "item-1",
+        answers: { target: "staging" },
+      }),
+    ).toEqual({ itemId: "item-1", answers: { target: "staging" } });
+    expect(
+      decodeBotItemReplyInputUnknown({
+        itemId: "item-1",
+        resume: true,
+      }),
+    ).toEqual({ itemId: "item-1", resume: true });
+    expect(
+      decodeBotGroupItemReplyInputUnknown({
+        itemId: "group-item-1",
+        decision: "decline",
+        text: "Wait for review",
+      }),
+    ).toEqual({ itemId: "group-item-1", decision: "decline", text: "Wait for review" });
+    expect(() => decodeBotItemReplyInputUnknown({ itemId: "item-1" })).toThrow();
+    expect(() =>
+      decodeBotItemReplyInputUnknown({
+        itemId: "item-1",
+        decision: "accept",
+        answers: { q: "a" },
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeBotItemReplyInputUnknown({
+        itemId: "item-1",
+        decision: "accept",
+        resume: true,
+      }),
+    ).toThrow();
+  });
+
   it("derives a user-facing message for each bot error reason", () => {
     expect(new BotError({ reason: "not_found", botId: BotId.make("bot-1") }).message).toContain(
       "bot-1",
@@ -617,5 +738,135 @@ describe("bot contracts", () => {
     expect(new BotError({ reason: "invalid_handoff" }).message).toContain("handoff");
     expect(new BotError({ reason: "source_thread_not_found" }).message).toContain("source thread");
     expect(new BotError({ reason: "bots_disabled" }).message).toContain("disabled");
+    expect(new BotError({ reason: "slug_conflict" }).message).toContain("slug");
+    expect(new BotError({ reason: "ambiguous_bot" }).message).toContain("Multiple bots");
+  });
+
+  it("validates bot slug, avatar, and resolves bot references without ambiguity", () => {
+    const decodeSlug = Schema.decodeUnknownSync(BotSlug);
+    const decodeAvatar = Schema.decodeUnknownSync(BotAvatar);
+    expect(decodeSlug("code-reviewer")).toBe("code-reviewer");
+    expect(decodeSlug("a")).toBe("a");
+    expect(() => decodeSlug("Code-Reviewer")).toThrow();
+    expect(() => decodeSlug("-leading")).toThrow();
+    expect(() => decodeSlug("has space")).toThrow();
+
+    expect(decodeAvatar("🛠️")).toBe("🛠️");
+    expect(decodeAvatar("/api/assets/avatar.png")).toBe("/api/assets/avatar.png");
+    expect(decodeAvatar("https://example.com/a.png")).toBe("https://example.com/a.png");
+    expect(decodeAvatar("data:image/png;base64,iVBORw0KGgo=")).toBe(
+      "data:image/png;base64,iVBORw0KGgo=",
+    );
+    expect(() => decodeAvatar("javascript:alert(1)")).toThrow();
+    expect(() => decodeAvatar("data:image/svg+xml;base64,PHN2Zz4=")).toThrow();
+    expect(() => decodeAvatar("line1\nline2")).toThrow();
+
+    expect(slugifyBotName("Code Reviewer")).toBe("code-reviewer");
+    expect(slugifyBotName("@Env_Doctor v2!")).toBe("env-doctor-v2");
+    expect(slugifyBotName("   ")).toBe("bot");
+
+    const bots = [
+      { id: BotId.make("bot-1"), name: "Reviewer", slug: "reviewer" },
+      { id: BotId.make("bot-2"), name: "Reviewer", slug: "reviewer-2" },
+      { id: BotId.make("bot-3"), name: "Env Doctor", slug: "env-doctor" },
+    ];
+    expect(resolveBotReference(bots, "bot-2")).toEqual({ _tag: "found", bot: bots[1] });
+    expect(resolveBotReference(bots, "reviewer")).toEqual({ _tag: "found", bot: bots[0] });
+    expect(resolveBotReference(bots, "reviewer-2")).toEqual({ _tag: "found", bot: bots[1] });
+    expect(resolveBotReference(bots, "Reviewer")).toEqual({
+      _tag: "ambiguous",
+      candidates: [bots[0], bots[1]],
+    });
+    expect(resolveBotReference(bots, "Env Doctor")).toEqual({ _tag: "found", bot: bots[2] });
+    expect(resolveBotReference(bots, "ENV-DOCTOR")).toEqual({ _tag: "found", bot: bots[2] });
+    expect(resolveBotReference(bots, "missing")).toEqual({ _tag: "not_found" });
+
+    const upsertReset = decodeBotUpsertInputUnknown({
+      name: "Reviewer",
+      slug: null,
+      avatar: null,
+      purpose: "Review",
+      homeProjectId: "project-1",
+      modelSelection: { instanceId: "codex", model: "gpt-5" },
+      runtimeMode: "auto",
+      interactionMode: "default",
+      workspaceStrategy: { type: "root" },
+    });
+    expect(upsertReset.slug).toBeNull();
+    expect(upsertReset.avatar).toBeNull();
+  });
+
+  it("allows explicit null follow-up reset on group/room inputs and decodes group message status fields", () => {
+    const groupReset = decodeBotGroupUpsertInputUnknown({
+      name: "Crew",
+      homeProjectId: "project-1",
+      settings: { followUpPolicy: null },
+    });
+    expect(groupReset.settings?.followUpPolicy).toBeNull();
+
+    const roomReset = decodeBotGroupRoomUpsertInputUnknown({
+      groupId: BotGroupId.make("group-1"),
+      settings: { followUpPolicy: null },
+    });
+    expect(roomReset.settings?.followUpPolicy).toBeNull();
+
+    const decodeGroupMessage = Schema.decodeUnknownSync(BotGroupMessage);
+    const now = "2026-11-01T00:00:00.000Z";
+    const legacy = decodeGroupMessage({
+      id: "msg-1",
+      groupId: "group-1",
+      roomId: "room-1",
+      senderKind: "user",
+      text: "Hello",
+      mentionBotIds: [],
+      targetBotIds: ["bot-1"],
+      chainDepth: 0,
+      createdAt: now,
+    });
+    expect(legacy.deliveries).toBeUndefined();
+    expect(legacy.sourceKind).toBeUndefined();
+
+    const enriched = decodeGroupMessage({
+      id: "msg-2",
+      groupId: "group-1",
+      roomId: "room-1",
+      senderKind: "bot",
+      senderBotId: "bot-1",
+      text: "Done",
+      mentionBotIds: [],
+      targetBotIds: [],
+      replyToMessageId: "msg-1",
+      rootMessageId: "msg-1",
+      chainDepth: 0,
+      sourceThreadId: "thread-1",
+      sourceKind: "automation",
+      sourceBotRunId: "bot-run-1",
+      sourceTaskId: "task-1",
+      status: "succeeded",
+      deliveries: [{ botId: "bot-1", threadId: "thread-1", status: "succeeded" }],
+      createdAt: now,
+    });
+    expect(enriched.sourceKind).toBe("automation");
+    expect(enriched.sourceTaskId).toBe("task-1");
+    expect(enriched.deliveries?.[0]?.threadId).toBe("thread-1");
+
+    const decodeInspect = Schema.decodeUnknownSync(BotImportInspectInput);
+    const decodeApply = Schema.decodeUnknownSync(BotImportApplyInput);
+    expect(decodeInspect({ path: "/tmp/bot", botId: "bot-1" })).toEqual({
+      path: "/tmp/bot",
+      botId: "bot-1",
+    });
+    expect(
+      decodeApply({
+        botId: "bot-1",
+        path: "/tmp/bot",
+        confirmed: true,
+        conflictStrategy: "keep_local",
+        overwritePaths: ["soul.md"],
+      }),
+    ).toMatchObject({
+      conflictStrategy: "keep_local",
+      overwritePaths: ["soul.md"],
+    });
   });
 });

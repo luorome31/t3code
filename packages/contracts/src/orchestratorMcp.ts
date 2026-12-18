@@ -24,6 +24,7 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 import {
+  ScheduledTaskMissedRunGraceMinutes,
   ScheduledTaskPrecheck,
   ScheduledTaskPrecheckInput,
   ScheduledTaskPrecheckResult,
@@ -753,6 +754,10 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
     description:
       "Optional shell command run in the project root before dispatch. Non-zero exit skips without starting a provider.",
   }),
+  missedRunGraceMinutes: Schema.optional(ScheduledTaskMissedRunGraceMinutes).annotate({
+    description:
+      "Minutes after a missed fixed-time, cron, or RRULE run it may still run once instead of skipping. Default 10.",
+  }),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type OrchestratorMcpScheduleTaskInput = typeof OrchestratorMcpScheduleTaskInput.Type;
@@ -771,6 +776,12 @@ export const OrchestratorMcpSaveScheduledTaskInput = Schema.Struct({
   }),
   precheck: Schema.optional(Schema.NullOr(ScheduledTaskPrecheckInput)).annotate({
     description: "Omit to keep stored; null clears the precheck.",
+  }),
+  missedRunGraceMinutes: Schema.optional(
+    Schema.NullOr(ScheduledTaskMissedRunGraceMinutes),
+  ).annotate({
+    description:
+      "Minutes after a missed calendar run it may still run once. Default 10. Omit to keep stored; null resets to default.",
   }),
 });
 export type OrchestratorMcpSaveScheduledTaskInput =
@@ -797,6 +808,7 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   webhookSignature: Schema.optional(Schema.Literals(["none", "set"])),
   precheck: Schema.optional(ScheduledTaskPrecheck),
   lastPrecheck: Schema.optional(ScheduledTaskPrecheckResult),
+  missedRunGraceMinutes: Schema.optional(ScheduledTaskMissedRunGraceMinutes),
   blockedByPolicy: Schema.optional(Schema.String).annotate({
     description: "Present when an administrator's policy stops this task from running.",
   }),
@@ -841,6 +853,12 @@ export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
   }),
   precheck: Schema.optional(Schema.NullOr(ScheduledTaskPrecheckInput)).annotate({
     description: "Omit to keep stored; null clears the precheck.",
+  }),
+  missedRunGraceMinutes: Schema.optional(
+    Schema.NullOr(ScheduledTaskMissedRunGraceMinutes),
+  ).annotate({
+    description:
+      "Minutes after a missed calendar run it may still run once. Default 10. Omit to keep stored; null resets to default.",
   }),
 });
 export type OrchestratorMcpUpdateScheduledTaskInput =

@@ -33,10 +33,27 @@ const TimeOfDay = TrimmedNonEmptyString.check(
 ).annotate({ description: "Local time as HH:MM, such as 09:30." });
 
 export const MIN_SCHEDULED_TASK_INTERVAL_MS = 60_000;
+export const SCHEDULED_TASK_DEFAULT_MISSED_RUN_GRACE_MINUTES = 10;
+export const SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES = 1;
+export const SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES = 7 * 24 * 60;
 
 export function isLegacyScheduledTaskScheduleType(type: ScheduledTaskScheduleType): boolean {
   return (LEGACY_SCHEDULED_TASK_SCHEDULE_TYPES as ReadonlyArray<string>).includes(type);
 }
+
+export function isCalendarScheduledTaskScheduleType(type: ScheduledTaskScheduleType): boolean {
+  return type === "fixed_time" || type === "cron" || type === "rrule";
+}
+
+export const ScheduledTaskMissedRunGraceMinutes = Schema.Int.check(
+  Schema.isBetween({
+    minimum: SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES,
+    maximum: SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES,
+  }),
+).annotate({
+  description: `Minutes after a missed fixed-time, cron, or RRULE run it may still run once instead of skipping. Default ${SCHEDULED_TASK_DEFAULT_MISSED_RUN_GRACE_MINUTES}. Max ${SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES}.`,
+});
+export type ScheduledTaskMissedRunGraceMinutes = typeof ScheduledTaskMissedRunGraceMinutes.Type;
 
 const ScheduledTaskIntervalMs = Schema.Int.check(Schema.isGreaterThan(0));
 
@@ -393,6 +410,7 @@ export const ScheduledTask = Schema.Struct({
   webhook: Schema.optional(ScheduledTaskWebhookEndpoint),
   precheck: Schema.optional(ScheduledTaskPrecheck),
   lastPrecheck: Schema.optional(ScheduledTaskPrecheckResult),
+  missedRunGraceMinutes: Schema.optional(ScheduledTaskMissedRunGraceMinutes),
   /** Why the task cannot run regardless of `enabled`, such as a managed policy refusing webhooks. */
   blockedByPolicy: Schema.optionalKey(Schema.String),
 });
@@ -459,6 +477,11 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
     description:
       "Command run in the project root before dispatch. Omit to keep stored; null clears.",
   }),
+  missedRunGraceMinutes: Schema.optional(
+    Schema.NullOr(ScheduledTaskMissedRunGraceMinutes),
+  ).annotate({
+    description: `Minutes after a missed fixed-time, cron, or RRULE run it may still run once. Default ${SCHEDULED_TASK_DEFAULT_MISSED_RUN_GRACE_MINUTES}. Omit to keep stored; null clears back to default.`,
+  }),
   capabilities: ScheduledTaskCapabilities,
   createdBy: Schema.optional(OrchestrationV2Actor),
   creationSource: Schema.optional(OrchestrationV2CreationSource),
@@ -479,6 +502,9 @@ export type ScheduledTaskDeleteInput = typeof ScheduledTaskDeleteInput.Type;
 
 export const ScheduledTaskRunNowInput = Schema.Struct({
   id: ScheduledTaskId,
+  skipPrecheck: Schema.optional(Schema.Boolean).annotate({
+    description: "Skip the task's precheck command for this manual run only. Defaults to false.",
+  }),
   capabilities: ScheduledTaskCapabilities,
 });
 export type ScheduledTaskRunNowInput = typeof ScheduledTaskRunNowInput.Type;

@@ -3,12 +3,17 @@ import * as Schema from "effect/Schema";
 
 import {
   MIN_SCHEDULED_TASK_INTERVAL_MS,
+  SCHEDULED_TASK_DEFAULT_MISSED_RUN_GRACE_MINUTES,
+  SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES,
+  SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES,
   ScheduledTask,
   ScheduledTaskListInput,
   ScheduledTaskPrecheckInput,
+  ScheduledTaskRunNowInput,
   ScheduledTaskSchedule,
   ScheduledTaskUpsertInput,
   ScheduledTaskUpsertSchedule,
+  isCalendarScheduledTaskScheduleType,
 } from "./scheduledTask.ts";
 
 const decodeSchedule = Schema.decodeUnknownSync(ScheduledTaskSchedule);
@@ -17,6 +22,7 @@ const decodeListInput = Schema.decodeUnknownSync(ScheduledTaskListInput);
 const decodeTask = Schema.decodeUnknownSync(ScheduledTask);
 const decodeUpsertInput = Schema.decodeUnknownSync(ScheduledTaskUpsertInput);
 const decodePrecheckInput = Schema.decodeUnknownSync(ScheduledTaskPrecheckInput);
+const decodeRunNowInput = Schema.decodeUnknownSync(ScheduledTaskRunNowInput);
 
 describe("ScheduledTaskSchedule", () => {
   it("keeps legacy sub-minute persisted schedules readable", () => {
@@ -205,5 +211,80 @@ describe("scheduled task compatibility", () => {
       precheck: null,
     });
     expect(cleared.precheck).toBeNull();
+  });
+
+  it("supports optional missedRunGraceMinutes with bounds, legacy preservation, and explicit clear", () => {
+    expect(SCHEDULED_TASK_DEFAULT_MISSED_RUN_GRACE_MINUTES).toBe(10);
+    expect(isCalendarScheduledTaskScheduleType("fixed_time")).toBe(true);
+    expect(isCalendarScheduledTaskScheduleType("cron")).toBe(true);
+    expect(isCalendarScheduledTaskScheduleType("rrule")).toBe(true);
+    expect(isCalendarScheduledTaskScheduleType("interval")).toBe(false);
+    expect(isCalendarScheduledTaskScheduleType("once")).toBe(false);
+    expect(isCalendarScheduledTaskScheduleType("webhook")).toBe(false);
+
+    expect(decodeTask(legacyTask).missedRunGraceMinutes).toBeUndefined();
+    expect(decodeTask({ ...legacyTask, missedRunGraceMinutes: 45 }).missedRunGraceMinutes).toBe(45);
+
+    const omitted = decodeUpsertInput({
+      title: "Old client save",
+      prompt: "Run it",
+      enabled: true,
+      schedule: { type: "fixed_time", timeOfDay: "09:00" },
+    });
+    expect(omitted.missedRunGraceMinutes).toBeUndefined();
+
+    const setMin = decodeUpsertInput({
+      title: "Tight grace",
+      prompt: "Run it",
+      enabled: true,
+      schedule: { type: "cron", expression: "0 9 * * *", timeZone: "UTC" },
+      missedRunGraceMinutes: SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES,
+    });
+    expect(setMin.missedRunGraceMinutes).toBe(SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES);
+
+    const setMax = decodeUpsertInput({
+      title: "Long grace",
+      prompt: "Run it",
+      enabled: true,
+      schedule: { type: "rrule", expression: "FREQ=DAILY;BYHOUR=9", timeZone: "UTC" },
+      missedRunGraceMinutes: SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES,
+    });
+    expect(setMax.missedRunGraceMinutes).toBe(SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES);
+
+    const cleared = decodeUpsertInput({
+      title: "Clear grace",
+      prompt: "Run it",
+      enabled: true,
+      schedule: { type: "fixed_time", timeOfDay: "09:00" },
+      missedRunGraceMinutes: null,
+    });
+    expect(cleared.missedRunGraceMinutes).toBeNull();
+
+    for (const invalid of [0, -5, 1.5, SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES + 1, "10"]) {
+      expect(
+        () =>
+          decodeUpsertInput({
+            title: "Invalid grace",
+            prompt: "Run it",
+            enabled: true,
+            schedule: { type: "fixed_time", timeOfDay: "09:00" },
+            missedRunGraceMinutes: invalid,
+          }),
+        JSON.stringify(invalid),
+      ).toThrow();
+    }
+  });
+
+  it("accepts optional skipPrecheck on manual run-now inputs", () => {
+    expect(decodeRunNowInput({ id: "task-1" })).toEqual({ id: "task-1" });
+    expect(decodeRunNowInput({ id: "task-1", skipPrecheck: false })).toEqual({
+      id: "task-1",
+      skipPrecheck: false,
+    });
+    expect(decodeRunNowInput({ id: "task-1", skipPrecheck: true })).toEqual({
+      id: "task-1",
+      skipPrecheck: true,
+    });
+    expect(() => decodeRunNowInput({ id: "task-1", skipPrecheck: "yes" })).toThrow();
   });
 });

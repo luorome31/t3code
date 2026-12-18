@@ -37,6 +37,9 @@ import {
   type BotUpkeepFrequency,
   type BotUpsertInput,
   type EffectiveBotToolPolicy,
+  type ProviderApprovalDecision,
+  type ProviderUserInputAnswers,
+  type RuntimeRequestId,
   type ThreadId,
 } from "@t3tools/contracts";
 
@@ -139,6 +142,167 @@ export function botItemSectionKey(status: BotItemStatus): BotHomeSectionKey {
 
 export function botItemIsTerminal(item: Pick<BotItem, "status">): boolean {
   return item.status === "done" || item.status === "closed";
+}
+
+export function botItemHasLiveRuntimeRequest(
+  item: Pick<BotItem | BotGroupItem, "runtimeRequestId" | "requestState">,
+): boolean {
+  return (
+    item.runtimeRequestId !== undefined &&
+    (item.requestState === undefined || item.requestState === "pending")
+  );
+}
+
+export function botItemHasStaleRuntimeRequest(
+  item: Pick<BotItem | BotGroupItem, "runtimeRequestId" | "requestState">,
+): boolean {
+  return (
+    item.runtimeRequestId !== undefined &&
+    (item.requestState === "stale" || item.requestState === "cancelled")
+  );
+}
+
+export function botItemCanResume(
+  item: Pick<BotItem | BotGroupItem, "status" | "runtimeRequestId" | "requestState">,
+): boolean {
+  return !botItemIsTerminal(item) && !botItemHasLiveRuntimeRequest(item);
+}
+
+export function botItemTargetThreadId(
+  item: Pick<BotItem, "runtimeRequestThreadId" | "workerThreadId" | "sourceThreadId">,
+  bot?: Pick<Bot, "homeThreadId"> | null,
+): ThreadId | null {
+  return (
+    item.runtimeRequestThreadId ??
+    item.workerThreadId ??
+    item.sourceThreadId ??
+    bot?.homeThreadId ??
+    null
+  );
+}
+
+export type BotInboxNeedsYouEntry =
+  | {
+      readonly scope: "personal";
+      readonly item: BotItem;
+      readonly bot: Bot | null;
+      readonly group: null;
+      readonly threadId: ThreadId | null;
+      readonly hasLiveRuntimeRequest: boolean;
+      readonly isStale: boolean;
+      readonly dedupeKey: string;
+    }
+  | {
+      readonly scope: "group";
+      readonly item: BotGroupItem;
+      readonly bot: null;
+      readonly group: BotGroup | null;
+      readonly threadId: ThreadId | null;
+      readonly hasLiveRuntimeRequest: boolean;
+      readonly isStale: boolean;
+      readonly dedupeKey: string;
+    };
+
+/**
+ * Projects personal and group `needs_you` items newest-first for the Inbox,
+ * deduplicating live native requests already represented by pending thread
+ * requests while surfacing stale and manual `needs_you` items.
+ */
+export function selectBotInboxNeedsYouItems(input: {
+  readonly bots: ReadonlyArray<Bot>;
+  readonly items: ReadonlyArray<BotItem>;
+  readonly groupItems?: ReadonlyArray<BotGroupItem> | undefined;
+  readonly groups?: ReadonlyArray<BotGroup> | undefined;
+  readonly nativePendingThreadIds?: ReadonlySet<ThreadId> | undefined;
+  readonly nativePendingRequestIds?: ReadonlySet<RuntimeRequestId> | undefined;
+}): ReadonlyArray<BotInboxNeedsYouEntry> {
+  const botsById = new Map(input.bots.map((bot) => [bot.id, bot] as const));
+  const groupsById = new Map((input.groups ?? []).map((group) => [group.id, group] as const));
+  const entries: BotInboxNeedsYouEntry[] = [];
+
+  const isRepresentedNatively = (
+    item: Pick<BotItem | BotGroupItem, "runtimeRequestId" | "requestState">,
+    threadId: ThreadId | null,
+  ): boolean => {
+    if (!botItemHasLiveRuntimeRequest(item)) return false;
+    if (
+      item.runtimeRequestId !== undefined &&
+      input.nativePendingRequestIds?.has(item.runtimeRequestId) === true
+    ) {
+      return true;
+    }
+    return threadId !== null && input.nativePendingThreadIds?.has(threadId) === true;
+  };
+
+  for (const item of input.items) {
+    if (item.status !== "needs_you") continue;
+    const bot = botsById.get(item.botId) ?? null;
+    const threadId = botItemTargetThreadId(item, bot);
+    if (isRepresentedNatively(item, threadId)) continue;
+    entries.push({
+      scope: "personal",
+      item,
+      bot,
+      group: null,
+      threadId,
+      hasLiveRuntimeRequest: botItemHasLiveRuntimeRequest(item),
+      isStale: botItemHasStaleRuntimeRequest(item),
+      dedupeKey: `bot-item:${item.id}`,
+    });
+  }
+
+  for (const item of input.groupItems ?? []) {
+    if (item.status !== "needs_you") continue;
+    const group = groupsById.get(item.groupId) ?? null;
+    const threadId = item.runtimeRequestThreadId ?? item.sourceThreadId ?? null;
+    if (isRepresentedNatively(item, threadId)) continue;
+    entries.push({
+      scope: "group",
+      item,
+      bot: null,
+      group,
+      threadId,
+      hasLiveRuntimeRequest: botItemHasLiveRuntimeRequest(item),
+      isStale: botItemHasStaleRuntimeRequest(item),
+      dedupeKey: `bot-group-item:${item.id}`,
+    });
+  }
+
+  entries.sort((left, right) => {
+    const updated = right.item.updatedAt.localeCompare(left.item.updatedAt);
+    return updated !== 0 ? updated : left.dedupeKey.localeCompare(right.dedupeKey);
+  });
+  return entries;
+}
+
+/**
+ * Threads carrying non-native or stale `needs_you` items so quiet-thread
+ * filters un-suppress them without duplicating live native request alerts.
+ */
+export function botNeedsYouThreadIds(
+  items: ReadonlyArray<
+    Pick<
+      BotItem,
+      | "botId"
+      | "status"
+      | "runtimeRequestId"
+      | "requestState"
+      | "runtimeRequestThreadId"
+      | "workerThreadId"
+      | "sourceThreadId"
+    >
+  >,
+  bots?: ReadonlyArray<Pick<Bot, "id" | "homeThreadId">>,
+): ReadonlySet<ThreadId> {
+  const botsById = bots ? new Map(bots.map((bot) => [bot.id, bot] as const)) : null;
+  const threadIds = new Set<ThreadId>();
+  for (const item of items) {
+    if (item.status !== "needs_you") continue;
+    if (botItemHasLiveRuntimeRequest(item)) continue;
+    const threadId = botItemTargetThreadId(item, botsById?.get(item.botId) ?? null);
+    if (threadId !== null) threadIds.add(threadId);
+  }
+  return threadIds;
 }
 
 function botItemIsWaiting(item: Pick<BotItem, "status">): boolean {
@@ -286,6 +450,51 @@ export function botItemReplyInput(
   };
 }
 
+export function botItemApprovalReplyInput(
+  itemId: BotItem["id"],
+  decision: ProviderApprovalDecision,
+  options: {
+    readonly text?: string | undefined;
+    readonly clientRequestId?: string | undefined;
+  } = {},
+): BotItemReplyInput {
+  const trimmed = options.text?.trim();
+  return {
+    itemId,
+    decision,
+    ...(trimmed !== undefined && trimmed.length > 0 ? { text: trimmed } : {}),
+    ...(options.clientRequestId === undefined ? {} : { clientRequestId: options.clientRequestId }),
+  };
+}
+
+export function botItemUserInputReplyInput(
+  itemId: BotItem["id"],
+  answers: ProviderUserInputAnswers,
+  options: { readonly clientRequestId?: string | undefined } = {},
+): BotItemReplyInput {
+  return {
+    itemId,
+    answers,
+    ...(options.clientRequestId === undefined ? {} : { clientRequestId: options.clientRequestId }),
+  };
+}
+
+export function botItemResumeInput(
+  itemId: BotItem["id"],
+  options: {
+    readonly text?: string | undefined;
+    readonly clientRequestId?: string | undefined;
+  } = {},
+): BotItemReplyInput {
+  const trimmed = options.text?.trim();
+  return {
+    itemId,
+    resume: true,
+    ...(trimmed !== undefined && trimmed.length > 0 ? { text: trimmed } : {}),
+    ...(options.clientRequestId === undefined ? {} : { clientRequestId: options.clientRequestId }),
+  };
+}
+
 export function botGroupItemReplyInput(
   itemId: BotGroupItem["id"],
   text: string,
@@ -299,6 +508,51 @@ export function botGroupItemReplyInput(
   };
 }
 
+export function botGroupItemApprovalReplyInput(
+  itemId: BotGroupItem["id"],
+  decision: ProviderApprovalDecision,
+  options: {
+    readonly text?: string | undefined;
+    readonly clientRequestId?: string | undefined;
+  } = {},
+): BotGroupItemReplyInput {
+  const trimmed = options.text?.trim();
+  return {
+    itemId,
+    decision,
+    ...(trimmed !== undefined && trimmed.length > 0 ? { text: trimmed } : {}),
+    ...(options.clientRequestId === undefined ? {} : { clientRequestId: options.clientRequestId }),
+  };
+}
+
+export function botGroupItemUserInputReplyInput(
+  itemId: BotGroupItem["id"],
+  answers: ProviderUserInputAnswers,
+  options: { readonly clientRequestId?: string | undefined } = {},
+): BotGroupItemReplyInput {
+  return {
+    itemId,
+    answers,
+    ...(options.clientRequestId === undefined ? {} : { clientRequestId: options.clientRequestId }),
+  };
+}
+
+export function botGroupItemResumeInput(
+  itemId: BotGroupItem["id"],
+  options: {
+    readonly text?: string | undefined;
+    readonly clientRequestId?: string | undefined;
+  } = {},
+): BotGroupItemReplyInput {
+  const trimmed = options.text?.trim();
+  return {
+    itemId,
+    resume: true,
+    ...(trimmed !== undefined && trimmed.length > 0 ? { text: trimmed } : {}),
+    ...(options.clientRequestId === undefined ? {} : { clientRequestId: options.clientRequestId }),
+  };
+}
+
 export function botItemHandoffTargets(
   item: Pick<BotItem, "status" | "assignee">,
 ): ReadonlyArray<BotItemAssignee> {
@@ -306,11 +560,26 @@ export function botItemHandoffTargets(
   return [item.assignee === "bot" ? "user" : "bot"];
 }
 
+export function botItemHandoffBotTargets(
+  item: Pick<BotItem, "botId" | "status">,
+  bots: ReadonlyArray<Bot>,
+): ReadonlyArray<Bot> {
+  if (botItemIsTerminal(item)) return [];
+  const owner = bots.find((candidate) => candidate.id === item.botId);
+  if (!owner) return [];
+  return bots
+    .filter(
+      (candidate) => candidate.id !== owner.id && candidate.homeProjectId === owner.homeProjectId,
+    )
+    .sort((left, right) => left.name.localeCompare(right.name));
+}
+
 export function botItemHandoffInput(
   itemId: BotItem["id"],
   to: BotItemAssignee,
   note?: string,
   clientRequestId?: string,
+  targetBotId?: BotId,
 ): BotItemHandoffInput {
   const trimmed = note?.trim();
   return {
@@ -318,6 +587,7 @@ export function botItemHandoffInput(
     to,
     ...(trimmed !== undefined && trimmed.length > 0 ? { note: trimmed } : {}),
     ...(clientRequestId === undefined ? {} : { clientRequestId }),
+    ...(to === "bot" && targetBotId !== undefined ? { targetBotId } : {}),
   };
 }
 
@@ -339,7 +609,7 @@ export function orderBotRuns(runs: ReadonlyArray<BotRun>): ReadonlyArray<BotRun>
   });
 }
 
-const DEFAULT_BOT_FOLLOW_UP_POLICY: BotFollowUpPolicy = "queue";
+const DEFAULT_BOT_FOLLOW_UP_POLICY: BotFollowUpPolicy = "steer";
 
 export function resolveBotFollowUpPolicy(bot: Pick<Bot, "followUpPolicy">): BotFollowUpPolicy {
   return bot.followUpPolicy ?? DEFAULT_BOT_FOLLOW_UP_POLICY;

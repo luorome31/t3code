@@ -31,8 +31,15 @@ import {
   OrchestrationV2CreationSource,
   OrchestrationV2RunStatus,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  OrchestrationV2UserInputQuestion,
 } from "./orchestrationV2.ts";
-import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
+import {
+  ProviderApprovalDecision,
+  ProviderApprovalOption,
+  ProviderInteractionMode,
+  ProviderUserInputAnswers,
+  RuntimeMode,
+} from "./providerPolicy.ts";
 
 export const BOT_SOUL_MAX_CHARS = 64_000;
 export const BOT_MEMORY_MAX_CHARS = 128_000;
@@ -56,6 +63,8 @@ export const BOT_SKILL_MAX_SKILLS = 100;
 export const BOT_IMPORT_MAX_FILES = 200;
 export const BOT_IMPORT_MAX_FILE_BYTES = 1_000_000;
 export const BOT_IMPORT_MAX_TOTAL_BYTES = 5_000_000;
+export const BOT_SLUG_MAX_CHARS = 64;
+const BOT_AVATAR_MAX_CHARS = 32_768;
 export const BOT_GROUP_NAME_MAX_CHARS = 100;
 export const BOT_GROUP_MESSAGE_MAX_CHARS = 120_000;
 export const BOT_GROUP_MAX_MEMBERS = 20;
@@ -84,9 +93,100 @@ export type BotClientRequestId = typeof BotClientRequestId.Type;
 export const BotFollowUpPolicy = Schema.Literals(["queue", "steer"]);
 export type BotFollowUpPolicy = typeof BotFollowUpPolicy.Type;
 
+export const BotUnlinkedAutomationsMode = Schema.Literals(["pause", "keep_running"]);
+export type BotUnlinkedAutomationsMode = typeof BotUnlinkedAutomationsMode.Type;
+
+export const BotSlug = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(BOT_SLUG_MAX_CHARS),
+  Schema.makeFilter((value) =>
+    /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(value)
+      ? true
+      : "Expected a lowercase slug using letters, numbers, and hyphens.",
+  ),
+);
+export type BotSlug = typeof BotSlug.Type;
+
+const SAFE_RASTER_DATA_IMAGE_PATTERN =
+  /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+
+export const BotAvatar = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(BOT_AVATAR_MAX_CHARS),
+  Schema.makeFilter((value) => {
+    if (/[\r\n\u0000]/.test(value)) {
+      return "Avatar cannot contain control characters.";
+    }
+    if (/^\s*(?:javascript|vbscript):/i.test(value)) {
+      return "Avatar URL protocol is not allowed.";
+    }
+    if (/^\s*data:/i.test(value) && !SAFE_RASTER_DATA_IMAGE_PATTERN.test(value)) {
+      return "Only base64 raster image data URLs (png, jpeg, webp, gif) are allowed for avatars.";
+    }
+    return true;
+  }),
+);
+export type BotAvatar = typeof BotAvatar.Type;
+
+export const BotReference = TrimmedNonEmptyString.check(Schema.isMaxLength(100)).annotate({
+  description: "A bot id, slug, or name.",
+});
+export type BotReference = typeof BotReference.Type;
+
+export function slugifyBotName(name: string): string {
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/^@+/, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, BOT_SLUG_MAX_CHARS)
+    .replace(/-+$/g, "");
+  return slug.length > 0 ? slug : "bot";
+}
+
+export type BotReferenceResolution<T extends Pick<Bot, "id" | "name" | "slug">> =
+  | { readonly _tag: "found"; readonly bot: T }
+  | { readonly _tag: "not_found" }
+  | { readonly _tag: "ambiguous"; readonly candidates: ReadonlyArray<T> };
+
+/**
+ * Resolves a bot by id, slug, or name without ambiguity.
+ * Precedence: exact id > exact slug > unique case-insensitive name > unique case-insensitive slug.
+ */
+export function resolveBotReference<T extends Pick<Bot, "id" | "name" | "slug">>(
+  bots: ReadonlyArray<T>,
+  reference: string,
+): BotReferenceResolution<T> {
+  const trimmed = reference.trim();
+  if (trimmed.length === 0) return { _tag: "not_found" };
+
+  const byId = bots.find((bot) => bot.id === trimmed);
+  if (byId !== undefined) return { _tag: "found", bot: byId };
+
+  const exactSlug = bots.filter((bot) => bot.slug !== undefined && bot.slug === trimmed);
+  if (exactSlug.length === 1) return { _tag: "found", bot: exactSlug[0]! };
+  if (exactSlug.length > 1) return { _tag: "ambiguous", candidates: exactSlug };
+
+  const lower = trimmed.toLowerCase();
+  const byName = bots.filter((bot) => bot.name.trim().toLowerCase() === lower);
+  if (byName.length === 1) return { _tag: "found", bot: byName[0]! };
+  if (byName.length > 1) return { _tag: "ambiguous", candidates: byName };
+
+  const bySlugCaseInsensitive = bots.filter(
+    (bot) => bot.slug !== undefined && bot.slug.toLowerCase() === lower,
+  );
+  if (bySlugCaseInsensitive.length === 1) return { _tag: "found", bot: bySlugCaseInsensitive[0]! };
+  if (bySlugCaseInsensitive.length > 1) {
+    return { _tag: "ambiguous", candidates: bySlugCaseInsensitive };
+  }
+
+  return { _tag: "not_found" };
+}
+
 export const Bot = Schema.Struct({
   id: BotId,
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+  slug: Schema.optional(BotSlug),
+  avatar: Schema.optional(BotAvatar),
   purpose: Schema.String.check(Schema.isMaxLength(4_000)),
   homeProjectId: ProjectId,
   modelSelection: ModelSelection,
@@ -178,6 +278,8 @@ export const BotUpsertInput = Schema.Struct({
   requireExisting: Schema.optional(Schema.Boolean),
   clientRequestId: Schema.optional(BotClientRequestId),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+  slug: Schema.optional(Schema.NullOr(BotSlug)),
+  avatar: Schema.optional(Schema.NullOr(BotAvatar)),
   purpose: Schema.String.check(Schema.isMaxLength(4_000)),
   homeProjectId: ProjectId,
   modelSelection: ModelSelection,
@@ -186,6 +288,7 @@ export const BotUpsertInput = Schema.Struct({
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
   followUpPolicy: Schema.optional(BotFollowUpPolicy),
   settings: Schema.optional(BotSettings),
+  unlinkedAutomations: Schema.optional(BotUnlinkedAutomationsMode),
 });
 export type BotUpsertInput = typeof BotUpsertInput.Type;
 
@@ -201,7 +304,10 @@ export type BotUpsertServiceInput = typeof BotUpsertServiceInput.Type;
 export const BotMutationResult = Schema.Struct({ bot: Bot });
 export type BotMutationResult = typeof BotMutationResult.Type;
 
-export const BotDeleteInput = Schema.Struct({ botId: BotId });
+export const BotDeleteInput = Schema.Struct({
+  botId: BotId,
+  unlinkedAutomations: Schema.optional(BotUnlinkedAutomationsMode),
+});
 export type BotDeleteInput = typeof BotDeleteInput.Type;
 
 export const BotDeleteResult = Schema.Struct({ botId: BotId });
@@ -375,6 +481,52 @@ export type BotItemStatus = typeof BotItemStatus.Type;
 export const BotItemAssignee = Schema.Literals(["bot", "user"]);
 export type BotItemAssignee = typeof BotItemAssignee.Type;
 
+export const BotItemRequestKind = Schema.Literals(["approval", "user_input"]);
+export type BotItemRequestKind = typeof BotItemRequestKind.Type;
+
+export const BotItemRequestState = Schema.Literals(["pending", "answered", "stale", "cancelled"]);
+export type BotItemRequestState = typeof BotItemRequestState.Type;
+
+export const BotHandoffStatus = Schema.Literals(["queued", "delivered", "cancelled", "failed"]);
+export type BotHandoffStatus = typeof BotHandoffStatus.Type;
+
+const BotItemRequestMetadataFields = {
+  runtimeRequestId: Schema.optional(RuntimeRequestId),
+  runtimeRequestThreadId: Schema.optional(ThreadId),
+  requestKind: Schema.optional(BotItemRequestKind),
+  requestState: Schema.optional(BotItemRequestState),
+  requestPrompt: Schema.optional(Schema.String.check(Schema.isMaxLength(BOT_ITEM_BODY_MAX_CHARS))),
+  approvalOptions: Schema.optional(Schema.Array(ProviderApprovalOption)),
+  approvalSupportsFeedback: Schema.optional(Schema.Boolean),
+  userInputQuestions: Schema.optional(Schema.Array(OrchestrationV2UserInputQuestion)),
+} as const;
+
+const BotItemReplyText = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
+
+function botItemReplyValidationMessage(input: {
+  readonly text?: string | undefined;
+  readonly decision?: ProviderApprovalDecision | undefined;
+  readonly answers?: ProviderUserInputAnswers | undefined;
+  readonly resume?: boolean | undefined;
+}): string | null {
+  if (input.decision !== undefined && input.answers !== undefined) {
+    return "A reply cannot include both an approval decision and user-input answers.";
+  }
+  if (input.resume === true && (input.decision !== undefined || input.answers !== undefined)) {
+    return "Resume cannot be combined with a native request decision or answers.";
+  }
+  const hasText = input.text !== undefined && input.text.trim().length > 0;
+  if (
+    !hasText &&
+    input.decision === undefined &&
+    input.answers === undefined &&
+    input.resume !== true
+  ) {
+    return "A reply needs text, a decision, answers, or resume.";
+  }
+  return null;
+}
+
 const BotItemTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_ITEM_TITLE_MAX_CHARS));
 const BotItemBody = Schema.String.check(Schema.isMaxLength(BOT_ITEM_BODY_MAX_CHARS));
 const BotItemWaitingReason = TrimmedNonEmptyString.check(
@@ -428,6 +580,10 @@ export const BotItem = Schema.Struct({
   suggestedReplies: BotItemSuggestedReplies,
   assignee: BotItemAssignee,
   sourceThreadId: Schema.optional(ThreadId),
+  workerThreadId: Schema.optional(ThreadId),
+  ...BotItemRequestMetadataFields,
+  pendingHandoffId: Schema.optional(BotHandoffId),
+  pendingHandoffTargetBotId: Schema.optional(BotId),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   closedAt: Schema.optional(IsoDateTime),
@@ -438,8 +594,13 @@ export const BotHandoff = Schema.Struct({
   id: BotHandoffId,
   itemId: BotItemId,
   botId: BotId,
+  fromBotId: Schema.optional(BotId),
+  targetBotId: Schema.optional(BotId),
   from: BotItemAssignee,
   to: BotItemAssignee,
+  status: Schema.optional(BotHandoffStatus),
+  targetThreadId: Schema.optional(ThreadId),
+  deliveredAt: Schema.optional(IsoDateTime),
   note: Schema.optional(BotHandoffNote),
   createdAt: IsoDateTime,
 });
@@ -463,6 +624,9 @@ export const BotItemUpsertInput = Schema.Struct({
   waitingReason: Schema.optional(BotItemWaitingReason),
   suggestedReplies: Schema.optional(BotItemSuggestedReplies),
   sourceThreadId: Schema.optional(ThreadId),
+  workerThreadId: Schema.optional(ThreadId),
+  runtimeRequestId: Schema.optional(RuntimeRequestId),
+  runtimeRequestThreadId: Schema.optional(ThreadId),
   clientRequestId: Schema.optional(BotClientRequestId),
 }).check(Schema.makeFilter((input) => botItemValidationMessage(input) ?? true));
 export type BotItemUpsertInput = typeof BotItemUpsertInput.Type;
@@ -488,22 +652,34 @@ export type BotItemDeleteResult = typeof BotItemDeleteResult.Type;
 export const BotItemHandoffInput = Schema.Struct({
   itemId: BotItemId,
   to: BotItemAssignee,
+  targetBotId: Schema.optional(BotId),
   note: Schema.optional(BotHandoffNote),
   clientRequestId: Schema.optional(BotClientRequestId),
-});
+}).check(
+  Schema.makeFilter((input) =>
+    input.to === "user" && input.targetBotId !== undefined
+      ? "targetBotId is only allowed when handing off to a bot."
+      : true,
+  ),
+);
 export type BotItemHandoffInput = typeof BotItemHandoffInput.Type;
 
 export const BotItemHandoffResult = Schema.Struct({
   item: BotItem,
   handoff: BotHandoff,
+  queued: Schema.optional(Schema.Boolean),
+  send: Schema.optional(BotSendResult),
 });
 export type BotItemHandoffResult = typeof BotItemHandoffResult.Type;
 
 export const BotItemReplyInput = Schema.Struct({
   itemId: BotItemId,
-  text: TrimmedNonEmptyString.check(Schema.isMaxLength(120_000)),
+  text: Schema.optional(BotItemReplyText),
+  decision: Schema.optional(ProviderApprovalDecision),
+  answers: Schema.optional(ProviderUserInputAnswers),
+  resume: Schema.optional(Schema.Boolean),
   clientRequestId: Schema.optional(BotClientRequestId),
-});
+}).check(Schema.makeFilter((input) => botItemReplyValidationMessage(input) ?? true));
 export type BotItemReplyInput = typeof BotItemReplyInput.Type;
 
 export const BotItemReplyResult = Schema.Struct({
@@ -597,6 +773,8 @@ export const BotErrorReason = Schema.Literals([
   "invalid_group_automation",
   "mention_budget_exceeded",
   "bot_loop_detected",
+  "slug_conflict",
+  "ambiguous_bot",
 ]);
 export type BotErrorReason = typeof BotErrorReason.Type;
 
@@ -711,6 +889,10 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
         return "The group mention turn budget for this message is exhausted.";
       case "bot_loop_detected":
         return "The group mention would create a bot loop or exceed the mention depth limit.";
+      case "slug_conflict":
+        return "A bot with this slug already exists.";
+      case "ambiguous_bot":
+        return "Multiple bots matched that reference. Use the bot's slug or id.";
     }
   }
 }
@@ -1081,12 +1263,23 @@ export const BotTemplateTaskSchedule = Schema.Union([
 ]);
 export type BotTemplateTaskSchedule = typeof BotTemplateTaskSchedule.Type;
 
+export const BotTemplateCategory = Schema.Literals([
+  "review",
+  "release",
+  "triage",
+  "development",
+  "maintenance",
+]);
+export type BotTemplateCategory = typeof BotTemplateCategory.Type;
+
 export const BotTemplateSummary = Schema.Struct({
   id: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
   version: PositiveInt,
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
   description: Schema.String,
   purpose: Schema.String,
+  category: Schema.optional(BotTemplateCategory),
+  avatar: Schema.optional(BotAvatar),
 });
 export type BotTemplateSummary = typeof BotTemplateSummary.Type;
 
@@ -1133,6 +1326,8 @@ export const BotTemplateCreateInput = Schema.Struct({
   templateId: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
   id: Schema.optional(BotId),
   name: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
+  slug: Schema.optional(BotSlug),
+  avatar: Schema.optional(BotAvatar),
   homeProjectId: ProjectId,
   modelSelection: ModelSelection,
   runtimeMode: Schema.optional(RuntimeMode),
@@ -1185,6 +1380,44 @@ export const BotImportSkippedEntry = Schema.Struct({
 });
 export type BotImportSkippedEntry = typeof BotImportSkippedEntry.Type;
 
+export const BotImportEntryAction = Schema.Literals(["add", "update", "unchanged", "conflict"]);
+export type BotImportEntryAction = typeof BotImportEntryAction.Type;
+
+export const BotImportConflictStrategy = Schema.Literals(["keep_local", "overwrite"]);
+export type BotImportConflictStrategy = typeof BotImportConflictStrategy.Type;
+
+export const BotImportFileDiff = Schema.Struct({
+  kind: BotImportFileKind,
+  sourcePath: Schema.String,
+  targetPath: Schema.String,
+  action: BotImportEntryAction,
+  userModified: Schema.Boolean,
+  incomingContentHash: Schema.String,
+  existingContentHash: Schema.optional(Schema.String),
+  lastImportedContentHash: Schema.optional(Schema.String),
+});
+export type BotImportFileDiff = typeof BotImportFileDiff.Type;
+
+export const BotImportTaskDiff = Schema.Struct({
+  taskKey: Schema.String,
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  action: BotImportEntryAction,
+  userModified: Schema.Boolean,
+  existingTaskId: Schema.optional(ScheduledTaskId),
+});
+export type BotImportTaskDiff = typeof BotImportTaskDiff.Type;
+
+export const BotImportIncrementalPreview = Schema.Struct({
+  botId: BotId,
+  isReimport: Schema.Boolean,
+  lastImportedAt: Schema.optional(IsoDateTime),
+  lastPlanHash: Schema.optional(Schema.String),
+  files: ForwardCompatibleArray(BotImportFileDiff),
+  tasks: ForwardCompatibleArray(BotImportTaskDiff),
+  hasConflicts: Schema.Boolean,
+});
+export type BotImportIncrementalPreview = typeof BotImportIncrementalPreview.Type;
+
 export const BotImportPlan = Schema.Struct({
   sourcePath: Schema.String,
   layout: BotImportLayout,
@@ -1195,11 +1428,13 @@ export const BotImportPlan = Schema.Struct({
   planHash: Schema.String,
   untrusted: Schema.Literal(true),
   requiresConfirmation: Schema.Literal(true),
+  incremental: Schema.optional(BotImportIncrementalPreview),
 });
 export type BotImportPlan = typeof BotImportPlan.Type;
 
 export const BotImportInspectInput = Schema.Struct({
   path: TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)),
+  botId: Schema.optional(BotId),
 });
 export type BotImportInspectInput = typeof BotImportInspectInput.Type;
 
@@ -1208,6 +1443,17 @@ export const BotImportApplyInput = Schema.Struct({
   path: TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)),
   confirmed: Schema.Boolean,
   expectedPlanHash: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
+  conflictStrategy: Schema.optional(BotImportConflictStrategy),
+  overwritePaths: Schema.optional(
+    Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(300))).check(
+      Schema.isMaxLength(BOT_IMPORT_MAX_FILES),
+    ),
+  ),
+  overwriteTaskKeys: Schema.optional(
+    Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).check(
+      Schema.isMaxLength(BOT_IMPORT_MAX_FILES),
+    ),
+  ),
 });
 export type BotImportApplyInput = typeof BotImportApplyInput.Type;
 
@@ -1216,7 +1462,12 @@ export const BotImportApplyResult = Schema.Struct({
   importId: TrimmedNonEmptyString,
   plan: BotImportPlan,
   appliedFiles: Schema.Array(Schema.String),
+  preservedFiles: Schema.optional(Schema.Array(Schema.String)),
+  unchangedFiles: Schema.optional(Schema.Array(Schema.String)),
   createdTaskIds: Schema.Array(ScheduledTaskId),
+  updatedTaskIds: Schema.optional(Schema.Array(ScheduledTaskId)),
+  preservedTaskIds: Schema.optional(Schema.Array(ScheduledTaskId)),
+  skippedTaskIds: Schema.optional(Schema.Array(ScheduledTaskId)),
 });
 export type BotImportApplyResult = typeof BotImportApplyResult.Type;
 
@@ -1375,7 +1626,7 @@ export type BotGroupSettings = typeof BotGroupSettings.Type;
 export const BotGroupSettingsInput = Schema.Struct({
   mentionOnly: Schema.optional(Schema.Boolean),
   quietByDefault: Schema.optional(Schema.Boolean),
-  followUpPolicy: Schema.optional(BotFollowUpPolicy),
+  followUpPolicy: Schema.optional(Schema.NullOr(BotFollowUpPolicy)),
 });
 export type BotGroupSettingsInput = typeof BotGroupSettingsInput.Type;
 
@@ -1385,7 +1636,7 @@ export const BotGroupRoomSettings = Schema.Struct({
 export type BotGroupRoomSettings = typeof BotGroupRoomSettings.Type;
 
 export const BotGroupRoomSettingsInput = Schema.Struct({
-  followUpPolicy: Schema.optional(BotFollowUpPolicy),
+  followUpPolicy: Schema.optional(Schema.NullOr(BotFollowUpPolicy)),
 });
 export type BotGroupRoomSettingsInput = typeof BotGroupRoomSettingsInput.Type;
 
@@ -1548,6 +1799,7 @@ export const BotGroupItem = Schema.Struct({
   suggestedReplies: BotItemSuggestedReplies,
   assignee: BotGroupItemAssignee,
   sourceThreadId: Schema.optional(ThreadId),
+  ...BotItemRequestMetadataFields,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   closedAt: Schema.optional(IsoDateTime),
@@ -1588,6 +1840,8 @@ export const BotGroupItemUpsertInput = Schema.Struct({
   suggestedReplies: Schema.optional(BotItemSuggestedReplies),
   assignee: Schema.optional(BotGroupItemAssignee),
   sourceThreadId: Schema.optional(ThreadId),
+  runtimeRequestId: Schema.optional(RuntimeRequestId),
+  runtimeRequestThreadId: Schema.optional(ThreadId),
   clientRequestId: Schema.optional(BotClientRequestId),
 }).check(Schema.makeFilter((input) => botItemValidationMessage(input) ?? true));
 export type BotGroupItemUpsertInput = typeof BotGroupItemUpsertInput.Type;
@@ -1618,6 +1872,26 @@ export type BotGroupItemHandoffResult = typeof BotGroupItemHandoffResult.Type;
 export const BotGroupMessageSenderKind = Schema.Literals(["user", "bot"]);
 export type BotGroupMessageSenderKind = typeof BotGroupMessageSenderKind.Type;
 
+export const BotGroupMessageSourceKind = Schema.Literals([
+  "user",
+  "mention",
+  "reply",
+  "automation",
+  "handoff",
+]);
+export type BotGroupMessageSourceKind = typeof BotGroupMessageSourceKind.Type;
+
+export const BotGroupDelivery = Schema.Struct({
+  botId: BotId,
+  threadId: Schema.optional(ThreadId),
+  botRunId: Schema.optional(BotRunId),
+  runId: Schema.optional(Schema.NullOr(RunId)),
+  status: BotRunStatus,
+  delivery: Schema.optional(Schema.Literals(["started", "queued", "steered", "restarted"])),
+  error: Schema.optional(Schema.String),
+});
+export type BotGroupDelivery = typeof BotGroupDelivery.Type;
+
 export const BotGroupMessage = Schema.Struct({
   id: BotGroupMessageId,
   groupId: BotGroupId,
@@ -1633,19 +1907,15 @@ export const BotGroupMessage = Schema.Struct({
   chainDepth: NonNegativeInt,
   sourceThreadId: Schema.optional(ThreadId),
   sourceRunId: Schema.optional(RunId),
+  sourceKind: Schema.optional(BotGroupMessageSourceKind),
+  sourceBotRunId: Schema.optional(BotRunId),
+  sourceTaskId: Schema.optional(ScheduledTaskId),
+  status: Schema.optional(BotRunStatus),
+  error: Schema.optional(Schema.String),
+  deliveries: Schema.optional(ForwardCompatibleArray(BotGroupDelivery)),
   createdAt: IsoDateTime,
 });
 export type BotGroupMessage = typeof BotGroupMessage.Type;
-
-export const BotGroupDelivery = Schema.Struct({
-  botId: BotId,
-  threadId: Schema.optional(ThreadId),
-  botRunId: Schema.optional(BotRunId),
-  runId: Schema.optional(Schema.NullOr(RunId)),
-  status: BotRunStatus,
-  delivery: Schema.optional(Schema.Literals(["started", "queued", "steered", "restarted"])),
-});
-export type BotGroupDelivery = typeof BotGroupDelivery.Type;
 
 export const BotGroupMessageSendInput = Schema.Struct({
   roomId: BotGroupRoomId,
@@ -1665,9 +1935,12 @@ export type BotGroupMessageSendResult = typeof BotGroupMessageSendResult.Type;
 
 export const BotGroupItemReplyInput = Schema.Struct({
   itemId: BotGroupItemId,
-  text: TrimmedNonEmptyString.check(Schema.isMaxLength(120_000)),
+  text: Schema.optional(BotItemReplyText),
+  decision: Schema.optional(ProviderApprovalDecision),
+  answers: Schema.optional(ProviderUserInputAnswers),
+  resume: Schema.optional(Schema.Boolean),
   clientRequestId: Schema.optional(BotClientRequestId),
-});
+}).check(Schema.makeFilter((input) => botItemReplyValidationMessage(input) ?? true));
 export type BotGroupItemReplyInput = typeof BotGroupItemReplyInput.Type;
 
 export const BotGroupItemReplyResult = Schema.Struct({

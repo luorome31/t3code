@@ -208,6 +208,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   scheduledTaskThreadModes: Schema.optionalKey(Schema.Boolean),
   /** Server saves and runs scheduled task precheck commands; older servers drop them on save. */
   scheduledTaskPrecheck: Schema.optionalKey(Schema.Boolean),
+  /** Server saves and honors per-task `missedRunGraceMinutes`; older servers drop it on save. */
+  scheduledTaskMissedRunGrace: Schema.optionalKey(Schema.Boolean),
+  /** Server honors `skipPrecheck` on manual `scheduledTasks.runNow`; older servers ignore it and run the precheck. */
+  scheduledTaskSkipPrecheck: Schema.optionalKey(Schema.Boolean),
   /** Server can transcribe 16 kHz mono PCM audio on the environment machine. */
   voiceTranscription: Schema.optionalKey(Schema.Boolean),
   cloudVoiceTranscription: Schema.optionalKey(Schema.Boolean),

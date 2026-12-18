@@ -20,3 +20,23 @@ export function scheduledTaskPrecheckSupported(
 ): boolean {
   return capabilities?.scheduledTaskPrecheck === true;
 }
+
+/** Whether the environment saves per-task missed-run grace minutes; absent or false on legacy servers. */
+export function scheduledTaskMissedRunGraceSupported(
+  capabilities:
+    | Pick<ExecutionEnvironmentCapabilities, "scheduledTaskMissedRunGrace">
+    | null
+    | undefined,
+): boolean {
+  return capabilities?.scheduledTaskMissedRunGrace === true;
+}
+
+/** Whether the environment honors `skipPrecheck` on manual `runNow`; absent or false on legacy servers. */
+export function scheduledTaskSkipPrecheckSupported(
+  capabilities:
+    | Pick<ExecutionEnvironmentCapabilities, "scheduledTaskSkipPrecheck">
+    | null
+    | undefined,
+): boolean {
+  return capabilities?.scheduledTaskSkipPrecheck === true;
+}

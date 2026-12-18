@@ -49,13 +49,22 @@ describe("ExecutionEnvironmentDescriptor", () => {
     }
   });
 
-  it("keeps the scheduled task precheck capability optional", () => {
-    expect(decodeDescriptor(descriptor).capabilities.scheduledTaskPrecheck).toBeUndefined();
-    expect(
-      decodeDescriptor({
-        ...descriptor,
-        capabilities: { ...descriptor.capabilities, scheduledTaskPrecheck: true },
-      }).capabilities.scheduledTaskPrecheck,
-    ).toBe(true);
+  it("keeps the scheduled task precheck, missed-run grace, and skip-precheck capabilities optional", () => {
+    const decoded = decodeDescriptor(descriptor);
+    expect(decoded.capabilities.scheduledTaskPrecheck).toBeUndefined();
+    expect(decoded.capabilities.scheduledTaskMissedRunGrace).toBeUndefined();
+    expect(decoded.capabilities.scheduledTaskSkipPrecheck).toBeUndefined();
+    const withCapabilities = decodeDescriptor({
+      ...descriptor,
+      capabilities: {
+        ...descriptor.capabilities,
+        scheduledTaskPrecheck: true,
+        scheduledTaskMissedRunGrace: true,
+        scheduledTaskSkipPrecheck: true,
+      },
+    });
+    expect(withCapabilities.capabilities.scheduledTaskPrecheck).toBe(true);
+    expect(withCapabilities.capabilities.scheduledTaskMissedRunGrace).toBe(true);
+    expect(withCapabilities.capabilities.scheduledTaskSkipPrecheck).toBe(true);
   });
 });
