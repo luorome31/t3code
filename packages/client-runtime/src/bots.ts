@@ -2,6 +2,7 @@ import {
   BOT_MEMORY_MAX_CHARS,
   BOT_SOUL_MAX_CHARS,
   botCoversProject,
+  canHandoffBotItemBetween,
   type Bot,
   type BotAutomationRunStatus,
   type BotFollowUpPolicy,
@@ -54,7 +55,7 @@ import {
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
-export { botCoversProject };
+export { botCoversProject, canHandoffBotItemBetween };
 
 export interface BotThreadEntry<TThread> {
   readonly association: BotThreadAssociation;
@@ -179,6 +180,10 @@ export function botItemCanResume(
   item: Pick<BotItem | BotGroupItem, "status" | "runtimeRequestId" | "requestState">,
 ): boolean {
   return !botItemIsTerminal(item) && !botItemHasLiveRuntimeRequest(item);
+}
+
+export function botItemCanReply(item: Pick<BotItem | BotGroupItem, "status">): boolean {
+  return !botItemIsTerminal(item);
 }
 
 export function botItemTargetThreadId(
@@ -581,11 +586,8 @@ export function botItemHandoffBotTargets(
   if (botItemIsTerminal(item)) return [];
   const owner = bots.find((candidate) => candidate.id === item.botId);
   if (!owner) return [];
-  const targetProjectId = effectiveProjectId ?? owner.homeProjectId;
   return bots
-    .filter(
-      (candidate) => candidate.id !== owner.id && botCoversProject(candidate, targetProjectId),
-    )
+    .filter((candidate) => canHandoffBotItemBetween(owner, candidate, effectiveProjectId))
     .sort((left, right) => left.name.localeCompare(right.name));
 }
 

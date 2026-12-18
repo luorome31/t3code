@@ -2969,3 +2969,65 @@ it.effect(
       }).pipe(Effect.provide(layer));
     }),
 );
+
+it.effect(
+  "routes user-assigned group item replies in mentionOnly rooms to the last bot assignee or fails when ambiguous",
+  () =>
+    Effect.gen(function* () {
+      const { layer } = makeLayer();
+      return yield* Effect.gen(function* () {
+        const groups = yield* BotGroupService.BotGroupService;
+        const store = yield* BotStore.BotStore;
+        const alpha = BotId.make("bot-alpha");
+        const beta = BotId.make("bot-beta");
+        yield* createBot(store, alpha, "Alpha");
+        yield* createBot(store, beta, "Beta");
+        const groupId = BotGroupId.make("group-m4");
+        yield* createGroup(groups, {
+          id: groupId,
+          memberBotIds: [alpha, beta],
+          mentionOnly: true,
+        });
+        const { room } = yield* groups.roomUpsert({ groupId, name: "Room" });
+
+        // Item handed off from beta -> user: plain reply without @mention targets beta.
+        const created = yield* groups.itemUpsert({
+          groupId,
+          roomId: room.id,
+          title: "Needs review",
+          status: "in_progress",
+          assignee: { kind: "bot", botId: beta },
+        });
+        yield* groups.itemHandoff({
+          itemId: created.item.id,
+          to: { kind: "user" },
+          note: "Check this",
+        });
+        const replied = yield* groups.itemReply({
+          itemId: created.item.id,
+          text: "Looks good, proceed",
+          clientRequestId: "m4-handoff-reply",
+        });
+        assert.deepEqual(replied.item.assignee, { kind: "bot", botId: beta });
+        assert.deepEqual(replied.message?.message.mentionBotIds, [beta]);
+
+        // User-assigned item with no handoff history in a 2-bot mentionOnly group fails instead of delivering to 0 bots.
+        const ambiguous = yield* groups.itemUpsert({
+          groupId,
+          roomId: room.id,
+          title: "Ambiguous owner",
+          status: "needs_you",
+          waitingReason: "Need input",
+          assignee: { kind: "user" },
+        });
+        const err = yield* groups
+          .itemReply({
+            itemId: ambiguous.item.id,
+            text: "Go ahead",
+          })
+          .pipe(Effect.flip);
+        assert.isTrue(isBotError(err));
+        if (isBotError(err)) assert.equal(err.reason, "invalid_reply");
+      }).pipe(Effect.provide(layer));
+    }),
+);

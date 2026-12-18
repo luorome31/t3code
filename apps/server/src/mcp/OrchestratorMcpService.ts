@@ -94,6 +94,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as BotService from "../bots/BotService.ts";
+import * as BotStore from "../bots/BotStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import {
   subagentResultForRun,
@@ -1343,6 +1344,7 @@ const make = Effect.gen(function* () {
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const bots = yield* BotService.BotService;
+  const botStore = yield* Effect.serviceOption(BotStore.BotStore);
   const projects = yield* ProjectService.ProjectService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
@@ -3789,6 +3791,21 @@ const make = Effect.gen(function* () {
       const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
       yield* assertLiveCallerForOtherThread(scope, parent, target);
       yield* assertTargetWithinLimits(limits, target.thread);
+      if (Option.isSome(botStore)) {
+        const association = yield* botStore.value
+          .findThreadAssociation(input.threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (association !== null) {
+          const settings = yield* serverSettings.getSettings.pipe(
+            Effect.mapError(() =>
+              failure("orchestration_error", "Unable to read server settings."),
+            ),
+          );
+          if (!settings.botsEnabled) {
+            return yield* failure("invalid_request", "Bots are disabled in this environment.");
+          }
+        }
+      }
 
       const mode = input.mode ?? "auto";
       const key = yield* requestKey(input.clientRequestId);

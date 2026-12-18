@@ -385,6 +385,8 @@ const handlers = {
       return yield* bots
         .handoffItem(targetBotId === undefined ? rest : { ...rest, targetBotId }, {
           modeCeiling: caller.limits,
+          createdBy: "agent",
+          creationSource: "mcp",
         })
         .pipe(Effect.mapError(botFailure));
     }),

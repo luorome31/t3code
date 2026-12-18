@@ -126,6 +126,7 @@ import Migration0110 from "./Migrations/110_BotItemRuntimeRequests.ts";
 import Migration0111 from "./Migrations/111_BotRuntimeRequestClaims.ts";
 import Migration0112 from "./Migrations/112_BotItemEndToEnd.ts";
 import Migration0113 from "./Migrations/113_ScheduledTaskMissedRunGrace.ts";
+import Migration0114 from "./Migrations/114_BotHardening.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -242,6 +243,7 @@ const migrationEntries = [
   [111, "BotRuntimeRequestClaims", Migration0111],
   [112, "BotItemEndToEnd", Migration0112],
   [113, "ScheduledTaskMissedRunGrace", Migration0113],
+  [114, "BotHardening", Migration0114],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

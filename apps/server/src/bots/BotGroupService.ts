@@ -299,17 +299,21 @@ const make = Effect.gen(function* () {
    * Only an active group bot run on this thread owns unassociated runtime requests for the group.
    * Manual waiting items on a thread without an active group run must never claim unrelated requests.
    */
-  const hasActiveGroupRunOnThread = Effect.fn("BotGroupService.hasActiveGroupRunOnThread")(
-    function* (threadId: ThreadId, groupId: BotGroupItem["groupId"]) {
-      const owner = yield* bots.latestRunOwnerForThread(threadId);
-      return (
-        owner !== null &&
-        owner.groupId === groupId &&
-        owner.status !== null &&
-        activeStatuses.has(owner.status)
-      );
-    },
-  );
+  const activeGroupRunOnThread = Effect.fn("BotGroupService.activeGroupRunOnThread")(function* (
+    threadId: ThreadId,
+    groupId: BotGroupItem["groupId"],
+  ) {
+    const owner = yield* bots.latestRunOwnerForThread(threadId);
+    if (
+      owner === null ||
+      owner.groupId !== groupId ||
+      owner.status === null ||
+      !activeStatuses.has(owner.status)
+    ) {
+      return null;
+    }
+    return { orchestrationRunId: owner.orchestrationRunId };
+  });
 
   /**
    * A request is inferred onto an item only when that item is the sole waiting item raised from
@@ -406,7 +410,8 @@ const make = Effect.gen(function* () {
         }
         if (current.requestState !== undefined) return;
         if (!(yield* isGroupBotThread(current.sourceThreadId, current.groupId))) return;
-        if (!(yield* hasActiveGroupRunOnThread(current.sourceThreadId, current.groupId))) return;
+        const activeRun = yield* activeGroupRunOnThread(current.sourceThreadId, current.groupId);
+        if (activeRun === null) return;
         if (!(yield* isSoleWaitingItemForThread(current))) return;
         const projection = yield* readThreadProjection(current.sourceThreadId);
         if (projection === null) return;
@@ -420,7 +425,11 @@ const make = Effect.gen(function* () {
             )
             .map((claim) => claim.requestId as string),
         );
-        const pending = unownedAnswerablePendingRuntimeRequest(projection, claimed);
+        const pending = unownedAnswerablePendingRuntimeRequest(
+          projection,
+          claimed,
+          activeRun.orchestrationRunId,
+        );
         if (pending === null) return;
         const next = runtimeRequestMetadata(pending);
         yield* groups
@@ -439,7 +448,7 @@ const make = Effect.gen(function* () {
 
   const reconcileGroupItemRequestAssociations = Effect.fn(
     "BotGroupService.reconcileGroupItemRequestAssociations",
-  )(function* () {
+  )(function* (options?: { readonly onlyPending?: boolean }) {
     yield* itemRequestReconcileLocks.withLock(
       "item-request-associations",
       Effect.gen(function* () {
@@ -527,6 +536,9 @@ const make = Effect.gen(function* () {
         }
         const freshAssociations = yield* groups.listItemRequestAssociations();
         for (const association of freshAssociations) {
+          if (options?.onlyPending === true && association.item.requestState !== "pending") {
+            continue;
+          }
           yield* itemReplyLocks
             .withLock(
               association.item.id,
@@ -548,6 +560,7 @@ const make = Effect.gen(function* () {
             )
             .pipe(Effect.ignore);
         }
+        if (options?.onlyPending === true) return;
         const freshClaims = yield* groups.listRuntimeRequestClaims();
         const claimedKeys = new Set(
           freshClaims.map((claim) => `${claim.threadId}\u0000${claim.requestId}`),
@@ -570,9 +583,11 @@ const make = Effect.gen(function* () {
                 }
                 if ((yield* groups.findItemRequest(current.id)) !== null) return;
                 if (!(yield* isGroupBotThread(current.sourceThreadId, current.groupId))) return;
-                if (!(yield* hasActiveGroupRunOnThread(current.sourceThreadId, current.groupId))) {
-                  return;
-                }
+                const activeRun = yield* activeGroupRunOnThread(
+                  current.sourceThreadId,
+                  current.groupId,
+                );
+                if (activeRun === null) return;
                 if (!(yield* isSoleWaitingItemForThread(current))) return;
                 const loaded = yield* loadProjection(current.sourceThreadId);
                 if (!loaded.loaded || loaded.projection === null) return;
@@ -584,6 +599,7 @@ const make = Effect.gen(function* () {
                 const pending = unownedAnswerablePendingRuntimeRequest(
                   loaded.projection,
                   claimedForThread,
+                  activeRun.orchestrationRunId,
                 );
                 if (pending === null) return;
                 claimedKeys.add(`${current.sourceThreadId}\u0000${pending.request.id}`);
@@ -1792,7 +1808,7 @@ const make = Effect.gen(function* () {
           });
           if (existing !== null) return existing;
         }
-        if (item.status !== "waiting" && item.status !== "needs_you") {
+        if (item.status === "done" || item.status === "closed") {
           return yield* new BotError({ reason: "invalid_group_item" });
         }
         const text = input.text?.trim() ?? "";
@@ -1845,29 +1861,36 @@ const make = Effect.gen(function* () {
             });
           }
         } else if (
+          isWaitingGroupItem(item) &&
           item.requestState === undefined &&
           item.sourceThreadId !== undefined &&
           (yield* isGroupBotThread(item.sourceThreadId, item.groupId)) &&
-          (yield* hasActiveGroupRunOnThread(item.sourceThreadId, item.groupId)) &&
           (yield* isSoleWaitingItemForThread(item))
         ) {
-          const read = yield* readThreadProjectionForReply(item.sourceThreadId);
-          if (read._tag === "failed") {
-            return yield* new BotError({ reason: "reply_failed", cause: read.cause });
-          }
-          const projection = read.projection;
-          if (projection !== null) {
-            const claimed = new Set(
-              claims
-                .filter(
-                  (claim) =>
-                    claim.threadId === item.sourceThreadId &&
-                    !(claim.ownerKind === "group" && claim.ownerId === item.id),
-                )
-                .map((claim) => claim.requestId as string),
-            );
-            pending = unownedAnswerablePendingRuntimeRequest(projection, claimed);
-            if (pending !== null) requestThreadId = item.sourceThreadId;
+          const activeRun = yield* activeGroupRunOnThread(item.sourceThreadId, item.groupId);
+          if (activeRun !== null) {
+            const read = yield* readThreadProjectionForReply(item.sourceThreadId);
+            if (read._tag === "failed") {
+              return yield* new BotError({ reason: "reply_failed", cause: read.cause });
+            }
+            const projection = read.projection;
+            if (projection !== null) {
+              const claimed = new Set(
+                claims
+                  .filter(
+                    (claim) =>
+                      claim.threadId === item.sourceThreadId &&
+                      !(claim.ownerKind === "group" && claim.ownerId === item.id),
+                  )
+                  .map((claim) => claim.requestId as string),
+              );
+              pending = unownedAnswerablePendingRuntimeRequest(
+                projection,
+                claimed,
+                activeRun.orchestrationRunId,
+              );
+              if (pending !== null) requestThreadId = item.sourceThreadId;
+            }
           }
         }
         if (pending !== null && requestThreadId !== undefined) {
@@ -1938,10 +1961,48 @@ const make = Effect.gen(function* () {
         if (text.length === 0 && input.resume !== true) {
           return yield* new BotError({ reason: "invalid_reply" });
         }
+        const messageText =
+          text.length === 0 ? `Please resume "${item.title}" (${item.id}).` : text;
+        let mentionBotIds: ReadonlyArray<BotId> | undefined;
+        let nextAssigneeAfterMessage: BotGroupItem["assignee"] | undefined;
+        if (item.assignee.kind === "bot") {
+          mentionBotIds = [item.assignee.botId];
+        } else {
+          const group = yield* groups.findGroup(item.groupId);
+          if (group !== null && group.settings.mentionOnly) {
+            const members = yield* groups.getGroupMembers(item.groupId);
+            const explicitMentions = parseBotGroupMentions(messageText, members);
+            if (explicitMentions.length === 0) {
+              const memberIds = new Set(members.map((member) => member.botId));
+              let resumeBotId: BotId | undefined;
+              const { handoffs } = yield* groups.listItems({ groupId: item.groupId });
+              const itemHandoffs = handoffs.filter((handoff) => handoff.itemId === item.id);
+              for (let index = itemHandoffs.length - 1; index >= 0; index -= 1) {
+                const handoff = itemHandoffs[index]!;
+                if (handoff.from.kind === "bot" && memberIds.has(handoff.from.botId)) {
+                  resumeBotId = handoff.from.botId;
+                  break;
+                }
+                if (handoff.to.kind === "bot" && memberIds.has(handoff.to.botId)) {
+                  resumeBotId = handoff.to.botId;
+                  break;
+                }
+              }
+              if (resumeBotId === undefined && members.length === 1) {
+                resumeBotId = members[0]?.botId;
+              }
+              if (resumeBotId === undefined) {
+                return yield* new BotError({ reason: "invalid_reply" });
+              }
+              mentionBotIds = [resumeBotId];
+              nextAssigneeAfterMessage = { kind: "bot", botId: resumeBotId };
+            }
+          }
+        }
         const sent = yield* sendMessage({
           roomId: item.roomId,
-          text: text.length === 0 ? `Please resume "${item.title}" (${item.id}).` : text,
-          ...(item.assignee.kind === "bot" ? { mentionBotIds: [item.assignee.botId] } : {}),
+          text: messageText,
+          ...(mentionBotIds === undefined ? {} : { mentionBotIds }),
           ...(input.clientRequestId === undefined
             ? {}
             : { clientRequestId: input.clientRequestId }),
@@ -1952,8 +2013,14 @@ const make = Effect.gen(function* () {
             ? {}
             : { clientRequestId: input.clientRequestId }),
           text: text.length === 0 ? "Resume" : text,
-          allowInProgress: resumeAfterResolved,
-          payload: { message: sent },
+          allowOpen: item.status === "open",
+          allowInProgress: item.status === "in_progress" || resumeAfterResolved,
+          payload: {
+            ...(nextAssigneeAfterMessage === undefined
+              ? {}
+              : { assignee: nextAssigneeAfterMessage }),
+            message: sent,
+          },
         });
       }),
     );
@@ -1962,7 +2029,7 @@ const make = Effect.gen(function* () {
   const itemsList = Effect.fn("BotGroupService.itemsList")(function* (
     input: BotGroupItemListInput,
   ) {
-    yield* reconcileGroupItemRequestAssociations().pipe(
+    yield* reconcileGroupItemRequestAssociations({ onlyPending: true }).pipe(
       Effect.catchCause((cause) =>
         Effect.logDebug("Could not reconcile waiting bot group item requests.", { cause }),
       ),

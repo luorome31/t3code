@@ -61,6 +61,10 @@ interface CapturedLaunch {
   readonly threadId: ThreadId;
   readonly initialText: string;
   readonly senderThreadId: ThreadId | undefined;
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+  readonly createdBy: string | undefined;
+  readonly creationSource: string | undefined;
 }
 
 interface CapturedSend {
@@ -137,6 +141,10 @@ const makeDepsLayer = (input: {
           threadId,
           initialText: launched.initialMessage?.text ?? "",
           senderThreadId: launched.initialMessage?.senderThreadId,
+          runtimeMode: launched.runtimeMode,
+          interactionMode: launched.interactionMode,
+          createdBy: launched.createdBy,
+          creationSource: launched.creationSource,
         });
         return {
           threadId,
@@ -456,7 +464,25 @@ it.effect(
             },
           ],
         });
-        yield* service.listItems({ botId: botAlpha });
+        const staleSynced = yield* Deferred.make<void>();
+        const staleWatcher = yield* service.subscribeItems({ botId: botAlpha }).pipe(
+          Stream.filter((list) =>
+            list.items.some(
+              (entry) =>
+                entry.id === mentioned.itemId &&
+                entry.runtimeRequestId === staleReqId &&
+                entry.requestState === "pending",
+            ),
+          ),
+          Stream.runForEach(() => Deferred.succeed(staleSynced, undefined).pipe(Effect.asVoid)),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Queue.offer(eventQueue, {
+          type: "runtime-request.updated",
+          threadId: workerThreadId,
+        });
+        yield* Deferred.await(staleSynced);
+        yield* Fiber.interrupt(staleWatcher);
         assert.equal((yield* service.findItem(mentioned.itemId))?.requestState, "pending");
 
         // Server restart marks runtime request expired & not_resumable.
@@ -1097,3 +1123,268 @@ it.effect(
     }).pipe(Effect.provide(makeTestLayer({ launches, sends, dispatches, shells, projections })));
   },
 );
+
+it.effect(
+  "preserves modeCeiling and provenance across queued cross-bot handoff delivery and restart recovery",
+  () => {
+    const launches: Array<CapturedLaunch> = [];
+    const sends: Array<CapturedSend> = [];
+    const dispatches: Array<OrchestrationV2ServerCommand> = [];
+    const shells = new Map<ThreadId, ShellRecord>();
+    const projections = new Map<ThreadId, unknown>();
+
+    return Effect.gen(function* () {
+      const waitGate = yield* Deferred.make<void>();
+      const delivered = yield* Deferred.make<void>();
+      let firstRunId: RunId | undefined;
+      const layer = makeTestLayer({
+        launches,
+        sends,
+        dispatches,
+        shells,
+        projections,
+        waitForThread: ({ runId }) =>
+          Effect.gen(function* () {
+            if (firstRunId === undefined && runId !== undefined) {
+              firstRunId = runId;
+              yield* Deferred.await(waitGate);
+              return { timedOut: false, run: { id: runId, status: "completed" } };
+            }
+            yield* Deferred.succeed(delivered, undefined);
+            return yield* Effect.never;
+          }),
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* BotService.BotService;
+        const store = yield* BotStore.BotStore;
+        yield* service.upsert(makeBotInput(botAlpha, "Alpha", projectA));
+        yield* service.upsert(makeBotInput(botBeta, "Beta", projectA));
+
+        const sourceThreadId = ThreadId.make("thread:source-h1");
+        shells.set(sourceThreadId, makeShell(sourceThreadId, projectA));
+        const mentioned = yield* service.mention({
+          targetBotId: botAlpha,
+          sourceThreadId,
+          text: "Start alpha work",
+        });
+
+        // Restricted MCP caller hands off to full-access Beta while Alpha's run is still active.
+        const queued = yield* service.handoffItem(
+          {
+            itemId: mentioned.itemId,
+            to: "bot",
+            targetBotId: botBeta,
+            note: "Continue safely",
+            clientRequestId: "handoff-h1",
+          },
+          {
+            modeCeiling: { runtimeMode: "approval-required", interactionMode: "plan" },
+            createdBy: "agent",
+            creationSource: "mcp",
+          },
+        );
+        assert.equal(queued.queued, true);
+        assert.equal(launches.length, 1);
+
+        // Persisted queued handoff carries modeCeiling and provenance across restarts.
+        const queuedRecords = yield* store.listQueuedHandoffs({ itemId: mentioned.itemId });
+        assert.equal(queuedRecords.length, 1);
+        assert.deepEqual(queuedRecords[0]?.modeCeiling, {
+          runtimeMode: "approval-required",
+          interactionMode: "plan",
+        });
+        assert.equal(queuedRecords[0]?.createdBy, "agent");
+        assert.equal(queuedRecords[0]?.creationSource, "mcp");
+
+        // Completing Alpha's run delivers the queued handoff clamped to the persisted ceiling.
+        yield* Deferred.succeed(waitGate, undefined);
+        yield* Deferred.await(delivered);
+        assert.equal(launches.length, 2);
+        assert.equal(launches[1]?.runtimeMode, "approval-required");
+        assert.equal(launches[1]?.interactionMode, "plan");
+        assert.equal(launches[1]?.createdBy, "agent");
+        assert.equal(launches[1]?.creationSource, "mcp");
+      }).pipe(Effect.provide(layer));
+    });
+  },
+);
+
+it.effect(
+  "does not claim a pending runtime request belonging to a different orchestration run",
+  () => {
+    const launches: Array<CapturedLaunch> = [];
+    const sends: Array<CapturedSend> = [];
+    const dispatches: Array<OrchestrationV2ServerCommand> = [];
+    const shells = new Map<ThreadId, ShellRecord>();
+    const projections = new Map<ThreadId, unknown>();
+
+    return Effect.gen(function* () {
+      const domainEventQueue = yield* Queue.unbounded<unknown>();
+      const layer = makeTestLayer({
+        launches,
+        sends,
+        dispatches,
+        shells,
+        projections,
+        domainEvents: Stream.fromQueue(domainEventQueue),
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* BotService.BotService;
+        const store = yield* BotStore.BotStore;
+        yield* service.upsert(makeBotInput(botAlpha, "Alpha", projectA));
+
+        const sourceThreadId = ThreadId.make("thread:source-h5");
+        shells.set(sourceThreadId, makeShell(sourceThreadId, projectA));
+        const mentioned = yield* service.mention({
+          targetBotId: botAlpha,
+          sourceThreadId,
+          text: "Do work",
+        });
+        const workerThreadId = mentioned.threadId;
+        const foreignRequestId = RuntimeRequestId.make("req-foreign-run");
+        projections.set(workerThreadId, {
+          runtimeRequests: [
+            {
+              id: foreignRequestId,
+              nodeId: "node:run:run%3Aother-manual-turn:root",
+              providerTurnId: null,
+              nativeRequestRef: null,
+              kind: "command",
+              status: "pending",
+              responseCapability: { type: "live", providerSessionId: "session-1" },
+              createdAt: { epochMillis: 0 },
+            },
+          ],
+          turnItems: [
+            {
+              type: "approval_request",
+              runId: RunId.make("run:other-manual-turn"),
+              requestKind: "command",
+              requestId: foreignRequestId,
+              prompt: "Approve foreign turn?",
+              options: [{ decision: "accept", label: "Allow" }],
+            },
+          ],
+        });
+
+        const owner = yield* store.latestRunOwnerForThread(workerThreadId);
+        assert.equal(owner?.orchestrationRunId, mentioned.runId);
+
+        // Trigger request sync on the worker thread and verify the foreign request is NOT claimed.
+        yield* Queue.offer(domainEventQueue, {
+          type: "runtime-request.updated",
+          threadId: workerThreadId,
+        });
+        const listed = yield* service.listItems({ botId: botAlpha });
+        const item = listed.items.find((entry) => entry.id === mentioned.itemId);
+        assert.isUndefined(item?.runtimeRequestId);
+        assert.notEqual(item?.status, "needs_you");
+      }).pipe(Effect.provide(layer));
+    });
+  },
+);
+
+it.effect(
+  "does not prematurely deliver a queued cross-bot handoff when waitForThread times out on a running run",
+  () => {
+    const launches: Array<CapturedLaunch> = [];
+    const sends: Array<CapturedSend> = [];
+    const dispatches: Array<OrchestrationV2ServerCommand> = [];
+    const shells = new Map<ThreadId, ShellRecord>();
+    const projections = new Map<ThreadId, unknown>();
+
+    return Effect.gen(function* () {
+      const timedOutSeen = yield* Deferred.make<void>();
+      const layer = makeTestLayer({
+        launches,
+        sends,
+        dispatches,
+        shells,
+        projections,
+        waitForThread: ({ runId }) =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(timedOutSeen, undefined);
+            return { timedOut: true, run: { id: runId, status: "running" } };
+          }),
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* BotService.BotService;
+        const store = yield* BotStore.BotStore;
+        yield* service.upsert(makeBotInput(botAlpha, "Alpha", projectA));
+        yield* service.upsert(makeBotInput(botBeta, "Beta", projectA));
+
+        const sourceThreadId = ThreadId.make("thread:source-h6");
+        shells.set(sourceThreadId, makeShell(sourceThreadId, projectA));
+        const mentioned = yield* service.mention({
+          targetBotId: botAlpha,
+          sourceThreadId,
+          text: "Long running task",
+        });
+        yield* Deferred.await(timedOutSeen);
+
+        const queued = yield* service.handoffItem({
+          itemId: mentioned.itemId,
+          to: "bot",
+          targetBotId: botBeta,
+          note: "Wait until alpha really finishes",
+        });
+        assert.equal(queued.queued, true);
+        assert.equal(launches.length, 1);
+        const stillQueued = yield* store.listQueuedHandoffs({ itemId: mentioned.itemId });
+        assert.equal(stillQueued.length, 1);
+      }).pipe(Effect.provide(layer));
+    });
+  },
+);
+
+it.effect("allows replying to open and in_progress items while rejecting terminal items", () => {
+  const launches: Array<CapturedLaunch> = [];
+  const sends: Array<CapturedSend> = [];
+  const dispatches: Array<OrchestrationV2ServerCommand> = [];
+  const shells = new Map<ThreadId, ShellRecord>();
+  const projections = new Map<ThreadId, unknown>();
+
+  return Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    yield* service.upsert(makeBotInput(botAlpha, "Alpha", projectA));
+
+    const openItem = yield* service.upsertItem({
+      botId: botAlpha,
+      title: "Planned work",
+      status: "open",
+    });
+    const started = yield* service.replyItem({
+      itemId: openItem.item.id,
+      text: "Start with the tests",
+      clientRequestId: "reply-open",
+    });
+    assert.equal(started.item.status, "in_progress");
+    assert.isDefined(started.send);
+
+    const steered = yield* service.replyItem({
+      itemId: openItem.item.id,
+      text: "Also check edge cases",
+      clientRequestId: "reply-in-progress",
+    });
+    assert.equal(steered.item.status, "in_progress");
+    assert.isDefined(steered.send);
+
+    yield* service.upsertItem({
+      id: openItem.item.id,
+      botId: botAlpha,
+      title: "Planned work",
+      status: "done",
+    });
+    const closedErr = yield* service
+      .replyItem({
+        itemId: openItem.item.id,
+        text: "Too late",
+      })
+      .pipe(Effect.flip);
+    assert.isTrue(isBotError(closedErr));
+    if (isBotError(closedErr)) assert.equal(closedErr.reason, "invalid_item");
+  }).pipe(Effect.provide(makeTestLayer({ launches, sends, dispatches, shells, projections })));
+});

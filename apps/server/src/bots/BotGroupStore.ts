@@ -342,6 +342,7 @@ export interface BotGroupStoreService {
     readonly itemId: BotGroupItemId;
     readonly clientRequestId?: string;
     readonly text: string;
+    readonly allowOpen?: boolean;
     readonly allowInProgress?: boolean;
     readonly payload: {
       readonly assignee?: BotGroupItemAssignee;
@@ -2170,6 +2171,7 @@ const make = Effect.gen(function* () {
           if (
             current.status !== "waiting" &&
             current.status !== "needs_you" &&
+            !(input.allowOpen === true && current.status === "open") &&
             !(input.allowInProgress === true && current.status === "in_progress")
           ) {
             return yield* new BotError({ reason: "invalid_group_item" });

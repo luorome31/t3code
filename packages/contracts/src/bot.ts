@@ -215,6 +215,34 @@ export function botCoversProject(
   );
 }
 
+export function resolveBotHandoffProjectId(
+  owner: Pick<Bot, "homeProjectId" | "managedProjectIds" | "allProjects">,
+  candidate: Pick<Bot, "homeProjectId" | "managedProjectIds" | "allProjects">,
+  effectiveProjectId?: ProjectId | null,
+): ProjectId | null {
+  if (effectiveProjectId != null) {
+    return botCoversProject(candidate, effectiveProjectId) ? effectiveProjectId : null;
+  }
+  if (botCoversProject(candidate, owner.homeProjectId)) {
+    return owner.homeProjectId;
+  }
+  if (botCoversProject(owner, candidate.homeProjectId)) {
+    return candidate.homeProjectId;
+  }
+  return null;
+}
+
+export function canHandoffBotItemBetween(
+  owner: Pick<Bot, "id" | "homeProjectId" | "managedProjectIds" | "allProjects">,
+  candidate: Pick<Bot, "id" | "homeProjectId" | "managedProjectIds" | "allProjects">,
+  effectiveProjectId?: ProjectId | null,
+): boolean {
+  return (
+    owner.id !== candidate.id &&
+    resolveBotHandoffProjectId(owner, candidate, effectiveProjectId) !== null
+  );
+}
+
 export const BotThreadAssociation = Schema.Struct({
   botId: BotId,
   threadId: ThreadId,
@@ -449,6 +477,7 @@ export const BotRun = Schema.Struct({
   groupMessageId: Schema.optional(BotGroupMessageId),
   commandId: CommandId,
   threadId: Schema.optional(ThreadId),
+  orchestrationRunId: Schema.optional(RunId),
   modelSelection: ModelSelection,
   contextHash: Schema.optional(Schema.NullOr(Schema.String)),
   automationKind: Schema.optional(BotRunAutomationKind),

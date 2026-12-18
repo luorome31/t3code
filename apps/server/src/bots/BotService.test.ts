@@ -114,6 +114,7 @@ const testLayer = (input?: {
   readonly nonGitProjectIds?: ReadonlySet<ProjectId>;
   readonly scratchProject?: boolean;
   readonly waitForThread?: (input: {
+    readonly projectId?: ProjectId;
     readonly threadId: ThreadId;
     readonly runId?: RunId;
   }) => Effect.Effect<unknown>;
@@ -2325,4 +2326,153 @@ it.effect(
         });
       }).pipe(Effect.provide(layer));
     }),
+);
+
+it.effect(
+  "native message.dispatch on a cross-project Butler worker thread tracks the run in the worker's projectId",
+  () =>
+    Effect.gen(function* () {
+      const projectB = ProjectId.make("project-butler-native-b");
+      const workerThreadId = ThreadId.make("thread:butler-worker-b");
+      const waitedProjects: Array<ProjectId> = [];
+      const tracked = yield* Deferred.make<void>();
+      const shell = {
+        current: {
+          ...defaultShell(workerThreadId),
+          projectId: projectB,
+        },
+      };
+      const layer = testLayer({
+        shell,
+        extraProjectIds: [projectB],
+        waitForThread: (waited) =>
+          Effect.gen(function* () {
+            if (waited.projectId !== undefined) {
+              waitedProjects.push(waited.projectId);
+            }
+            yield* Deferred.succeed(tracked, undefined);
+            return { timedOut: false, run: { id: waited.runId, status: "completed" } };
+          }),
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* BotService.BotService;
+        const store = yield* BotStore.BotStore;
+        yield* service.upsert({
+          ...botInput,
+          managedProjectIds: [projectB],
+        });
+        const initialSnapshot = yield* store.contextSnapshot(botId);
+        yield* store.recordThreadAssociation({
+          threadId: workerThreadId,
+          botId,
+          kind: "worker",
+          contextHash: initialSnapshot.hash,
+        });
+
+        const dispatchCommand = {
+          type: "message.dispatch" as const,
+          commandId: CommandId.make("cmd:native-worker-b"),
+          threadId: workerThreadId,
+          messageId: MessageId.make("msg:native-worker-b"),
+          text: "Continue in project B",
+          attachments: [],
+          createdBy: "user" as const,
+          creationSource: "web" as const,
+          dispatchMode: { type: "start_immediately" as const },
+        };
+        const prepared = yield* service.prepareNativeThreadCommand(dispatchCommand);
+        assert.equal(prepared.botContext?.projectId, projectB);
+        assert.equal(prepared.botContext?.kind, "worker");
+
+        const nativeRunId = RunId.make("run:native-worker-b");
+        yield* service.recordNativeThreadCommandOutcome({
+          command: prepared.command,
+          botContext: prepared.botContext,
+          storedEvents: [
+            {
+              event: {
+                type: "run.created",
+                payload: {
+                  id: nativeRunId,
+                  userMessageId: dispatchCommand.messageId,
+                  status: "running",
+                },
+              } as never,
+            },
+          ],
+          replayed: false,
+        });
+
+        yield* Deferred.await(tracked);
+        // Yield once so finishRun commits after waitForThread resolves.
+        const runs = yield* store.listRuns({ botId });
+        const recorded = runs.runs.find((entry) => entry.commandId === dispatchCommand.commandId);
+        assert.deepEqual(waitedProjects, [projectB]);
+        assert.equal(recorded?.orchestrationRunId, nativeRunId);
+        assert.notEqual(recorded?.status, "failed");
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect("refreshes worker context once after MEMORY.md update when resuming via replyItem", () =>
+  Effect.gen(function* () {
+    const workerThreadId = ThreadId.make("thread:worker-context-refresh");
+    const sourceThreadId = ThreadId.make("thread:source-context-refresh");
+    const launches: Array<CapturedLaunch> = [];
+    const sends: Array<CapturedSend> = [];
+    const shell = {
+      current: defaultShell(sourceThreadId) as ShellRecord | null,
+    };
+    const layer = testLayer({
+      launches,
+      sends,
+      shell,
+      firstThread: workerThreadId,
+    });
+
+    yield* Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      const store = yield* BotStore.BotStore;
+      yield* service.upsert(botInput);
+
+      const mentioned = yield* service.mention({
+        targetBotId: botId,
+        sourceThreadId,
+        text: "Start worker",
+      });
+      assert.equal(mentioned.threadId, workerThreadId);
+
+      // Update MEMORY.md so the worker's contextHash is stale.
+      yield* store.writeHomeFile({
+        botId,
+        kind: "memory",
+        content: "Always check migrations before shipping.",
+      });
+      const updatedSnapshot = yield* store.contextSnapshot(botId);
+
+      shell.current = defaultShell(workerThreadId);
+      yield* service.replyItem({
+        itemId: mentioned.itemId,
+        resume: true,
+        clientRequestId: "resume-with-updated-memory-1",
+      });
+      assert.equal(sends.length, 1);
+      assert.include(sends[0]?.text ?? "", "# Bot Context");
+      assert.include(sends[0]?.text ?? "", "Always check migrations before shipping.");
+
+      const updatedAssoc = yield* store.findThreadAssociation(workerThreadId);
+      assert.equal(updatedAssoc?.kind, "worker");
+      assert.equal(updatedAssoc?.contextHash, updatedSnapshot.hash);
+
+      // Second resume with unchanged MEMORY.md does not re-inject context.
+      yield* service.replyItem({
+        itemId: mentioned.itemId,
+        resume: true,
+        clientRequestId: "resume-with-updated-memory-2",
+      });
+      assert.equal(sends.length, 2);
+      assert.notInclude(sends[1]?.text ?? "", "# Bot Context");
+    }).pipe(Effect.provide(layer));
+  }),
 );

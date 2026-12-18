@@ -1,4 +1,5 @@
 import * as BotService from "../bots/BotService.ts";
+import * as BotStore from "../bots/BotStore.ts";
 import * as NodeURL from "node:url";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -22,6 +23,7 @@ import {
   type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -1003,6 +1005,183 @@ describe("orchestrator MCP toolkit", () => {
               capabilities: ["cron", "rrule", "precheck"],
             },
           ]);
+        }).pipe(Effect.provide(layerServer));
+      }),
+  );
+
+  it.effect(
+    "rejects t3_thread_send onto a bot thread when botsEnabled is false while keeping t3_thread_read allowed",
+    () =>
+      Effect.gen(function* () {
+        const projectId = ProjectId.make("project:mcp-bots-disabled");
+        const botThreadId = ThreadId.make("thread:mcp-bot-home");
+        const now = "2026-06-17T00:00:00.000Z";
+        const nowUtc = DateTime.makeUnsafe(now);
+        const threadRecord = {
+          id: botThreadId,
+          projectId,
+          title: "Bot home",
+          modelSelection: codexSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          workspaceStrategy: { type: "root" },
+          lineage: {
+            parentThreadId: null,
+            rootThreadId: botThreadId,
+            relationshipToParent: null,
+            delegatedTaskId: null,
+          },
+          createdBy: "user",
+          creationSource: "web",
+          pendingBackgroundTasks: [],
+          pullRequests: [],
+          createdAt: nowUtc,
+          updatedAt: nowUtc,
+          deletedAt: null,
+          archivedAt: null,
+          settledAt: null,
+          snoozedUntil: null,
+          pinnedAt: null,
+          pinOrderKey: null,
+          activeOrderKey: null,
+          unsettledAt: null,
+          autoSettleDisabledAt: null,
+          linkedPullRequest: null,
+        };
+        const layerCommon = Layer.mergeAll(
+          NodeCrypto.layer,
+          ServerSettings.layerTest({ botsEnabled: false }),
+          ProviderRegistryMock.layer([]),
+          Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadShell: (threadId) =>
+              Effect.succeed((threadId === botThreadId ? threadRecord : null) as never),
+            getRunCount: () => Effect.succeed(0),
+            getTimelinePage: () =>
+              Effect.succeed({
+                items: [],
+                totalItems: 0,
+                hasMore: false,
+                hasEarlier: false,
+              } as never),
+            getProjectThreadRecords: ({ threadId }) =>
+              Effect.succeed({
+                thread: threadId === botThreadId ? threadRecord : null,
+                runs: [],
+                messages: [],
+                turnItems: [],
+                providerTurns: [],
+                runtimeRequests: [],
+                checkpoints: [],
+              } as never),
+            getThreadRecords: (threadId) =>
+              Effect.succeed({
+                thread: threadId === botThreadId ? threadRecord : null,
+                runs: [],
+                messages: [],
+                turnItems: [],
+                providerTurns: [],
+                runtimeRequests: [],
+                checkpoints: [],
+              } as never),
+            sendToThread: () =>
+              Effect.die("sendToThread must not be called when botsEnabled=false"),
+          }),
+          Layer.mock(ThreadSearch.ThreadSearch)({}),
+          Layer.mock(ProjectService.ProjectService)({
+            getById: (id) =>
+              Effect.succeed(
+                id === projectId
+                  ? Option.some({
+                      id: projectId,
+                      title: "MCP Project",
+                      workspaceRoot: "/tmp/mcp-project",
+                      defaultModelSelection: codexSelection,
+                      scripts: [],
+                      createdBy: "user",
+                      creationSource: "web",
+                      pendingBackgroundTasks: [],
+                      createdAt: now,
+                      updatedAt: now,
+                      deletedAt: null,
+                    } as never)
+                  : Option.none(),
+              ),
+          }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(PeerForwarding.PeerForwarding)({}),
+          Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
+          Layer.mock(PeerLinks.PeerLinks)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          Layer.mock(BotStore.BotStore)({
+            findThreadAssociation: (threadId) =>
+              Effect.succeed(
+                threadId === botThreadId
+                  ? ({
+                      botId: "bot-disabled",
+                      threadId: botThreadId,
+                      kind: "home",
+                      contextHash: null,
+                      sourceThreadId: null,
+                      updatedAt: now,
+                    } as never)
+                  : null,
+              ),
+          }),
+        );
+        const layerServer = Layer.mergeAll(
+          McpHttpServer.layerOrchestratorToolkit.pipe(
+            Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
+            Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+            Layer.provide(
+              Layer.mock(BotService.BotService)({
+                recordWorkerThreadFromParent: () => Effect.void,
+              }),
+            ),
+          ),
+          McpHttpServer.layerThreadToolkit,
+        ).pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(layerCommon),
+        );
+        const scope: McpInvocationContext.McpInvocationScope = {
+          environmentId: EnvironmentId.make("env:mcp-test"),
+          requestNamespace: "client:session-bots-disabled",
+          thread: undefined,
+          client: {
+            sessionId: "session-bots-disabled",
+            label: "test-client",
+            access: "full-access",
+          },
+          issuedAt: 0,
+          capabilities: new Set(["orchestration", "worktree", "pull-requests", "issues"]),
+        };
+        yield* Effect.gen(function* () {
+          const server = yield* McpServer.McpServer;
+          const call = (name: string, args: Record<string, unknown>) =>
+            server
+              .callTool({ name, arguments: args })
+              .pipe(
+                Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+                Effect.provideService(McpSchema.McpServerClient, client),
+              );
+
+          const sendResult = yield* call("t3_thread_send", {
+            threadId: botThreadId,
+            message: "Wake up disabled bot",
+          });
+          expect(sendResult.isError).toBe(true);
+          expect(JSON.stringify(sendResult.content)).toContain(
+            "Bots are disabled in this environment.",
+          );
+
+          const readResult = yield* call("t3_thread_read", {
+            threadId: botThreadId,
+          });
+          expect(readResult.isError, JSON.stringify(readResult.content)).toBe(false);
         }).pipe(Effect.provide(layerServer));
       }),
   );

@@ -1426,9 +1426,9 @@ const layerBotToolPolicyVisibility = McpServer.visibility(
     const server = yield* McpServer.McpServer;
     const botStore = yield* Effect.serviceOption(BotStore.BotStore);
     const readOnlyByToolName = new Map<string, boolean>();
-    type ResolvedPolicy = Effect.Success<
-      ReturnType<typeof McpToolAccess.resolveCallerBotToolPolicy>
-    >;
+    type ResolvedPolicy =
+      | Effect.Success<ReturnType<typeof McpToolAccess.resolveCallerBotToolPolicy>>
+      | "error";
     const policyCacheByFiber = new WeakMap<object, Map<ThreadId, ResolvedPolicy>>();
     // Untraced: runs once per tool on every list request; caches the caller policy per request fiber.
     return Effect.fnUntraced(function* ({ method, target }: McpServer.MiddlewareOptions) {
@@ -1444,7 +1444,7 @@ const layerBotToolPolicyVisibility = McpServer.visibility(
         effective = perFiber.get(threadId) ?? null;
       } else {
         effective = yield* McpToolAccess.resolveCallerBotToolPolicy(botStore, threadId).pipe(
-          Effect.orElseSucceed(() => null),
+          Effect.orElseSucceed((): ResolvedPolicy => "error"),
         );
         if (fiber !== undefined) {
           if (perFiber === undefined) {
@@ -1461,6 +1461,7 @@ const layerBotToolPolicyVisibility = McpServer.visibility(
         readOnly = registered?.tool.annotations?.readOnlyHint === true;
         readOnlyByToolName.set(target, readOnly);
       }
+      if (effective === "error") return readOnly;
       return (
         botToolDeniedReason(effective, {
           toolName: target,

@@ -1,12 +1,12 @@
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
 import {
   isListedThreadLineage,
+  ThreadId,
   type EnvironmentId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2TurnItem,
   type Project,
   type RuntimeRequestId,
-  type ThreadId,
 } from "@t3tools/contracts";
 import {
   RelayApi,
@@ -20,6 +20,7 @@ import {
   turnItemCanChangeUserWait,
 } from "@t3tools/shared/agentAwareness";
 import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import { normalizeRelayIssuer, RELAY_ACTIVITY_PUBLISH_TYP } from "@t3tools/shared/relayJwt";
@@ -29,9 +30,12 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Ref from "effect/Ref";
 import type * as Scope from "effect/Scope";
@@ -52,6 +56,7 @@ import {
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
 import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
+import { ServerConfig } from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
@@ -786,9 +791,44 @@ export const make = Effect.gen(function* () {
   });
 
   // Threadless Bot items that need the user publish under namespaced activity keys; see botAttention.ts.
+  const BotAttentionPublishedKeysJson = Schema.fromJsonString(Schema.Array(ThreadId));
+  const decodeBotAttentionPublishedKeys = Schema.decodeUnknownEffect(BotAttentionPublishedKeysJson);
+  const encodeBotAttentionPublishedKeys = Schema.encodeEffect(BotAttentionPublishedKeysJson);
+  const serverConfigOpt = yield* Effect.serviceOption(ServerConfig);
+  const fsOpt = yield* Effect.serviceOption(FileSystem.FileSystem);
+  const pathOpt = yield* Effect.serviceOption(Path.Path);
+  const botAttentionStatePath =
+    Option.isSome(serverConfigOpt) && Option.isSome(fsOpt) && Option.isSome(pathOpt)
+      ? pathOpt.value.join(serverConfigOpt.value.stateDir, "bot-attention-published.json")
+      : null;
+
   const botAttentionPublished = new Map<ThreadId, PublishedBotAttention>();
   const botAttentionLock = yield* Semaphore.make(1);
   let botAttentionConnection: string | undefined;
+
+  if (botAttentionStatePath !== null && Option.isSome(fsOpt)) {
+    const persistedKeys = yield* fsOpt.value.readFileString(botAttentionStatePath).pipe(
+      Effect.flatMap(decodeBotAttentionPublishedKeys),
+      Effect.orElseSucceed((): ReadonlyArray<ThreadId> => []),
+    );
+    for (const key of persistedKeys) {
+      botAttentionPublished.set(key, { identity: "", updatedAt: "" });
+    }
+  }
+
+  const persistBotAttentionKeys = Effect.gen(function* () {
+    if (botAttentionStatePath === null || Option.isNone(fsOpt) || Option.isNone(pathOpt)) return;
+    const encoded = yield* encodeBotAttentionPublishedKeys(
+      Array.from(botAttentionPublished.keys()),
+    );
+    yield* writeFileStringAtomically({
+      filePath: botAttentionStatePath,
+      contents: encoded,
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fsOpt.value),
+      Effect.provideService(Path.Path, pathOpt.value),
+    );
+  }).pipe(Effect.ignore);
 
   const publishBotAttentionState = Effect.fn("relay.bot_attention.publish")(function* (input: {
     readonly relayConfig: NonNullable<Effect.Success<typeof readRelayConfig>>;
@@ -825,13 +865,17 @@ export const make = Effect.gen(function* () {
       readRelayConfig,
     ]);
     if (!publishEnabled || relayConfig === null) {
-      // Forget what was sent so a later link or enable republishes the current set.
-      botAttentionPublished.clear();
-      botAttentionConnection = undefined;
+      // Forget what was sent in this connection so a later link or enable republishes the current set.
+      if (botAttentionConnection !== undefined) {
+        botAttentionPublished.clear();
+        botAttentionConnection = undefined;
+      }
       return;
     }
     const connection = `${relayConfig.url}|${relayConfig.issuer}|${relayConfig.environmentCredential}`;
-    if (connection !== botAttentionConnection) {
+    if (botAttentionConnection === undefined) {
+      botAttentionConnection = connection;
+    } else if (connection !== botAttentionConnection) {
       botAttentionPublished.clear();
       botAttentionConnection = connection;
     }
@@ -881,6 +925,9 @@ export const make = Effect.gen(function* () {
     for (const key of plan.clear) {
       yield* publishBotAttentionState({ relayConfig, environmentId, key, state: null });
       recordBotAttentionPublished(botAttentionPublished, key, null);
+    }
+    if (plan.publish.length > 0 || plan.clear.length > 0) {
+      yield* persistBotAttentionKeys;
     }
   });
 

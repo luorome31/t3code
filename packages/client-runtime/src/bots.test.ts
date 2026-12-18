@@ -37,6 +37,8 @@ import {
   botAutomationLastRun,
   botCoversProject,
   botForThread,
+  botItemCanReply,
+  canHandoffBotItemBetween,
   buildBotDecisionTimeline,
   buildBotFolderEntries,
   buildBotItemActivityTimeline,
@@ -978,9 +980,10 @@ it("returns every bot-owned thread id, supports multi-project bot targets, and b
     status: "in_progress",
     workerThreadId: workerId,
   });
+  // With allProjects on baseBot, both P2 and P3 specialists are eligible when no effectiveProjectId is specified.
   expect(
     botItemHandoffBotTargets(handoffItem, [baseBot, specialistP2, specialistP3]).map((b) => b.id),
-  ).toEqual([]);
+  ).toEqual([otherBot, BotId.make("bot-c")]);
   expect(
     botItemHandoffBotTargets(handoffItem, [baseBot, specialistP2, specialistP3], p2).map(
       (b) => b.id,
@@ -1329,4 +1332,59 @@ it("resolves worker-to-bot ownership and linked item for a thread", () => {
       items: [activeWorkerItem],
     }),
   ).toBeNull();
+});
+
+it("computes cross-bot handoff compatibility symmetrically and allows replying to open/in_progress items", () => {
+  const projectA = ProjectId.make("project-a");
+  const projectB = ProjectId.make("project-b");
+  const baseFields: Omit<Bot, "id" | "name" | "homeProjectId" | "managedProjectIds"> = {
+    purpose: "Helper",
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    workspaceStrategy: { type: "root" },
+    homeThreadId: null,
+    settings: {},
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+  const butler: Bot = {
+    ...baseFields,
+    id: BotId.make("bot-butler"),
+    name: "Butler",
+    homeProjectId: projectA,
+    managedProjectIds: [projectB],
+  };
+  const specialistB: Bot = {
+    ...baseFields,
+    id: BotId.make("bot-b"),
+    name: "Specialist B",
+    homeProjectId: projectB,
+  };
+
+  // Without an effectiveProjectId, Butler (covers projectB) can hand off to Specialist B (home projectB).
+  expect(canHandoffBotItemBetween(butler, specialistB)).toBe(true);
+  expect(
+    botItemHandoffBotTargets({ botId: butler.id, status: "in_progress" }, [
+      butler,
+      specialistB,
+    ]).map((entry) => entry.id),
+  ).toEqual([specialistB.id]);
+
+  // With effectiveProjectId=projectA, Specialist B does not cover projectA.
+  expect(canHandoffBotItemBetween(butler, specialistB, projectA)).toBe(false);
+  expect(
+    botItemHandoffBotTargets(
+      { botId: butler.id, status: "in_progress" },
+      [butler, specialistB],
+      projectA,
+    ),
+  ).toEqual([]);
+
+  expect(botItemCanReply({ status: "open" })).toBe(true);
+  expect(botItemCanReply({ status: "in_progress" })).toBe(true);
+  expect(botItemCanReply({ status: "waiting" })).toBe(true);
+  expect(botItemCanReply({ status: "needs_you" })).toBe(true);
+  expect(botItemCanReply({ status: "done" })).toBe(false);
+  expect(botItemCanReply({ status: "closed" })).toBe(false);
 });

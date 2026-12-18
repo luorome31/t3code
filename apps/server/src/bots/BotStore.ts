@@ -22,11 +22,15 @@ import {
   BotSuggestionEvidence,
   BotToolPolicy,
   ModelSelection,
+  OrchestrationV2Actor,
+  OrchestrationV2CreationSource,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   OrchestrationV2UserInputQuestion,
   ProjectId,
   ProviderApprovalOption,
-  botCoversProject,
+  ProviderInteractionMode,
+  RuntimeMode,
+  resolveBotHandoffProjectId,
   botItemValidationMessage,
   botModelSelectionEquals,
   isBotError,
@@ -89,6 +93,7 @@ import {
   type BotUpsertServiceInput,
   type CommandId,
   type MessageId,
+  type RunId,
   type RuntimeRequestId,
   type ScheduledTaskId,
   type ThreadId,
@@ -103,6 +108,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
@@ -190,6 +196,9 @@ interface BotHandoffRow {
   readonly command_id?: string | null;
   readonly target_thread_id?: string | null;
   readonly delivered_at?: string | null;
+  readonly mode_ceiling_json?: string | null;
+  readonly created_by?: string | null;
+  readonly creation_source?: string | null;
   readonly note: string | null;
   readonly created_at: string;
 }
@@ -203,11 +212,19 @@ interface BotItemReplyRow {
   readonly created_at: string;
 }
 
+export interface BotModeCeiling {
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+}
+
 export interface QueuedBotHandoffRecord {
   readonly handoff: BotHandoff;
   readonly commandId: CommandId;
   readonly fromBotId: BotId;
   readonly targetBotId: BotId;
+  readonly modeCeiling?: BotModeCeiling;
+  readonly createdBy?: OrchestrationV2Actor;
+  readonly creationSource?: OrchestrationV2CreationSource;
 }
 
 export interface BotItemRuntimeRequestMetadataInput {
@@ -232,6 +249,7 @@ interface BotRunRow {
   readonly group_message_id: string | null;
   readonly command_id: string;
   readonly thread_id: string | null;
+  readonly orchestration_run_id?: string | null;
   readonly model_selection_json: string;
   readonly context_hash: string | null;
   readonly automation_kind: string | null;
@@ -318,6 +336,7 @@ export interface BotRunRecordInput {
   readonly groupMessageId?: BotGroupMessageId;
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
+  readonly orchestrationRunId?: RunId;
   readonly modelSelection: ModelSelection;
   readonly contextHash?: string | null;
   readonly automationKind?: BotRunAutomationKind;
@@ -514,6 +533,16 @@ const decodeUserInputQuestionsJson = Schema.decodeUnknownEffect(
 );
 const decodeJsonUnknown = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 const encodeJsonUnknown = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const BotModeCeilingSchema = Schema.Struct({
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+});
+const encodeModeCeilingJson = Schema.encodeEffect(Schema.fromJsonString(BotModeCeilingSchema));
+const decodeModeCeilingOption = Schema.decodeUnknownOption(
+  Schema.fromJsonString(BotModeCeilingSchema),
+);
+const decodeActorOption = Schema.decodeUnknownOption(OrchestrationV2Actor);
+const decodeCreationSourceOption = Schema.decodeUnknownOption(OrchestrationV2CreationSource);
 
 const toRevision = (row: BotHomeRevisionRow): BotHomeFileRevision => ({
   botId: row.bot_id as BotId,
@@ -591,6 +620,9 @@ const decodeRunRow = Effect.fnUntraced(
         : { groupMessageId: row.group_message_id as BotGroupMessageId }),
       commandId: row.command_id as CommandId,
       ...(row.thread_id === null ? {} : { threadId: row.thread_id as ThreadId }),
+      ...(row.orchestration_run_id == null
+        ? {}
+        : { orchestrationRunId: row.orchestration_run_id as RunId }),
       modelSelection,
       contextHash: row.context_hash,
       ...(row.automation_kind === null
@@ -734,6 +766,9 @@ export class BotStore extends Context.Service<
         readonly commandId?: CommandId;
         readonly targetThreadId?: ThreadId;
         readonly effectiveProjectId?: ProjectId;
+        readonly modeCeiling?: BotModeCeiling;
+        readonly createdBy?: OrchestrationV2Actor;
+        readonly creationSource?: OrchestrationV2CreationSource;
       },
     ) => Effect.Effect<BotItemHandoffResult, BotError>;
     readonly findHandoff: (input: {
@@ -818,6 +853,7 @@ export class BotStore extends Context.Service<
     readonly latestRunOwnerForThread: (threadId: ThreadId) => Effect.Effect<
       {
         readonly runId: string | null;
+        readonly orchestrationRunId: RunId | null;
         readonly botId: BotId | null;
         readonly itemId: BotItemId | null;
         readonly groupId: string | null;
@@ -839,6 +875,7 @@ export class BotStore extends Context.Service<
       readonly clientRequestId?: string;
       readonly text: string;
       readonly allowOpen?: boolean;
+      readonly allowInProgress?: boolean;
       readonly workerThreadId?: ThreadId;
       readonly payload: {
         readonly send?: BotSendResult;
@@ -2381,6 +2418,9 @@ const make = Effect.gen(function* () {
         readonly commandId?: CommandId;
         readonly targetThreadId?: ThreadId;
         readonly effectiveProjectId?: ProjectId;
+        readonly modeCeiling?: BotModeCeiling;
+        readonly createdBy?: OrchestrationV2Actor;
+        readonly creationSource?: OrchestrationV2CreationSource;
       },
     ) {
       if (input.to === "user" && input.targetBotId !== undefined) {
@@ -2439,10 +2479,7 @@ const make = Effect.gen(function* () {
           if (input.to === "bot" && input.targetBotId !== undefined) {
             const targetBot = yield* readBot(input.targetBotId);
             const compatible =
-              options?.effectiveProjectId !== undefined
-                ? botCoversProject(targetBot, options.effectiveProjectId)
-                : botCoversProject(targetBot, fromBot.homeProjectId) ||
-                  botCoversProject(fromBot, targetBot.homeProjectId);
+              resolveBotHandoffProjectId(fromBot, targetBot, options?.effectiveProjectId) !== null;
             if (!compatible) {
               return yield* new BotError({ reason: "project_mismatch", botId: current.botId });
             }
@@ -2457,6 +2494,12 @@ const make = Effect.gen(function* () {
             return yield* new BotError({ reason: "invalid_handoff", botId: current.botId });
           }
           const now = iso(yield* DateTime.now);
+          const modeCeilingJson =
+            options?.modeCeiling === undefined
+              ? null
+              : yield* encodeModeCeilingJson(options.modeCeiling);
+          const createdBy = options?.createdBy ?? null;
+          const creationSource = options?.creationSource ?? null;
           if (options?.queued === true) {
             if (!isCrossBot || input.targetBotId === undefined) {
               return yield* new BotError({ reason: "invalid_handoff", botId: current.botId });
@@ -2486,12 +2529,13 @@ const make = Effect.gen(function* () {
                   INSERT INTO bot_handoffs (
                     handoff_id, item_id, bot_id, from_bot_id, target_bot_id,
                     from_assignee, to_assignee, status, command_id, target_thread_id,
-                    delivered_at, note, created_at
+                    delivered_at, mode_ceiling_json, created_by, creation_source, note, created_at
                   )
                   VALUES (
                     ${handoff.id}, ${handoff.itemId}, ${handoff.botId}, ${current.botId},
                     ${input.targetBotId}, ${handoff.from}, ${handoff.to}, 'queued',
-                    ${commandId}, NULL, NULL, ${handoff.note ?? null}, ${handoff.createdAt}
+                    ${commandId}, NULL, NULL, ${modeCeilingJson}, ${createdBy}, ${creationSource},
+                    ${handoff.note ?? null}, ${handoff.createdAt}
                   )
                 `;
               }),
@@ -2576,13 +2620,14 @@ const make = Effect.gen(function* () {
                 INSERT INTO bot_handoffs (
                   handoff_id, item_id, bot_id, from_bot_id, target_bot_id,
                   from_assignee, to_assignee, status, command_id, target_thread_id,
-                  delivered_at, note, created_at
+                  delivered_at, mode_ceiling_json, created_by, creation_source, note, created_at
                 )
                 VALUES (
                   ${handoff.id}, ${handoff.itemId}, ${handoff.botId}, ${current.botId},
                   ${input.targetBotId ?? null}, ${handoff.from}, ${handoff.to}, 'delivered',
                   ${options?.commandId ?? null}, ${options?.targetThreadId ?? null},
-                  ${now}, ${handoff.note ?? null}, ${handoff.createdAt}
+                  ${now}, ${modeCeilingJson}, ${createdBy}, ${creationSource},
+                  ${handoff.note ?? null}, ${handoff.createdAt}
                 )
               `;
             }),
@@ -2620,7 +2665,8 @@ const make = Effect.gen(function* () {
     function* (input?: { readonly itemId?: BotItemId; readonly fromBotId?: BotId }) {
       const rows = yield* sql<BotHandoffRow>`
         SELECT handoff_id, item_id, bot_id, from_bot_id, target_bot_id, from_assignee,
-          to_assignee, status, command_id, target_thread_id, delivered_at, note, created_at
+          to_assignee, status, command_id, target_thread_id, delivered_at,
+          mode_ceiling_json, created_by, creation_source, note, created_at
         FROM bot_handoffs
         WHERE status = 'queued'
         ${input?.itemId === undefined ? sql`` : sql`AND item_id = ${input.itemId}`}
@@ -2634,11 +2680,26 @@ const make = Effect.gen(function* () {
       for (const row of rows) {
         if (row.from_bot_id == null || row.target_bot_id == null) continue;
         const handoff = toHandoff(row);
+        const modeCeiling =
+          row.mode_ceiling_json == null
+            ? undefined
+            : Option.getOrUndefined(decodeModeCeilingOption(row.mode_ceiling_json));
+        const createdBy =
+          row.created_by == null
+            ? undefined
+            : Option.getOrUndefined(decodeActorOption(row.created_by));
+        const creationSource =
+          row.creation_source == null
+            ? undefined
+            : Option.getOrUndefined(decodeCreationSourceOption(row.creation_source));
         records.push({
           handoff,
           commandId: (row.command_id ?? `bot-handoff-deliver:${handoff.id}`) as CommandId,
           fromBotId: row.from_bot_id as BotId,
           targetBotId: row.target_bot_id as BotId,
+          ...(modeCeiling === undefined ? {} : { modeCeiling }),
+          ...(createdBy === undefined ? {} : { createdBy }),
+          ...(creationSource === undefined ? {} : { creationSource }),
         });
       }
       return records;
@@ -3029,12 +3090,13 @@ const make = Effect.gen(function* () {
     function* (threadId: ThreadId) {
       const latest = yield* sql<{
         readonly run_id: string;
+        readonly orchestration_run_id: string | null;
         readonly bot_id: string;
         readonly item_id: string | null;
         readonly group_id: string | null;
         readonly status: string;
       }>`
-        SELECT run_id, bot_id, item_id, group_id, status FROM bot_runs
+        SELECT run_id, orchestration_run_id, bot_id, item_id, group_id, status FROM bot_runs
         WHERE thread_id = ${threadId}
         ORDER BY started_at DESC, run_id ASC LIMIT 1
       `.pipe(NodeSqliteClient.readOnly);
@@ -3049,6 +3111,7 @@ const make = Effect.gen(function* () {
           ? null
           : {
               runId: null,
+              orchestrationRunId: null,
               botId: null,
               itemId: direct[0].item_id as BotItemId,
               groupId: null,
@@ -3064,6 +3127,7 @@ const make = Effect.gen(function* () {
       }
       return {
         runId: run.run_id,
+        orchestrationRunId: (run.orchestration_run_id as RunId | null) ?? null,
         botId: run.bot_id as BotId,
         itemId,
         groupId: run.group_id,
@@ -3093,8 +3157,8 @@ const make = Effect.gen(function* () {
       const rows = yield* sql<BotRunRow>`
         SELECT run_id, bot_id, item_id, source_kind, source_task_id, source_message_id,
           source_thread_id, group_id, room_id, group_message_id, command_id, thread_id,
-          model_selection_json, context_hash, automation_kind, status, started_at, finished_at,
-          error
+          orchestration_run_id, model_selection_json, context_hash, automation_kind, status,
+          started_at, finished_at, error
         FROM bot_runs
         WHERE item_id = ${input.itemId} AND bot_id = ${input.botId}
           AND status IN ('queued', 'running', 'waiting', 'needs_you')
@@ -3171,6 +3235,7 @@ const make = Effect.gen(function* () {
       readonly clientRequestId?: string;
       readonly text: string;
       readonly allowOpen?: boolean;
+      readonly allowInProgress?: boolean;
       readonly workerThreadId?: ThreadId;
       readonly payload: {
         readonly send?: BotSendResult;
@@ -3206,7 +3271,8 @@ const make = Effect.gen(function* () {
           if (
             current.status !== "waiting" &&
             current.status !== "needs_you" &&
-            !(input.allowOpen === true && current.status === "open")
+            !(input.allowOpen === true && current.status === "open") &&
+            !(input.allowInProgress === true && current.status === "in_progress")
           ) {
             return yield* new BotError({ reason: "invalid_item", botId });
           }
@@ -3321,8 +3387,8 @@ const make = Effect.gen(function* () {
     sql<BotRunRow>`
       SELECT run_id, bot_id, item_id, source_kind, source_task_id, source_message_id,
         source_thread_id, group_id, room_id, group_message_id, command_id, thread_id,
-        model_selection_json, context_hash, automation_kind, status, started_at, finished_at,
-        error
+        orchestration_run_id, model_selection_json, context_hash, automation_kind, status,
+        started_at, finished_at, error
       FROM bot_runs WHERE run_id = ${runId}
     `.pipe(
       NodeSqliteClient.readOnly,
@@ -3342,21 +3408,26 @@ const make = Effect.gen(function* () {
               INSERT INTO bot_runs (
                 run_id, bot_id, item_id, source_kind, source_task_id, source_message_id,
                 source_thread_id, group_id, room_id, group_message_id, command_id, thread_id,
-                model_selection_json, context_hash, automation_kind, status, started_at,
-                finished_at, error, updated_at
+                orchestration_run_id, model_selection_json, context_hash, automation_kind, status,
+                started_at, finished_at, error, updated_at
               )
               VALUES (
                 ${runId}, ${input.botId}, ${input.itemId ?? null}, ${input.sourceKind},
                 ${input.sourceTaskId ?? null}, ${input.sourceMessageId ?? null},
                 ${input.sourceThreadId ?? null}, ${input.groupId ?? null},
                 ${input.roomId ?? null}, ${input.groupMessageId ?? null}, ${input.commandId},
-                ${input.threadId ?? null}, ${modelSelectionJson}, ${input.contextHash ?? null},
+                ${input.threadId ?? null}, ${input.orchestrationRunId ?? null},
+                ${modelSelectionJson}, ${input.contextHash ?? null},
                 ${input.automationKind ?? null}, ${input.status},
                 ${input.startedAt}, ${input.finishedAt ?? null}, ${input.error ?? null}, ${now}
               )
               ON CONFLICT (run_id) DO UPDATE SET
                 status = excluded.status,
                 thread_id = COALESCE(excluded.thread_id, bot_runs.thread_id),
+                orchestration_run_id = COALESCE(
+                  excluded.orchestration_run_id,
+                  bot_runs.orchestration_run_id
+                ),
                 context_hash = COALESCE(excluded.context_hash, bot_runs.context_hash),
                 automation_kind = COALESCE(excluded.automation_kind, bot_runs.automation_kind),
                 group_id = COALESCE(excluded.group_id, bot_runs.group_id),
@@ -3419,8 +3490,8 @@ const make = Effect.gen(function* () {
       const rows = yield* sql<BotRunRow>`
         SELECT run_id, bot_id, item_id, source_kind, source_task_id, source_message_id,
           source_thread_id, group_id, room_id, group_message_id, command_id, thread_id,
-          model_selection_json, context_hash, automation_kind, status, started_at, finished_at,
-          error
+          orchestration_run_id, model_selection_json, context_hash, automation_kind, status,
+          started_at, finished_at, error
         FROM bot_runs
         WHERE 1 = 1
         ${input.botId === undefined ? sql`` : sql`AND bot_id = ${input.botId}`}
@@ -3459,8 +3530,8 @@ const make = Effect.gen(function* () {
       const rows = yield* sql<BotRunRow>`
         SELECT run_id, bot_id, item_id, source_kind, source_task_id, source_message_id,
           source_thread_id, group_id, room_id, group_message_id, command_id, thread_id,
-          model_selection_json, context_hash, automation_kind, status, started_at, finished_at,
-          error
+          orchestration_run_id, model_selection_json, context_hash, automation_kind, status,
+          started_at, finished_at, error
         FROM bot_runs
         WHERE status IN ('queued', 'running', 'waiting', 'needs_you')
         ORDER BY started_at ASC, run_id ASC

@@ -4,6 +4,7 @@ import {
   BOT_ITEM_SUGGESTED_REPLY_MAX_CHARS,
   BOT_ITEM_TITLE_MAX_CHARS,
   BOT_ITEM_WAITING_REASON_MAX_CHARS,
+  RunId,
   type BotItemRequestKind,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ThreadProjection,
@@ -137,15 +138,55 @@ export function answerablePendingRuntimeRequests(
   return answerable;
 }
 
+const RUN_NODE_PREFIX = "node:run:";
+
+/** Resolves the orchestration RunId that raised a runtime request, when known. */
+function runtimeRequestRunId(
+  projection: Pick<OrchestrationV2ThreadProjection, "turnItems">,
+  request: Pick<OrchestrationV2RuntimeRequest, "id" | "nodeId">,
+): RunId | null {
+  for (let index = projection.turnItems.length - 1; index >= 0; index -= 1) {
+    const item = projection.turnItems[index];
+    if (
+      item !== undefined &&
+      (item.type === "approval_request" || item.type === "user_input_request") &&
+      item.requestId === request.id &&
+      item.runId != null
+    ) {
+      return item.runId;
+    }
+  }
+  const nodeId = String(request.nodeId);
+  if (nodeId.startsWith(RUN_NODE_PREFIX)) {
+    const rest = nodeId.slice(RUN_NODE_PREFIX.length);
+    const separator = rest.indexOf(":");
+    const encoded = separator === -1 ? rest : rest.slice(0, separator);
+    if (encoded.length > 0) {
+      try {
+        return RunId.make(decodeURIComponent(encoded));
+      } catch {
+        return RunId.make(encoded);
+      }
+    }
+  }
+  return null;
+}
+
 /** Picks the oldest answerable request not already associated with another item. */
 export function unownedAnswerablePendingRuntimeRequest(
   projection: Pick<OrchestrationV2ThreadProjection, "runtimeRequests" | "turnItems">,
   claimedRequestIds: ReadonlySet<string>,
+  expectedRunId?: RunId | null,
 ): PendingItemRuntimeRequest | null {
   return (
-    answerablePendingRuntimeRequests(projection).find(
-      (pending) => !claimedRequestIds.has(pending.request.id),
-    ) ?? null
+    answerablePendingRuntimeRequests(projection).find((pending) => {
+      if (claimedRequestIds.has(pending.request.id)) return false;
+      if (expectedRunId != null) {
+        const requestRunId = runtimeRequestRunId(projection, pending.request);
+        if (requestRunId !== null && requestRunId !== expectedRunId) return false;
+      }
+      return true;
+    }) ?? null
   );
 }
 

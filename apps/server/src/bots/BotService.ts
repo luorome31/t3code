@@ -15,6 +15,7 @@ import {
   botItemValidationMessage,
   botModelSelectionEquals,
   isBotError,
+  resolveBotHandoffProjectId,
   type BotDeleteInput,
   type BotDeleteResult,
   type Bot,
@@ -551,6 +552,16 @@ const make = Effect.gen(function* () {
   const sweepRunning = yield* Ref.make(false);
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const gitVcsDriver = yield* Effect.serviceOption(GitVcsDriver.GitVcsDriver);
+  const StoredLookAroundConfig = Schema.Struct({
+    ...BotLookAroundConfig.fields,
+    projectCursor: Schema.optional(Schema.Finite),
+  });
+  const encodeStoredLookAroundConfig = Schema.encodeEffect(
+    Schema.fromJsonString(StoredLookAroundConfig),
+  );
+  const decodeStoredLookAroundConfig = Schema.decodeUnknownEffect(
+    Schema.fromJsonString(StoredLookAroundConfig),
+  );
   const encodeLookAroundConfig = Schema.encodeEffect(Schema.fromJsonString(BotLookAroundConfig));
   const decodeLookAroundConfig = Schema.decodeUnknownEffect(
     Schema.fromJsonString(BotLookAroundConfig),
@@ -613,6 +624,17 @@ const make = Effect.gen(function* () {
   });
 
   let onBotRunTerminal: (botId: BotId) => Effect.Effect<void, BotError> = () => Effect.void;
+  const MAX_PREPARED_BOT_COMMAND_IDS = 512;
+  const preparedBotCommandIds = new Set<CommandId>();
+  const markBotPreparedCommandId = (commandId: CommandId) => {
+    if (preparedBotCommandIds.has(commandId)) {
+      preparedBotCommandIds.delete(commandId);
+    } else if (preparedBotCommandIds.size >= MAX_PREPARED_BOT_COMMAND_IDS) {
+      const oldest = preparedBotCommandIds.values().next().value;
+      if (oldest !== undefined) preparedBotCommandIds.delete(oldest);
+    }
+    preparedBotCommandIds.add(commandId);
+  };
 
   const trackRunOutcome = Effect.fn("BotService.trackRunOutcome")(function* (input: {
     readonly botId: BotId;
@@ -655,36 +677,57 @@ const make = Effect.gen(function* () {
       }
     });
     const outcome = yield* Effect.exit(
-      Effect.gen(function* () {
-        const waited = yield* threadManagement.waitForThread({
-          projectId: input.projectId,
-          threadId: input.threadId,
-          runId: input.runId,
-          timeoutMs: BOT_RUN_OUTCOME_WAIT_MS,
-        });
-        if (
-          waited.timedOut ||
-          waited.run === null ||
-          !ThreadManagementService.isTerminalRunStatus(waited.run.status)
-        ) {
-          return yield* Effect.fail("Timed out waiting for the bot run to finish.");
-        }
-        return waited.run;
+      threadManagement.waitForThread({
+        projectId: input.projectId,
+        threadId: input.threadId,
+        runId: input.runId,
+        timeoutMs: BOT_RUN_OUTCOME_WAIT_MS,
       }),
     );
     if (Exit.isFailure(outcome)) {
       const failure = Cause.squash(outcome.cause);
-      yield* Effect.logWarning("Could not track a bot run outcome.", {
+      if (isMissingThreadError(failure)) {
+        yield* finishRun("failed", {
+          error: "The bot thread was deleted before the run finished.",
+        });
+        return;
+      }
+      // Transient tracking error: check whether the orchestration run is actually terminal before failing it.
+      const records = yield* Effect.exit(
+        threadManagement.getThreadRecords(input.threadId, ["runs"]),
+      );
+      if (Exit.isSuccess(records)) {
+        const matched = records.value.runs.find((candidate) => candidate.id === input.runId);
+        if (matched !== undefined && ThreadManagementService.isTerminalRunStatus(matched.status)) {
+          yield* finishRun(mapRunStatus(matched.status));
+          return;
+        }
+      }
+      yield* Effect.logWarning("Could not track a bot run outcome; leaving run active.", {
         botId: input.botId,
         threadId: input.threadId,
+        runId: input.runId,
         cause: outcome.cause,
-      });
-      yield* finishRun("failed", {
-        error: typeof failure === "string" ? failure : "Could not track the bot run.",
       });
       return;
     }
-    const run = outcome.value;
+    const waited = outcome.value;
+    if (
+      waited.timedOut ||
+      waited.run === null ||
+      !ThreadManagementService.isTerminalRunStatus(waited.run.status)
+    ) {
+      // Do not mark a still-active or unreadable run as failed on wait timeout; startup/event
+      // reconciliation will settle it once it actually terminates, preventing premature handoff delivery.
+      yield* Effect.logWarning("Timed out waiting for a bot run to finish; leaving run active.", {
+        botId: input.botId,
+        threadId: input.threadId,
+        runId: input.runId,
+        status: waited.run?.status ?? null,
+      });
+      return;
+    }
+    const run = waited.run;
     let error: string | undefined;
     if (run.status === "failed") {
       const details = yield* Effect.exit(
@@ -918,7 +961,11 @@ const make = Effect.gen(function* () {
    */
   const createItemForItemlessRun = Effect.fn("BotService.createItemForItemlessRun")(function* (
     threadId: ThreadId,
-    owner: { readonly runId: string; readonly botId: BotId },
+    owner: {
+      readonly runId: string;
+      readonly orchestrationRunId: RunId | null;
+      readonly botId: BotId;
+    },
   ) {
     const read = yield* readThreadProjectionForReply(threadId);
     if (read._tag === "failed" || read.projection === null || read.projection === undefined) {
@@ -930,6 +977,7 @@ const make = Effect.gen(function* () {
       new Set(
         claims.filter((claim) => claim.threadId === threadId).map((c) => c.requestId as string),
       ),
+      owner.orchestrationRunId,
     );
     if (pending === null) return null;
     const itemId = BotItemId.make(
@@ -968,6 +1016,7 @@ const make = Effect.gen(function* () {
       }
       itemId = yield* createItemForItemlessRun(threadId, {
         runId: owner.runId,
+        orchestrationRunId: owner.orchestrationRunId,
         botId: owner.botId ?? association.botId,
       });
       if (itemId === null) return;
@@ -996,6 +1045,7 @@ const make = Effect.gen(function* () {
               .filter((claim) => claim.threadId === threadId)
               .map((claim) => claim.requestId as string),
           ),
+          owner.orchestrationRunId,
         );
         if (pending === null) return;
         const next = runtimeRequestMetadata(pending);
@@ -1018,11 +1068,25 @@ const make = Effect.gen(function* () {
   });
 
   const reconcileItemRequestAssociations = Effect.fn("BotService.reconcileItemRequestAssociations")(
-    function* (botId?: BotId) {
+    function* (botId?: BotId, options?: { readonly onlyPending?: boolean }) {
       yield* itemRequestReconcileLocks.withLock(
         "item-request-associations",
         Effect.gen(function* () {
           const items = (yield* store.listItems(botId === undefined ? {} : { botId })).items;
+          if (options?.onlyPending === true) {
+            for (const item of items) {
+              if (isTerminalItem(item) || item.requestState !== "pending") continue;
+              if (
+                item.runtimeRequestId !== undefined &&
+                item.runtimeRequestThreadId !== undefined
+              ) {
+                yield* syncItemRequestAssociation(item).pipe(Effect.ignore);
+              } else if (item.workerThreadId !== undefined) {
+                yield* syncWorkerThreadRequests(item.workerThreadId).pipe(Effect.ignore);
+              }
+            }
+            return;
+          }
           const workerThreads = new Set<ThreadId>();
           for (const item of items) {
             if (isTerminalItem(item)) continue;
@@ -1557,6 +1621,7 @@ const make = Effect.gen(function* () {
             ? "queue"
             : requestedMode;
         const refused = yield* Ref.make<DispatchModeRefusal | undefined>(undefined);
+        markBotPreparedCommandId(commandId);
         const sent = yield* threadManagement
           .sendToThread({
             projectId: bot.homeProjectId,
@@ -1609,6 +1674,7 @@ const make = Effect.gen(function* () {
           sourceMessageId: messageId,
           commandId,
           threadId: existingHomeThreadId,
+          orchestrationRunId: sent.run.id,
           modelSelection: bot.modelSelection,
           contextHash: snapshot.hash,
           status: mapRunStatus(sent.run.status),
@@ -1644,6 +1710,7 @@ const make = Effect.gen(function* () {
     yield* assertWorktreeAvailable(bot);
     const messageId = yield* newMessageId();
     const commandId = yield* newCommandId();
+    markBotPreparedCommandId(commandId);
     const launched = yield* threadLaunch
       .launch({
         commandId,
@@ -1679,6 +1746,7 @@ const make = Effect.gen(function* () {
       sourceMessageId: messageId,
       commandId,
       threadId: launched.threadId,
+      ...(run === undefined ? {} : { orchestrationRunId: run.id }),
       modelSelection: bot.modelSelection,
       contextHash: snapshot.hash,
       status: mapRunStatus(run?.status ?? "queued"),
@@ -1853,7 +1921,7 @@ const make = Effect.gen(function* () {
   });
 
   const listItems = Effect.fn("BotService.listItems")(function* (input: BotItemListInput) {
-    yield* reconcileItemRequestAssociations(input.botId).pipe(
+    yield* reconcileItemRequestAssociations(input.botId, { onlyPending: true }).pipe(
       Effect.catchCause((cause) =>
         Effect.logDebug("Could not reconcile waiting bot item requests.", {
           botId: input.botId,
@@ -1938,6 +2006,25 @@ const make = Effect.gen(function* () {
       "Take ownership of this item and continue working on it, updating its status with the bot item tools.",
     ].join("\n");
 
+  const isOrchestrationRunActive = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    orchestrationRunId?: RunId | null,
+  ) {
+    const records = yield* threadManagement
+      .getThreadRecords(threadId, ["runs"])
+      .pipe(Effect.orElseSucceed(() => null));
+    if (records === null) return false;
+    if (orchestrationRunId != null) {
+      const matched = records.runs.find((candidate) => candidate.id === orchestrationRunId);
+      if (matched !== undefined) {
+        return !ThreadManagementService.isTerminalRunStatus(matched.status);
+      }
+    }
+    return records.runs.some(
+      (candidate) => !ThreadManagementService.isTerminalRunStatus(candidate.status),
+    );
+  });
+
   const hasActiveRunForItem = Effect.fn("BotService.hasActiveRunForItem")(function* (
     item: BotItem,
   ) {
@@ -1945,15 +2032,31 @@ const make = Effect.gen(function* () {
     if (runs.some((run) => run.status === "running" || run.status === "queued")) {
       return true;
     }
+    for (const run of runs) {
+      if (
+        (run.status === "waiting" || run.status === "needs_you") &&
+        run.threadId !== undefined &&
+        (yield* isOrchestrationRunActive(run.threadId, run.orchestrationRunId))
+      ) {
+        return true;
+      }
+    }
     if (item.workerThreadId !== undefined) {
       const owner = yield* store.latestRunOwnerForThread(item.workerThreadId);
       if (
         owner !== null &&
         owner.botId === item.botId &&
-        (owner.itemId === null || owner.itemId === item.id) &&
-        (owner.status === "running" || owner.status === "queued")
+        (owner.itemId === null || owner.itemId === item.id)
       ) {
-        return true;
+        if (owner.status === "running" || owner.status === "queued") {
+          return true;
+        }
+        if (
+          (owner.status === "waiting" || owner.status === "needs_you") &&
+          (yield* isOrchestrationRunActive(item.workerThreadId, owner.orchestrationRunId))
+        ) {
+          return true;
+        }
       }
     }
     return false;
@@ -1980,16 +2083,7 @@ const make = Effect.gen(function* () {
     targetBot: Bot,
   ) {
     const threadProjectId = yield* resolveItemThreadProjectId(item);
-    if (threadProjectId !== null) {
-      return botCoversProject(targetBot, threadProjectId) ? threadProjectId : null;
-    }
-    if (botCoversProject(targetBot, fromBot.homeProjectId)) {
-      return fromBot.homeProjectId;
-    }
-    if (botCoversProject(fromBot, targetBot.homeProjectId)) {
-      return targetBot.homeProjectId;
-    }
-    return null;
+    return resolveBotHandoffProjectId(fromBot, targetBot, threadProjectId);
   });
 
   const launchCrossBotHandoffWorker = Effect.fn("BotService.launchCrossBotHandoffWorker")(
@@ -2017,6 +2111,7 @@ const make = Effect.gen(function* () {
       const { runtimeMode, interactionMode } = resolveModes(input.targetBot, input.options);
       const stableKey = yield* hashKey(`bot-handoff-worker:${input.commandId}`);
       const messageId = MessageId.make(`bot-message:${stableKey.slice(0, 32)}`);
+      markBotPreparedCommandId(input.commandId);
       const launched = yield* threadLaunch
         .launch({
           commandId: input.commandId,
@@ -2034,8 +2129,8 @@ const make = Effect.gen(function* () {
             text: formatted.text,
             attachments: [],
           },
-          createdBy: "user",
-          creationSource: "web",
+          createdBy: input.options?.createdBy ?? "user",
+          creationSource: input.options?.creationSource ?? "web",
         })
         .pipe(
           Effect.mapError((cause) =>
@@ -2064,6 +2159,7 @@ const make = Effect.gen(function* () {
           : { sourceThreadId: input.item.sourceThreadId }),
         commandId: input.commandId,
         threadId: launched.threadId,
+        ...(run === undefined ? {} : { orchestrationRunId: run.id }),
         modelSelection: input.targetBot.modelSelection,
         contextHash: snapshot.hash,
         status: mapRunStatus(run?.status ?? "queued"),
@@ -2133,6 +2229,20 @@ const make = Effect.gen(function* () {
         });
         return null;
       }
+      const reconstructedOptions: BotSendOptions | undefined =
+        options !== undefined
+          ? options
+          : record.modeCeiling !== undefined ||
+              record.createdBy !== undefined ||
+              record.creationSource !== undefined
+            ? {
+                ...(record.modeCeiling === undefined ? {} : { modeCeiling: record.modeCeiling }),
+                ...(record.createdBy === undefined ? {} : { createdBy: record.createdBy }),
+                ...(record.creationSource === undefined
+                  ? {}
+                  : { creationSource: record.creationSource }),
+              }
+            : undefined;
       const launched = yield* launchCrossBotHandoffWorker({
         item: current,
         fromBot,
@@ -2140,7 +2250,7 @@ const make = Effect.gen(function* () {
         projectId: targetProjectId,
         note: record.handoff.note,
         commandId: record.commandId,
-        ...(options === undefined ? {} : { options }),
+        ...(reconstructedOptions === undefined ? {} : { options: reconstructedOptions }),
       });
       const completed = yield* store.completeQueuedHandoff({
         handoffId: record.handoff.id,
@@ -2267,44 +2377,36 @@ const make = Effect.gen(function* () {
               ? yield* random.uuidV4()
               : yield* hashKey(`bot-item-handoff:${input.itemId}:${input.clientRequestId}`);
           const commandId = CommandId.make(`bot-item-handoff:${stableKey.slice(0, 32)}`);
-          if (yield* hasActiveRunForItem(current)) {
-            const queuedResult = yield* store.handoffItem(input, {
-              queued: true,
-              commandId,
-              effectiveProjectId: targetProjectId,
-            });
-            // If the old run finished right before we persisted the queued handoff, deliver now.
-            if (!(yield* hasActiveRunForItem(queuedResult.item))) {
-              const delivered = yield* deliverQueuedHandoffUnlocked(
-                {
-                  handoff: queuedResult.handoff,
-                  commandId,
-                  fromBotId: current.botId,
-                  targetBotId: targetBot.id,
-                },
-                options,
-              );
-              if (delivered !== null) return delivered;
-            }
-            return queuedResult;
-          }
-          const launched = yield* launchCrossBotHandoffWorker({
-            item: current,
-            fromBot,
-            targetBot,
-            projectId: targetProjectId,
-            note,
+          // Persist the cross-bot handoff as queued first so a crash after worker launch can never
+          // lose the handoff record, then immediately deliver if no run is active for the item.
+          const queuedResult = yield* store.handoffItem(input, {
+            queued: true,
             commandId,
-            ...(options === undefined ? {} : { options }),
-          });
-          const result = yield* store.handoffItem(input, {
-            queued: false,
-            commandId,
-            targetThreadId: launched.threadId,
             effectiveProjectId: targetProjectId,
+            ...(options?.modeCeiling === undefined ? {} : { modeCeiling: options.modeCeiling }),
+            ...(options?.createdBy === undefined ? {} : { createdBy: options.createdBy }),
+            ...(options?.creationSource === undefined
+              ? {}
+              : { creationSource: options.creationSource }),
           });
-          yield* syncItemRequestAssociation(result.item).pipe(Effect.ignore);
-          return { ...result, send: launched.send } satisfies BotItemHandoffResult;
+          if (!(yield* hasActiveRunForItem(queuedResult.item))) {
+            const delivered = yield* deliverQueuedHandoffUnlocked(
+              {
+                handoff: queuedResult.handoff,
+                commandId,
+                fromBotId: current.botId,
+                targetBotId: targetBot.id,
+                ...(options?.modeCeiling === undefined ? {} : { modeCeiling: options.modeCeiling }),
+                ...(options?.createdBy === undefined ? {} : { createdBy: options.createdBy }),
+                ...(options?.creationSource === undefined
+                  ? {}
+                  : { creationSource: options.creationSource }),
+              },
+              options,
+            );
+            if (delivered !== null) return delivered;
+          }
+          return queuedResult;
         }
 
         let sendResult: BotSendResult | undefined;
@@ -2378,6 +2480,17 @@ const make = Effect.gen(function* () {
     ) {
       return null;
     }
+    const snapshot = yield* store.contextSnapshot(bot.id);
+    const basePrompt = itemReplyPrompt(item, text);
+    const needsContext = (association.contextHash ?? null) !== snapshot.hash;
+    let promptText = basePrompt;
+    if (needsContext) {
+      const formatted = formatBotContextWithinLimit(snapshot, basePrompt);
+      if (formatted === null) {
+        return yield* new BotError({ reason: "context_too_large", botId: bot.id });
+      }
+      promptText = formatted.text;
+    }
     const stableKey =
       clientRequestId === undefined
         ? null
@@ -2392,13 +2505,14 @@ const make = Effect.gen(function* () {
         ? `bot-item-resume:${yield* random.uuidV4()}`
         : `bot-item-resume:${stableKey.slice(0, 32)}`,
     );
+    markBotPreparedCommandId(commandId);
     const sent = yield* threadManagement
       .sendToThread({
         projectId: shell.projectId,
         commandId,
         threadId: workerThreadId,
         messageId,
-        text: itemReplyPrompt(item, text),
+        text: promptText,
         attachments: [],
         mode: (bot.followUpPolicy ?? "steer") === "steer" ? "steer" : "queue",
         createdBy: "user",
@@ -2409,6 +2523,21 @@ const make = Effect.gen(function* () {
           isBotError(cause) ? cause : new BotError({ reason: "send_failed", botId: bot.id, cause }),
         ),
       );
+    if (needsContext) {
+      yield* store
+        .recordThreadAssociation({
+          threadId: workerThreadId,
+          botId: bot.id,
+          kind: association.kind,
+          contextHash: snapshot.hash,
+          ...(association.sourceThreadId !== undefined
+            ? { sourceThreadId: association.sourceThreadId }
+            : {}),
+          ...(association.groupId !== undefined ? { groupId: association.groupId } : {}),
+          ...(association.roomId !== undefined ? { roomId: association.roomId } : {}),
+        })
+        .pipe(Effect.ignore);
+    }
     yield* recordRunBestEffort({
       botId: bot.id,
       itemId: item.id,
@@ -2416,7 +2545,9 @@ const make = Effect.gen(function* () {
       sourceMessageId: messageId,
       commandId,
       threadId: workerThreadId,
+      orchestrationRunId: sent.run.id,
       modelSelection: bot.modelSelection,
+      contextHash: snapshot.hash,
       status: mapRunStatus(sent.run.status),
       startedAt: yield* nowIso,
     });
@@ -2462,7 +2593,7 @@ const make = Effect.gen(function* () {
             });
             if (existing !== null) return existing;
           }
-          if (!isWaitingItem(item)) {
+          if (isTerminalItem(item)) {
             return yield* new BotError({ reason: "invalid_item", botId: item.botId });
           }
           const text = input.text?.trim() ?? "";
@@ -2603,6 +2734,7 @@ const make = Effect.gen(function* () {
                   ? `bot-item-resume:${yield* random.uuidV4()}`
                   : `bot-item-resume:${stableKey.slice(0, 32)}`,
               );
+              markBotPreparedCommandId(commandId);
               const launched = yield* threadLaunch
                 .launch({
                   commandId,
@@ -2650,6 +2782,7 @@ const make = Effect.gen(function* () {
                   : { sourceThreadId: item.sourceThreadId }),
                 commandId,
                 threadId: launched.threadId,
+                ...(run === undefined ? {} : { orchestrationRunId: run.id }),
                 modelSelection: bot.modelSelection,
                 contextHash: snapshot.hash,
                 status: mapRunStatus(run?.status ?? "queued"),
@@ -2698,7 +2831,8 @@ const make = Effect.gen(function* () {
               ? {}
               : { clientRequestId: input.clientRequestId }),
             text: text.length === 0 ? "Resume" : text,
-            allowOpen: resumeAfterResolved,
+            allowOpen: item.status === "open" || resumeAfterResolved,
+            allowInProgress: item.status === "in_progress" || resumeAfterResolved,
             ...(workerThreadId === undefined ? {} : { workerThreadId }),
             payload: { send: sent },
           });
@@ -2782,6 +2916,7 @@ const make = Effect.gen(function* () {
         creationSource,
       });
     }
+    markBotPreparedCommandId(commandId);
     const launched = yield* threadLaunch
       .launch({
         commandId,
@@ -2822,6 +2957,7 @@ const make = Effect.gen(function* () {
       sourceThreadId: input.sourceThreadId,
       commandId,
       threadId: launched.threadId,
+      ...(run === undefined ? {} : { orchestrationRunId: run.id }),
       modelSelection: bot.modelSelection,
       contextHash: snapshot.hash,
       status: mapRunStatus(run?.status ?? "queued"),
@@ -2942,6 +3078,7 @@ const make = Effect.gen(function* () {
             const text = inject ? formatted.text : input.prompt;
             const mode = input.followUpPolicy === "steer" ? "steer" : "queue";
             const refused = yield* Ref.make<DispatchModeRefusal | undefined>(undefined);
+            markBotPreparedCommandId(commandId);
             const sent = yield* threadManagement
               .sendToThread({
                 projectId: bot.homeProjectId,
@@ -3004,6 +3141,7 @@ const make = Effect.gen(function* () {
                 : { groupMessageId: input.groupMessageId }),
               commandId,
               threadId: existingThreadId,
+              orchestrationRunId: sent.run.id,
               modelSelection: bot.modelSelection,
               contextHash: snapshot.hash,
               status: mapRunStatus(sent.run.status),
@@ -3028,6 +3166,7 @@ const make = Effect.gen(function* () {
           }
         }
         yield* assertWorktreeAvailable(bot);
+        markBotPreparedCommandId(commandId);
         const launched = yield* threadLaunch
           .launch({
             commandId,
@@ -3079,6 +3218,7 @@ const make = Effect.gen(function* () {
           ...(input.groupMessageId === undefined ? {} : { groupMessageId: input.groupMessageId }),
           commandId,
           threadId: launched.threadId,
+          ...(run === undefined ? {} : { orchestrationRunId: run.id }),
           modelSelection: bot.modelSelection,
           contextHash: snapshot.hash,
           status,
@@ -3195,12 +3335,20 @@ const make = Effect.gen(function* () {
         kind: "look_around",
         configJson,
       });
-      return { config, state: saved };
+      return { config, projectCursor: 0, state: saved };
     }
-    const config = yield* decodeLookAroundConfig(stored.configJson).pipe(
+    const decoded = yield* decodeStoredLookAroundConfig(stored.configJson).pipe(
       Effect.mapError(mapConfigError(botId)),
     );
-    return { config, state: stored };
+    const { projectCursor, ...config } = decoded;
+    return {
+      config: config satisfies BotLookAroundConfig,
+      projectCursor:
+        typeof projectCursor === "number" && Number.isFinite(projectCursor) && projectCursor >= 0
+          ? Math.floor(projectCursor)
+          : 0,
+      state: stored,
+    };
   });
 
   const readLookAroundState = Effect.fn("BotService.readLookAroundState")(function* (botId: BotId) {
@@ -3326,7 +3474,7 @@ const make = Effect.gen(function* () {
     if (!enabled && trigger === "manual") {
       return yield* new BotError({ reason: "bots_disabled", botId: bot.id });
     }
-    const { config, state } = yield* lookAroundState(bot.id);
+    const { config, projectCursor, state } = yield* lookAroundState(bot.id);
     const local = yield* nowLocal;
     const at = iso(local);
     if (!enabled) return yield* lookAroundSkip(bot, at, "bots_disabled", trigger);
@@ -3463,18 +3611,13 @@ const make = Effect.gen(function* () {
           });
         }
 
-        // Resolve all local projects covered by this bot (bounded).
-        const coveredProjectIds: Array<ProjectId> = [];
-        const seenProjectIds = new Set<ProjectId>();
+        // Resolve all local projects covered by this bot, rotating the bounded window across sweeps.
+        const allCoveredProjectIds: Array<ProjectId> = [];
+        const allSeenProjectIds = new Set<ProjectId>();
         const addProjectId = (projectId: ProjectId) => {
-          if (
-            seenProjectIds.has(projectId) ||
-            coveredProjectIds.length >= LOOK_AROUND_MAX_PROJECTS
-          ) {
-            return;
-          }
-          seenProjectIds.add(projectId);
-          coveredProjectIds.push(projectId);
+          if (allSeenProjectIds.has(projectId)) return;
+          allSeenProjectIds.add(projectId);
+          allCoveredProjectIds.push(projectId);
         };
         addProjectId(bot.homeProjectId);
         if (bot.allProjects === true) {
@@ -3488,6 +3631,32 @@ const make = Effect.gen(function* () {
         for (const managedProjectId of bot.managedProjectIds ?? []) {
           addProjectId(managedProjectId);
         }
+        const coveredProjectIds: Array<ProjectId> = [];
+        if (allCoveredProjectIds.length <= LOOK_AROUND_MAX_PROJECTS) {
+          coveredProjectIds.push(...allCoveredProjectIds);
+        } else {
+          const start = projectCursor % allCoveredProjectIds.length;
+          for (let offset = 0; offset < LOOK_AROUND_MAX_PROJECTS; offset += 1) {
+            coveredProjectIds.push(
+              allCoveredProjectIds[(start + offset) % allCoveredProjectIds.length]!,
+            );
+          }
+          const nextCursor = (start + LOOK_AROUND_MAX_PROJECTS) % allCoveredProjectIds.length;
+          const nextConfigJson = yield* encodeStoredLookAroundConfig({
+            ...config,
+            projectCursor: nextCursor,
+          }).pipe(Effect.orElseSucceed(() => null));
+          if (nextConfigJson !== null) {
+            yield* store
+              .saveAutomationConfig({
+                botId: bot.id,
+                kind: "look_around",
+                configJson: nextConfigJson,
+              })
+              .pipe(Effect.ignore);
+          }
+        }
+        const seenProjectIds = new Set<ProjectId>(coveredProjectIds);
 
         const coveredProjects: Array<{
           readonly id: ProjectId;
@@ -4022,6 +4191,7 @@ const make = Effect.gen(function* () {
         : `bot-suggestion:${stableKey.slice(0, 32)}`,
     );
     const { runtimeMode, interactionMode } = resolveModes(bot, options);
+    markBotPreparedCommandId(commandId);
     const launched = yield* threadLaunch
       .launch({
         commandId,
@@ -4057,6 +4227,7 @@ const make = Effect.gen(function* () {
       sourceMessageId: messageId,
       commandId,
       threadId: launched.threadId,
+      ...(run === undefined ? {} : { orchestrationRunId: run.id }),
       modelSelection: bot.modelSelection,
       contextHash: snapshot.hash,
       status: mapRunStatus(run?.status ?? "queued"),
@@ -4988,7 +5159,16 @@ const make = Effect.gen(function* () {
           taskDiffs.some((entry) => entry.action === "conflict"),
       };
 
-      return { preview, savedState, keyedTasks, incomingTaskHashes };
+      return {
+        preview,
+        savedState,
+        keyedTasks,
+        incomingTaskHashes,
+        homeFileRevisions: {
+          soul: details.soul.revision,
+          memory: details.memory.revision,
+        },
+      };
     },
   );
 
@@ -5028,11 +5208,12 @@ const make = Effect.gen(function* () {
       return yield* new BotError({ reason: "import_changed", botId: bot.id });
     }
     const resolvedSourcePath = yield* resolveImportSourcePath(input.path);
-    const { preview, savedState, keyedTasks, incomingTaskHashes } = yield* buildIncrementalPreview({
-      botId: bot.id,
-      resolvedSourcePath,
-      plan: basePlan,
-    });
+    const { preview, savedState, keyedTasks, incomingTaskHashes, homeFileRevisions } =
+      yield* buildIncrementalPreview({
+        botId: bot.id,
+        resolvedSourcePath,
+        plan: basePlan,
+      });
     const plan: BotImportPlan = { ...basePlan, incremental: preview };
     const conflictStrategy = input.conflictStrategy ?? "keep_local";
     const overwritePaths = new Set(input.overwritePaths ?? []);
@@ -5066,7 +5247,24 @@ const make = Effect.gen(function* () {
         continue;
       }
       if (file.kind === "soul" || file.kind === "memory") {
-        yield* store.writeHomeFile({ botId: bot.id, kind: file.kind, content: file.content });
+        const enforceKeepLocalRevision =
+          conflictStrategy === "keep_local" && !overwritePaths.has(file.targetPath);
+        const writeExit = yield* Effect.exit(
+          store.writeHomeFile({
+            botId: bot.id,
+            kind: file.kind,
+            content: file.content,
+            ...(enforceKeepLocalRevision ? { expectedRevision: homeFileRevisions[file.kind] } : {}),
+          }),
+        );
+        if (Exit.isFailure(writeExit)) {
+          const err = Cause.squash(writeExit.cause);
+          if (enforceKeepLocalRevision && isBotError(err) && err.reason === "revision_conflict") {
+            preservedFiles.push(file.targetPath);
+            continue;
+          }
+          return yield* Effect.failCause(writeExit.cause);
+        }
       } else {
         const segments = file.targetPath.split("/");
         const name = segments[1];
@@ -5323,39 +5521,29 @@ const make = Effect.gen(function* () {
     if (bot === null) {
       return { command, botContext: null } satisfies PreparedNativeBotCommand;
     }
-    if (association.kind === "home") {
-      const snapshot = yield* store.contextSnapshot(bot.id);
-      const needsContext =
-        (association.contextHash ?? null) !== snapshot.hash &&
-        !command.text.startsWith("# Bot Context\n");
-      if (needsContext) {
-        const formatted = formatBotContextWithinLimit(snapshot, command.text);
-        if (formatted === null) {
-          return yield* new BotError({ reason: "context_too_large", botId: bot.id });
-        }
-        return {
-          command: { ...command, text: formatted.text },
-          botContext: {
-            botId: bot.id,
-            projectId: bot.homeProjectId,
-            threadId: command.threadId,
-            kind: "home",
-            modelSelection: bot.modelSelection,
-            contextHash: snapshot.hash,
-            injectedContext: true,
-          },
-        } satisfies PreparedNativeBotCommand;
+    const shell = yield* threadManagement
+      .getThreadShell(command.threadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    const projectId = shell?.projectId ?? bot.homeProjectId;
+    const modelSelection = shell?.modelSelection ?? bot.modelSelection;
+    const snapshot = yield* store.contextSnapshot(bot.id);
+    const alreadyPrepared = preparedBotCommandIds.has(command.commandId);
+    const needsContext = !alreadyPrepared && (association.contextHash ?? null) !== snapshot.hash;
+    if (needsContext) {
+      const formatted = formatBotContextWithinLimit(snapshot, command.text);
+      if (formatted === null) {
+        return yield* new BotError({ reason: "context_too_large", botId: bot.id });
       }
       return {
-        command,
+        command: { ...command, text: formatted.text },
         botContext: {
           botId: bot.id,
-          projectId: bot.homeProjectId,
+          projectId,
           threadId: command.threadId,
-          kind: "home",
-          modelSelection: bot.modelSelection,
+          kind: association.kind,
+          modelSelection,
           contextHash: snapshot.hash,
-          injectedContext: false,
+          injectedContext: true,
         },
       } satisfies PreparedNativeBotCommand;
     }
@@ -5363,11 +5551,13 @@ const make = Effect.gen(function* () {
       command,
       botContext: {
         botId: bot.id,
-        projectId: bot.homeProjectId,
+        projectId,
         threadId: command.threadId,
         kind: association.kind,
-        modelSelection: bot.modelSelection,
-        ...(association.contextHash == null ? {} : { contextHash: association.contextHash }),
+        modelSelection,
+        ...(association.contextHash == null
+          ? { contextHash: snapshot.hash }
+          : { contextHash: association.contextHash }),
         injectedContext: false,
       },
     } satisfies PreparedNativeBotCommand;
@@ -5384,17 +5574,29 @@ const make = Effect.gen(function* () {
       const command = input.command;
       if (command.type === "message.dispatch" && input.botContext !== null) {
         const ctx = input.botContext;
-        if (ctx.kind === "home" && ctx.injectedContext && ctx.contextHash !== undefined) {
+        if (ctx.injectedContext && ctx.contextHash !== undefined) {
+          const existingAssociation = yield* store
+            .findThreadAssociation(ctx.threadId)
+            .pipe(Effect.orElseSucceed(() => null));
           yield* store
             .recordThreadAssociation({
               threadId: ctx.threadId,
               botId: ctx.botId,
-              kind: "home",
+              kind: existingAssociation?.kind ?? ctx.kind,
               contextHash: ctx.contextHash,
+              ...(existingAssociation?.sourceThreadId !== undefined
+                ? { sourceThreadId: existingAssociation.sourceThreadId }
+                : {}),
+              ...(existingAssociation?.groupId !== undefined
+                ? { groupId: existingAssociation.groupId }
+                : {}),
+              ...(existingAssociation?.roomId !== undefined
+                ? { roomId: existingAssociation.roomId }
+                : {}),
             })
             .pipe(
               Effect.catchCause((cause) =>
-                Effect.logWarning("Could not refresh bot home context hash after native send.", {
+                Effect.logWarning("Could not refresh bot context hash after native send.", {
                   botId: ctx.botId,
                   threadId: ctx.threadId,
                   cause,
@@ -5436,6 +5638,7 @@ const make = Effect.gen(function* () {
           sourceMessageId: command.messageId,
           commandId: command.commandId,
           threadId: ctx.threadId,
+          ...(targetRun === undefined ? {} : { orchestrationRunId: targetRun.id }),
           modelSelection: ctx.modelSelection,
           ...(ctx.contextHash === undefined ? {} : { contextHash: ctx.contextHash }),
           status: mapRunStatus(targetRun?.status ?? "queued"),
