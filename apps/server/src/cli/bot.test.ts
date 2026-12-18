@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { BotId } from "@t3tools/contracts";
+import { BotId, ProjectId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import {
@@ -7,6 +7,7 @@ import {
   decodeBotSlugFlag,
   parseConflictStrategyFlag,
   parseFollowUpPolicyFlag,
+  parseManagedProjectsFlag,
   resolveCliBotReference,
 } from "./bot.ts";
 
@@ -54,5 +55,12 @@ it.effect("parses follow-up, conflict-strategy, slug, and avatar CLI flags", () 
     assert.equal(yield* decodeBotAvatarFlag("🧹"), "🧹");
     const badAvatar = yield* decodeBotAvatarFlag("javascript:alert(1)").pipe(Effect.flip);
     assert.include(badAvatar.detail, "not a valid bot avatar");
+
+    assert.equal(yield* parseManagedProjectsFlag(undefined), undefined);
+    assert.deepEqual(yield* parseManagedProjectsFlag("  "), []);
+    assert.deepEqual(yield* parseManagedProjectsFlag("proj-a, proj-b, proj-a"), [
+      ProjectId.make("proj-a"),
+      ProjectId.make("proj-b"),
+    ]);
   }),
 );

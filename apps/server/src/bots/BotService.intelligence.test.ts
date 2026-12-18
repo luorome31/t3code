@@ -64,6 +64,16 @@ const testLayer = (input?: {
   readonly failUpsertOnCall?: number;
   readonly taskState?: Map<string, ScheduledTaskUpsertInput>;
   readonly workspaceRoot?: string;
+  readonly extraProjects?: ReadonlyMap<
+    ProjectId,
+    {
+      readonly id: ProjectId;
+      readonly title: string;
+      readonly workspaceRoot: string;
+      readonly defaultModelSelection: null;
+      readonly deletedAt: null;
+    }
+  >;
   readonly gitStatusByCwd?: ReadonlyMap<string, GitVcsDriver.GitStatusDetails>;
   readonly worktreeListStdout?: string;
   readonly threadProjections?: ReadonlyMap<ThreadId, Record<string, unknown>>;
@@ -81,11 +91,22 @@ const testLayer = (input?: {
       id === projectId
         ? Effect.succeedSome({
             id: projectId,
+            title: "Project One",
             workspaceRoot: input?.workspaceRoot ?? "/work/project",
             defaultModelSelection: null,
             deletedAt: null,
           } as never)
-        : Effect.succeedNone,
+        : (input?.extraProjects?.get(id) ?? null) !== null
+          ? Effect.succeedSome(input!.extraProjects!.get(id)! as never)
+          : Effect.succeedNone,
+    listShells: () =>
+      Effect.succeed([
+        { id: projectId, title: "Project One" },
+        ...[...(input?.extraProjects?.values() ?? [])].map((entry) => ({
+          id: entry.id,
+          title: entry.title,
+        })),
+      ] as never),
   });
   const managedFolders = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
     namedProjectsRoot: "",
@@ -1638,5 +1659,70 @@ it.effect(
       assert.lengthOf(fullOverwrite.preservedFiles ?? [], 0);
       assert.include((yield* service.readSkill({ botId, name: "lint" })).content, "Check lint v3.");
     }).pipe(Effect.provide(testLayer({ upserts, taskState })));
+  },
+);
+
+it.effect(
+  "runLookAround inspects all covered projects for allProjects butler bots and prefixes multi-project findings",
+  () => {
+    const projectB = ProjectId.make("project-beta");
+    const extraProjects = new Map([
+      [
+        projectB,
+        {
+          id: projectB,
+          title: "Beta Repo",
+          workspaceRoot: "/work/beta",
+          defaultModelSelection: null,
+          deletedAt: null,
+        },
+      ],
+    ]);
+    const gitStatusByCwd = new Map<string, GitVcsDriver.GitStatusDetails>([
+      [
+        "/work/project",
+        {
+          isRepo: true,
+          branch: "main",
+          hasWorkingTreeChanges: false,
+          workingTree: { files: [], insertions: 0, deletions: 0 },
+          hasUpstream: false,
+          aheadCount: 0,
+          behindCount: 0,
+        } as unknown as GitVcsDriver.GitStatusDetails,
+      ],
+      [
+        "/work/beta",
+        {
+          isRepo: true,
+          branch: "feat/butler",
+          hasWorkingTreeChanges: true,
+          workingTree: { files: [{ path: "src/index.ts" }], insertions: 10, deletions: 2 },
+          hasUpstream: false,
+          aheadCount: 0,
+          behindCount: 0,
+        } as unknown as GitVcsDriver.GitStatusDetails,
+      ],
+    ]);
+
+    return Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      yield* service.upsert({
+        ...botInput,
+        allProjects: true,
+      });
+      yield* service.setLookAround({ botId, enabled: true });
+
+      const result = yield* service.runLookAround({ botId, trigger: "manual" });
+      assert.equal(result.status, "succeeded");
+      assert.isAbove(result.suggestionIds.length, 0);
+
+      const listed = yield* service.listSuggestions({ botId });
+      const betaFinding = listed.suggestions.find((suggestion) =>
+        suggestion.title.includes("[Beta Repo] Review local Git workspace status"),
+      );
+      assert.isDefined(betaFinding);
+      assert.include(betaFinding?.evidence[0]?.label ?? "", "[Beta Repo]");
+    }).pipe(Effect.provide(testLayer({ extraProjects, gitStatusByCwd })));
   },
 );

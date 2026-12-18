@@ -109,19 +109,23 @@ const testLayer = (input?: {
   readonly nextThread?: ThreadId;
   readonly sourceThreadId?: ThreadId;
   readonly shell?: { current: ShellRecord | null };
+  readonly extraProjectIds?: ReadonlyArray<ProjectId>;
   readonly nonGitProject?: boolean;
+  readonly nonGitProjectIds?: ReadonlySet<ProjectId>;
   readonly scratchProject?: boolean;
   readonly waitForThread?: (input: {
     readonly threadId: ThreadId;
     readonly runId?: RunId;
   }) => Effect.Effect<unknown>;
 }) => {
+  const knownProjects = new Set<ProjectId>([projectId, ...(input?.extraProjectIds ?? [])]);
   const projects = Layer.mock(ProjectService.ProjectService)({
     getById: (id) =>
-      id === projectId
+      knownProjects.has(id)
         ? Effect.succeedSome({
-            id: projectId,
-            workspaceRoot: "/work/project",
+            id,
+            title: `Project ${id}`,
+            workspaceRoot: `/work/${id}`,
             defaultModelSelection: null,
             deletedAt: null,
           } as never)
@@ -132,7 +136,12 @@ const testLayer = (input?: {
     isScratchProject: () => Effect.succeed(input?.scratchProject ?? false),
   });
   const launch = Layer.mock(ThreadLaunchService.ThreadLaunchService)({
-    isNonGitProject: () => Effect.succeed(input?.nonGitProject ?? false),
+    isNonGitProject: (id) =>
+      Effect.succeed(
+        input?.nonGitProjectIds !== undefined
+          ? input.nonGitProjectIds.has(id)
+          : (input?.nonGitProject ?? false),
+      ),
     launch: (launched) =>
       Effect.sync(() => {
         const launchCount = input?.launches?.length ?? 0;
@@ -2164,6 +2173,156 @@ it.effect(
         assert.isDefined(steerRun);
         assert.equal(steerRun?.status, "succeeded");
         assert.isDefined(steerRun?.finishedAt);
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect(
+  "protects bot home chats from settle, snooze, and archive while allowing worker threads",
+  () =>
+    Effect.gen(function* () {
+      const workerThreadId = ThreadId.make("thread:worker-lifecycle");
+      const service = yield* BotService.BotService;
+      const store = yield* BotStore.BotStore;
+      yield* service.upsert(botInput);
+      yield* store.setHomeThread({ botId, threadId: homeThreadId, contextHash: "h" });
+      yield* store.recordThreadAssociation({
+        threadId: workerThreadId,
+        botId,
+        kind: "worker",
+      });
+
+      const protectedCommands = [
+        {
+          type: "thread.settle" as const,
+          commandId: CommandId.make("cmd-settle-home"),
+          threadId: homeThreadId,
+        },
+        {
+          type: "thread.archive" as const,
+          commandId: CommandId.make("cmd-archive-home"),
+          threadId: homeThreadId,
+        },
+        {
+          type: "thread.snooze" as const,
+          commandId: CommandId.make("cmd-snooze-home"),
+          threadId: homeThreadId,
+          snoozedUntil: "2026-12-31T00:00:00.000Z",
+        },
+      ];
+      for (const cmd of protectedCommands) {
+        const err = yield* service.prepareNativeThreadCommand(cmd).pipe(Effect.flip);
+        assert.equal(err.reason, "home_thread_protected");
+        assert.equal(err.botId, botId);
+      }
+
+      // Worker threads are NOT protected from settle/archive/snooze
+      const workerResult = yield* service.prepareNativeThreadCommand({
+        type: "thread.settle",
+        commandId: CommandId.make("cmd-settle-worker"),
+        threadId: workerThreadId,
+      });
+      assert.equal(workerResult.command.type, "thread.settle");
+      assert.isNull(workerResult.botContext);
+    }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect(
+  "validates managedProjectIds and launches butler mentions inside the source thread's project",
+  () =>
+    Effect.gen(function* () {
+      const projectB = ProjectId.make("project-b");
+      const projectNonGit = ProjectId.make("project-nongit");
+      const sourceThreadB = ThreadId.make("thread:source-b");
+      const launches: Array<CapturedLaunch> = [];
+      const shell = {
+        current: {
+          ...defaultShell(sourceThreadB),
+          projectId: projectB,
+        },
+      };
+      const layer = testLayer({
+        launches,
+        shell,
+        extraProjectIds: [projectB, projectNonGit],
+        nonGitProjectIds: new Set([projectNonGit]),
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* BotService.BotService;
+        // Unknown managedProjectId fails validation
+        const missing = yield* service
+          .upsert({
+            ...botInput,
+            managedProjectIds: [ProjectId.make("project-missing")],
+          })
+          .pipe(Effect.flip);
+        assert.equal(missing.reason, "project_not_found");
+
+        // Multi-project butler bot with worktree strategy
+        yield* service.upsert({
+          ...botInput,
+          managedProjectIds: [projectB, projectNonGit],
+          workspaceStrategy: { type: "worktree", baseRef: "main" },
+        });
+
+        // Mention from Project B launches worker inside Project B
+        const mentioned = yield* service.mention({
+          targetBotId: botId,
+          sourceThreadId: sourceThreadB,
+          text: "Review Project B PR",
+        });
+        assert.equal(mentioned.botId, botId);
+        assert.equal(launches.length, 1);
+        assert.equal(launches[0]?.projectId, projectB);
+
+        // Worktree availability is checked against sourceShell.projectId, not homeProjectId
+        shell.current = {
+          ...defaultShell(sourceThreadB),
+          projectId: projectNonGit,
+        };
+        const nonGitError = yield* service
+          .mention({
+            targetBotId: botId,
+            sourceThreadId: sourceThreadB,
+            text: "Try non-git project",
+          })
+          .pipe(Effect.flip);
+        assert.equal(nonGitError.reason, "worktree_unavailable");
+
+        // existing_worktree belongs to homeProjectId, so cross-project launches fall back to root
+        yield* service.upsert({
+          ...botInput,
+          managedProjectIds: [projectB],
+          workspaceStrategy: { type: "existing_worktree", worktreePath: "/tmp/home-wt" },
+        });
+        shell.current = {
+          ...defaultShell(sourceThreadB),
+          projectId: projectB,
+        };
+        yield* service.mention({
+          targetBotId: botId,
+          sourceThreadId: sourceThreadB,
+          text: "Cross-project existing worktree fallback",
+        });
+        assert.deepEqual(launches[1]?.projectId, projectB);
+        assert.deepEqual(launches[1]?.workspaceStrategy, { type: "root" });
+
+        // Home-project mentions keep the configured existing_worktree strategy
+        shell.current = {
+          ...defaultShell(sourceThreadB),
+          projectId,
+        };
+        yield* service.mention({
+          targetBotId: botId,
+          sourceThreadId: sourceThreadB,
+          text: "Home-project existing worktree kept",
+        });
+        assert.deepEqual(launches[2]?.projectId, projectId);
+        assert.deepEqual(launches[2]?.workspaceStrategy, {
+          type: "existing_worktree",
+          worktreePath: "/tmp/home-wt",
+        });
       }).pipe(Effect.provide(layer));
     }),
 );

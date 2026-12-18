@@ -41,6 +41,7 @@ import {
   BotUpkeepRunResult,
   BotUpkeepUndoResult,
   BotUpkeepView,
+  ProjectId,
   resolveBotReference,
   type Bot,
   type BotFollowUpPolicy,
@@ -107,6 +108,28 @@ export const parseFollowUpPolicyFlag = (
       detail: `'${value}' is not a valid follow-up policy (expected queue, steer, or inherit).`,
     }),
   );
+};
+
+const decodeProjectIdValue = Schema.decodeUnknownEffect(ProjectId);
+export const parseManagedProjectsFlag = (
+  value: string | undefined,
+): Effect.Effect<ReadonlyArray<ProjectId> | undefined, ThreadUsageError> => {
+  if (value === undefined) return Effect.undefined;
+  const parts = value
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  if (parts.length === 0) return Effect.succeed([]);
+  return Effect.forEach(
+    parts,
+    (part) =>
+      decodeProjectIdValue(part).pipe(
+        Effect.mapError(
+          () => new ThreadUsageError({ detail: `'${part}' is not a valid project id.` }),
+        ),
+      ),
+    { concurrency: 1 },
+  ).pipe(Effect.map((ids) => [...new Set(ids)]));
 };
 
 export const resolveCliBotReference = (
@@ -297,6 +320,11 @@ const botShowCommand = Command.make("show", {
         const slug = bot.slug === undefined ? "" : `  @${bot.slug}`;
         yield* Console.log(`${bot.id}${slug}  ${bot.name}`);
         yield* Console.log(`Project: ${bot.homeProjectId}`);
+        if (bot.allProjects === true) {
+          yield* Console.log("Scope: all projects");
+        } else if (bot.managedProjectIds !== undefined && bot.managedProjectIds.length > 0) {
+          yield* Console.log(`Managed projects: ${bot.managedProjectIds.join(", ")}`);
+        }
         yield* Console.log(
           `Runtime: ${bot.modelSelection.instanceId}/${bot.modelSelection.model}  ${bot.runtimeMode}/${bot.interactionMode}`,
         );
@@ -668,6 +696,14 @@ const botTemplateCreateCommand = Command.make("template-create", {
   ...projectLocationFlags,
   template: templateArgument,
   project: Flag.String("project").pipe(Flag.withDescription("Home project id.")),
+  projects: Flag.String("projects").pipe(
+    Flag.withDescription("Comma-separated additional managed project ids."),
+    Flag.optional,
+  ),
+  allProjects: Flag.Boolean("all-projects").pipe(
+    Flag.withDescription("Allow this bot to cover every local project."),
+    Flag.withDefault(false),
+  ),
   instance: Flag.String("instance").pipe(Flag.withDescription("Provider instance id.")),
   model: Flag.String("model").pipe(Flag.withDescription("Model slug.")),
   name: Flag.String("name").pipe(Flag.withDescription("Bot name."), Flag.optional),
@@ -686,6 +722,9 @@ const botTemplateCreateCommand = Command.make("template-create", {
       const slug = rawSlug === undefined ? undefined : yield* decodeBotSlugFlag(rawSlug);
       const rawAvatar = Option.getOrUndefined(flags.avatar);
       const avatar = rawAvatar === undefined ? undefined : yield* decodeBotAvatarFlag(rawAvatar);
+      const managedProjectIds = yield* parseManagedProjectsFlag(
+        Option.getOrUndefined(flags.projects),
+      );
       yield* withThreadTools(
         flags,
         Effect.fn("cli.bot.templateCreate")(function* (tools) {
@@ -694,6 +733,8 @@ const botTemplateCreateCommand = Command.make("template-create", {
             {
               templateId: flags.template,
               homeProjectId: flags.project,
+              ...(managedProjectIds === undefined ? {} : { managedProjectIds }),
+              ...(flags.allProjects ? { allProjects: true } : {}),
               modelSelection: { instanceId: flags.instance, model: flags.model },
               ...(name === undefined ? {} : { name }),
               ...(slug === undefined ? {} : { slug }),

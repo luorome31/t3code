@@ -18,6 +18,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -519,4 +520,26 @@ it.effect("sql: a subagent thread becomes a candidate once its parent is done", 
     });
     assert.deepEqual(new Set(yield* ids()), new Set([child, orphan]));
   }).pipe(Effect.provide(layerSql)),
+);
+
+it.effect(
+  "sql: excludes bot home threads from settlement candidates while keeping worker threads",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      const homeThread = yield* createThread("bot-home");
+      const workerThread = yield* createThread("bot-worker");
+
+      yield* sql`
+      INSERT INTO bot_threads (thread_id, bot_id, kind, updated_at)
+      VALUES
+        (${homeThread}, 'bot-1', 'home', ${DateTime.formatIso(now)}),
+        (${workerThread}, 'bot-1', 'worker', ${DateTime.formatIso(now)})
+    `;
+
+      const candidateIds = (yield* store.getSettlementCandidates()).map((row) => row.id);
+      assert.deepEqual(candidateIds, [workerThread]);
+      assert.deepEqual(yield* store.getSettlementCandidates(homeThread), []);
+    }).pipe(Effect.provide(layerSql)),
 );

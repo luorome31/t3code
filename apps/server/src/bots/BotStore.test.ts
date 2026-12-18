@@ -11,6 +11,7 @@ import {
   MessageId,
   ProjectId,
   ProviderInstanceId,
+  RuntimeRequestId,
   ScheduledTaskId,
   ThreadId,
   isBotError,
@@ -1382,5 +1383,104 @@ it.effect(
         },
       ]);
       assert.lengthOf(yield* readTask("task-mig-group-keep"), 0);
+    }).pipe(Effect.provide(layerStore)),
+);
+
+it.effect(
+  "persists multi-project butler scope inside __t3BotIdentity, allows covered cross-bot handoffs, and projects item replies",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* BotStore.BotStore;
+      const p2 = ProjectId.make("project-2");
+      const p3 = ProjectId.make("project-3");
+      const butlerId = BotId.make("bot-butler");
+      const specialistId = BotId.make("bot-specialist-p2");
+
+      const created = yield* store.upsert({
+        ...botInput,
+        id: butlerId,
+        name: "Butler",
+        managedProjectIds: [botInput.homeProjectId, p2, p2],
+        allProjects: true,
+        settings: { customFlag: true },
+      });
+      assert.deepEqual(created.bot.managedProjectIds, [p2]);
+      assert.equal(created.bot.allProjects, true);
+      assert.deepEqual(created.bot.settings, { customFlag: true });
+
+      // Preserves scope on update when omitted
+      const preserved = yield* store.upsert({
+        ...botInput,
+        id: butlerId,
+        name: "Butler Renamed",
+      });
+      assert.deepEqual(preserved.bot.managedProjectIds, [p2]);
+      assert.equal(preserved.bot.allProjects, true);
+
+      // Clears scope on null/false
+      const cleared = yield* store.upsert({
+        ...botInput,
+        id: butlerId,
+        name: "Butler Scoped",
+        managedProjectIds: null,
+        allProjects: false,
+      });
+      assert.isUndefined(cleared.bot.managedProjectIds);
+      assert.isUndefined(cleared.bot.allProjects);
+
+      // Re-enable managedProjectIds: [p2] and verify cross-bot handoff to a P2 specialist works
+      yield* store.upsert({
+        ...botInput,
+        id: butlerId,
+        name: "Butler Multi",
+        managedProjectIds: [p2],
+      });
+      yield* store.upsert({
+        ...botInput,
+        id: specialistId,
+        name: "P2 Specialist",
+        homeProjectId: p2,
+      });
+      const itemId = BotItemId.make("item-multi-1");
+      yield* store.upsertItem({
+        botId: butlerId,
+        id: itemId,
+        title: "Investigate P2",
+        status: "needs_you",
+        waitingReason: "Approve check?",
+      });
+      yield* store.completeItemReply({
+        itemId,
+        clientRequestId: "reply-req-1",
+        text: "Go ahead",
+        payload: { resolvedRuntimeRequestId: RuntimeRequestId.make("req-99") },
+      });
+      const handedOff = yield* store.handoffItem({
+        itemId,
+        to: "bot",
+        targetBotId: specialistId,
+        note: "Take over P2",
+      });
+      assert.equal(handedOff.item.botId, specialistId);
+
+      // listItems for the new owning bot includes the earlier reply on the handed-off item
+      const listed = yield* store.listItems({ botId: specialistId });
+      assert.equal(listed.items.length, 1);
+      assert.equal(listed.replies?.length, 1);
+      assert.equal(listed.replies?.[0]?.text, "Go ahead");
+      assert.equal(listed.replies?.[0]?.resolvedRuntimeRequestId, RuntimeRequestId.make("req-99"));
+
+      // Uncovered project still fails with project_mismatch
+      const p3BotId = BotId.make("bot-p3");
+      yield* store.upsert({
+        ...botInput,
+        id: p3BotId,
+        name: "P3 Only",
+        homeProjectId: p3,
+      });
+      const mismatch = yield* store
+        .handoffItem({ itemId, to: "bot", targetBotId: p3BotId })
+        .pipe(Effect.flip);
+      assert.equal(mismatch.reason, "project_mismatch");
     }).pipe(Effect.provide(layerStore)),
 );

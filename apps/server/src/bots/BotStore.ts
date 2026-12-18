@@ -24,7 +24,9 @@ import {
   ModelSelection,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   OrchestrationV2UserInputQuestion,
+  ProjectId,
   ProviderApprovalOption,
+  botCoversProject,
   botItemValidationMessage,
   botModelSelectionEquals,
   isBotError,
@@ -55,6 +57,7 @@ import {
   type BotItemHandoffResult,
   type BotItemListInput,
   type BotItemListResult,
+  type BotItemReplyRecord,
   BotItemReplyResult,
   type BotItemRequestKind,
   type BotItemRequestState,
@@ -188,6 +191,15 @@ interface BotHandoffRow {
   readonly target_thread_id?: string | null;
   readonly delivered_at?: string | null;
   readonly note: string | null;
+  readonly created_at: string;
+}
+
+interface BotItemReplyRow {
+  readonly reply_id: string;
+  readonly item_id: string;
+  readonly bot_id: string;
+  readonly text: string;
+  readonly result_json: string;
   readonly created_at: string;
 }
 
@@ -357,6 +369,22 @@ const BOT_IDENTITY_SETTINGS_KEY = "__t3BotIdentity";
 const BOT_IMPORT_STATE_FILE = "import-state.json";
 const decodeBotSlugOption = Schema.decodeUnknownOption(BotSlug);
 const decodeBotAvatarOption = Schema.decodeUnknownOption(BotAvatar);
+const decodeManagedProjectIdsOption = Schema.decodeUnknownOption(Schema.Array(ProjectId));
+
+const normalizeManagedProjectIds = (
+  homeProjectId: ProjectId,
+  projectIds: ReadonlyArray<ProjectId> | undefined,
+): ReadonlyArray<ProjectId> | undefined => {
+  if (projectIds === undefined || projectIds.length === 0) return undefined;
+  const deduped: Array<ProjectId> = [];
+  const seen = new Set<ProjectId>([homeProjectId]);
+  for (const projectId of projectIds) {
+    if (seen.has(projectId)) continue;
+    seen.add(projectId);
+    deduped.push(projectId);
+  }
+  return deduped.length > 0 ? deduped : undefined;
+};
 
 const extractIdentityFromSettings = (
   rawSettings: BotSettings,
@@ -364,6 +392,8 @@ const extractIdentityFromSettings = (
   readonly settings: BotSettings;
   readonly slug?: BotSlug;
   readonly avatar?: BotAvatar;
+  readonly managedProjectIds?: ReadonlyArray<ProjectId>;
+  readonly allProjects?: boolean;
 } => {
   const identityRaw = rawSettings[BOT_IDENTITY_SETTINGS_KEY];
   const settings: Record<string, BotSettings[string]> = {};
@@ -377,25 +407,40 @@ const extractIdentityFromSettings = (
   const identity = identityRaw as Record<string, unknown>;
   const decodedSlug = decodeBotSlugOption(identity.slug);
   const decodedAvatar = decodeBotAvatarOption(identity.avatar);
+  const decodedManagedProjectIds = decodeManagedProjectIdsOption(identity.managedProjectIds);
+  const allProjects = identity.allProjects === true ? true : undefined;
   return {
     settings,
     ...(decodedSlug._tag === "Some" ? { slug: decodedSlug.value } : {}),
     ...(decodedAvatar._tag === "Some" ? { avatar: decodedAvatar.value } : {}),
+    ...(decodedManagedProjectIds._tag === "Some" && decodedManagedProjectIds.value.length > 0
+      ? { managedProjectIds: decodedManagedProjectIds.value }
+      : {}),
+    ...(allProjects === true ? { allProjects: true } : {}),
   };
 };
 
 const embedIdentityIntoSettings = (
   rawSettings: BotSettings,
-  identity: { readonly slug?: BotSlug; readonly avatar?: BotAvatar },
+  identity: {
+    readonly slug?: BotSlug;
+    readonly avatar?: BotAvatar;
+    readonly managedProjectIds?: ReadonlyArray<ProjectId>;
+    readonly allProjects?: boolean;
+  },
 ): BotSettings => {
   const cleaned: Record<string, BotSettings[string]> = {};
   for (const [key, value] of Object.entries(rawSettings)) {
     if (key === BOT_IDENTITY_SETTINGS_KEY) continue;
     cleaned[key] = value;
   }
-  const payload: Record<string, string> = {};
+  const payload: Record<string, BotSettings[string]> = {};
   if (identity.slug !== undefined) payload.slug = identity.slug;
   if (identity.avatar !== undefined) payload.avatar = identity.avatar;
+  if (identity.managedProjectIds !== undefined && identity.managedProjectIds.length > 0) {
+    payload.managedProjectIds = [...identity.managedProjectIds];
+  }
+  if (identity.allProjects === true) payload.allProjects = true;
   if (Object.keys(payload).length > 0) {
     cleaned[BOT_IDENTITY_SETTINGS_KEY] = payload;
   }
@@ -452,6 +497,9 @@ const encodeItemReplyResultJson = Schema.encodeEffect(Schema.fromJsonString(BotI
 const decodeItemReplyResultJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(BotItemReplyResult),
 );
+const decodeItemReplyResultOption = Schema.decodeUnknownOption(
+  Schema.fromJsonString(BotItemReplyResult),
+);
 const encodeApprovalOptionsJson = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Array(ProviderApprovalOption)),
 );
@@ -504,6 +552,20 @@ const toHandoff = (row: BotHandoffRow): BotHandoff => ({
   ...(row.note === null ? {} : { note: row.note }),
   createdAt: row.created_at,
 });
+
+const toItemReplyRecord = (row: BotItemReplyRow): BotItemReplyRecord => {
+  const decoded = decodeItemReplyResultOption(row.result_json);
+  const resolvedRuntimeRequestId =
+    decoded._tag === "Some" ? decoded.value.resolvedRuntimeRequestId : undefined;
+  return {
+    id: row.reply_id,
+    itemId: row.item_id as BotItemId,
+    botId: row.bot_id as BotId,
+    text: row.text,
+    ...(resolvedRuntimeRequestId === undefined ? {} : { resolvedRuntimeRequestId }),
+    createdAt: row.created_at,
+  };
+};
 
 const decodeRunRow = Effect.fnUntraced(
   function* (row: BotRunRow) {
@@ -671,6 +733,7 @@ export class BotStore extends Context.Service<
         readonly queued?: boolean;
         readonly commandId?: CommandId;
         readonly targetThreadId?: ThreadId;
+        readonly effectiveProjectId?: ProjectId;
       },
     ) => Effect.Effect<BotItemHandoffResult, BotError>;
     readonly findHandoff: (input: {
@@ -1031,14 +1094,24 @@ const make = Effect.gen(function* () {
       const modelSelection = yield* decodeModelSelectionJson(row.model_selection_json);
       const workspaceStrategy = yield* decodeWorkspaceStrategyJson(row.workspace_strategy_json);
       const rawSettings = yield* decodeSettingsJson(row.settings_json);
-      const { settings, slug, avatar } = extractIdentityFromSettings(rawSettings);
+      const { settings, slug, avatar, managedProjectIds, allProjects } =
+        extractIdentityFromSettings(rawSettings);
+      const homeProjectId = row.home_project_id as ProjectId;
+      const normalizedManagedProjectIds = normalizeManagedProjectIds(
+        homeProjectId,
+        managedProjectIds,
+      );
       return {
         id: row.bot_id as BotId,
         name: row.name,
         ...(slug === undefined ? {} : { slug }),
         ...(avatar === undefined ? {} : { avatar }),
         purpose: row.purpose,
-        homeProjectId: row.home_project_id as Bot["homeProjectId"],
+        homeProjectId,
+        ...(normalizedManagedProjectIds === undefined
+          ? {}
+          : { managedProjectIds: normalizedManagedProjectIds }),
+        ...(allProjects === true ? { allProjects: true } : {}),
         modelSelection,
         runtimeMode: row.runtime_mode as Bot["runtimeMode"],
         interactionMode: row.interaction_mode as Bot["interactionMode"],
@@ -1219,6 +1292,20 @@ const make = Effect.gen(function* () {
           const followUpPolicy = input.followUpPolicy ?? existing?.followUpPolicy;
           const avatar: BotAvatar | undefined =
             input.avatar === null ? undefined : (input.avatar ?? existing?.avatar);
+          const managedProjectIds: ReadonlyArray<ProjectId> | undefined =
+            input.managedProjectIds === null
+              ? undefined
+              : input.managedProjectIds !== undefined
+                ? normalizeManagedProjectIds(input.homeProjectId, input.managedProjectIds)
+                : normalizeManagedProjectIds(input.homeProjectId, existing?.managedProjectIds);
+          const allProjects: boolean | undefined =
+            input.allProjects === null || input.allProjects === false
+              ? undefined
+              : input.allProjects === true
+                ? true
+                : existing?.allProjects === true
+                  ? true
+                  : undefined;
           const requestedSlug: BotSlug | null | undefined = input.slug;
           const modelSelectionJson = yield* encodeModelSelectionJson(input.modelSelection);
           const workspaceStrategyJson = yield* encodeWorkspaceStrategyJson(input.workspaceStrategy);
@@ -1262,6 +1349,8 @@ const make = Effect.gen(function* () {
                 ...(avatar === undefined ? {} : { avatar }),
                 purpose: input.purpose,
                 homeProjectId: input.homeProjectId,
+                ...(managedProjectIds === undefined ? {} : { managedProjectIds }),
+                ...(allProjects === true ? { allProjects: true } : {}),
                 modelSelection: input.modelSelection,
                 runtimeMode: input.runtimeMode,
                 interactionMode: input.interactionMode,
@@ -1278,6 +1367,8 @@ const make = Effect.gen(function* () {
               const storedSettings = embedIdentityIntoSettings(publicSettings, {
                 slug: resolvedSlug,
                 ...(avatar === undefined ? {} : { avatar }),
+                ...(managedProjectIds === undefined ? {} : { managedProjectIds }),
+                ...(allProjects === true ? { allProjects: true } : {}),
               });
               const settingsJson = yield* encodeSettingsJson(storedSettings);
               yield* sql`
@@ -2024,6 +2115,22 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => storageError(cause, botId)),
     );
 
+  const selectItemReplyRows = (botId?: BotId) =>
+    sql<BotItemReplyRow>`
+      SELECT reply_id, item_id, bot_id, text, result_json, created_at
+      FROM bot_item_replies
+      ${
+        botId === undefined
+          ? sql``
+          : sql`WHERE item_id IN (SELECT item_id FROM bot_items WHERE bot_id = ${botId})`
+      }
+      ORDER BY created_at DESC, reply_id DESC
+      LIMIT 200
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => storageError(cause, botId)),
+    );
+
   const listItems = Effect.fn("BotStore.listItems")(
     function* (input: BotItemListInput) {
       if (input.botId !== undefined) yield* readBot(input.botId);
@@ -2054,7 +2161,8 @@ const make = Effect.gen(function* () {
       );
       const items = yield* Effect.forEach(rows, toItem, { concurrency: 1 });
       const handoffs = (yield* selectHandoffRows(input.botId)).map(toHandoff);
-      return { items, handoffs } satisfies BotItemListResult;
+      const replies = (yield* selectItemReplyRows(input.botId)).map(toItemReplyRecord);
+      return { items, handoffs, replies } satisfies BotItemListResult;
     },
     (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
   );
@@ -2272,6 +2380,7 @@ const make = Effect.gen(function* () {
         readonly queued?: boolean;
         readonly commandId?: CommandId;
         readonly targetThreadId?: ThreadId;
+        readonly effectiveProjectId?: ProjectId;
       },
     ) {
       if (input.to === "user" && input.targetBotId !== undefined) {
@@ -2329,7 +2438,12 @@ const make = Effect.gen(function* () {
           }
           if (input.to === "bot" && input.targetBotId !== undefined) {
             const targetBot = yield* readBot(input.targetBotId);
-            if (targetBot.homeProjectId !== fromBot.homeProjectId) {
+            const compatible =
+              options?.effectiveProjectId !== undefined
+                ? botCoversProject(targetBot, options.effectiveProjectId)
+                : botCoversProject(targetBot, fromBot.homeProjectId) ||
+                  botCoversProject(fromBot, targetBot.homeProjectId);
+            if (!compatible) {
               return yield* new BotError({ reason: "project_mismatch", botId: current.botId });
             }
           }

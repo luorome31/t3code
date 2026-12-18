@@ -2091,7 +2091,10 @@ export const layerWsRpc = (
                           },
                         );
                         const prepared =
-                          withProvenance.type === "message.dispatch"
+                          withProvenance.type === "message.dispatch" ||
+                          withProvenance.type === "thread.settle" ||
+                          withProvenance.type === "thread.archive" ||
+                          withProvenance.type === "thread.snooze"
                             ? yield* bots.prepareNativeThreadCommand(withProvenance)
                             : { command: withProvenance, botContext: null };
                         const result = yield* ThreadMessageIntake.dispatchCommand(

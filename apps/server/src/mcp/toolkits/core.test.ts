@@ -1,4 +1,5 @@
 import * as BotService from "../../bots/BotService.ts";
+import * as BotStore from "../../bots/BotStore.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -1739,4 +1740,86 @@ it.effect(
       ),
     );
   },
+);
+
+it.effect("t3_thread_organize refuses settle, snooze, and archive on a bot home thread", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const homeThreadId = ThreadId.make("bot-home-thread");
+    const workerThreadId = ThreadId.make("bot-worker-thread");
+    const call = (args: Record<string, unknown>) =>
+      server
+        .callTool({ name: "t3_thread_organize", arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+
+    for (const args of [
+      { action: "settle", threadId: homeThreadId },
+      { action: "snooze", threadId: homeThreadId, snoozedUntil: "2026-12-31T00:00:00.000Z" },
+      { action: "archive", threadId: homeThreadId },
+    ]) {
+      const result = yield* call(args);
+      expect(declaredFailure(result)).toMatchObject({
+        code: "invalid_request",
+        message:
+          "A bot's home chat stays open permanently and cannot be settled, snoozed, or archived.",
+      });
+    }
+
+    const pinned = yield* call({ action: "pin", threadId: homeThreadId });
+    expect(pinned.isError).toBe(false);
+
+    const settledWorker = yield* call({ action: "settle", threadId: workerThreadId });
+    expect(settledWorker.isError).toBe(false);
+  }).pipe(
+    Effect.provide(
+      layerThreadToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(BotStore.BotStore)({
+            findThreadAssociation: (threadId) =>
+              Effect.succeed(
+                threadId === ThreadId.make("bot-home-thread")
+                  ? ({
+                      botId: "bot-1",
+                      threadId,
+                      kind: "home",
+                      updatedAt: "2026-10-18T00:00:00.000Z",
+                    } as never)
+                  : ({
+                      botId: "bot-1",
+                      threadId,
+                      kind: "worker",
+                      updatedAt: "2026-10-18T00:00:00.000Z",
+                    } as never),
+              ),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (threadId) =>
+              Effect.succeed({
+                id: threadId,
+                projectId: "proj-1",
+                deletedAt: null,
+              } as never),
+            getProjectThreadRecords: ({ threadId }) =>
+              Effect.succeed({
+                thread: {
+                  id: threadId,
+                  projectId: "proj-1",
+                  deletedAt: null,
+                },
+              } as never),
+            listActiveShellIndex: () => Effect.succeed([]),
+            settleThread: () => Effect.succeed({ sequence: 2 } as never),
+            dispatch: () => Effect.succeed({ sequence: 3 } as never),
+          }),
+        ),
+      ),
+    ),
+  ),
 );

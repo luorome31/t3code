@@ -11,6 +11,7 @@ import {
   CommandId,
   MessageId,
   ScheduledTaskId,
+  botCoversProject,
   botItemValidationMessage,
   botModelSelectionEquals,
   isBotError,
@@ -190,6 +191,7 @@ import { isValidBotSkillName } from "./skills.ts";
 import { findBotTemplate, templatePreview, templateSummary, BOT_TEMPLATES } from "./templates.ts";
 
 const LOOK_AROUND_MAX_SUGGESTIONS = 10;
+const LOOK_AROUND_MAX_PROJECTS = 8;
 const LOOK_AROUND_MAX_WORKTREES = 8;
 const LOOK_AROUND_MAX_THREADS = 12;
 const LOOK_AROUND_MAX_TASKS = 5;
@@ -1231,13 +1233,27 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const resolveProjectWorkspaceStrategy = (
+    bot: Pick<Bot, "homeProjectId" | "workspaceStrategy">,
+    targetProjectId: ProjectId,
+  ): Bot["workspaceStrategy"] => {
+    if (
+      targetProjectId !== bot.homeProjectId &&
+      bot.workspaceStrategy.type === "existing_worktree"
+    ) {
+      return { type: "root" };
+    }
+    return bot.workspaceStrategy;
+  };
+
   const assertWorktreeAvailable = Effect.fn("BotService.assertWorktreeAvailable")(function* (
     bot: Bot,
+    projectId: ProjectId = bot.homeProjectId,
   ) {
     if (bot.workspaceStrategy.type !== "worktree") return;
     const unavailable =
-      (yield* managedFolders.isScratchProject(bot.homeProjectId)) ||
-      (yield* threadLaunch.isNonGitProject(bot.homeProjectId));
+      (yield* managedFolders.isScratchProject(projectId)) ||
+      (yield* threadLaunch.isNonGitProject(projectId));
     if (unavailable) {
       return yield* new BotError({ reason: "worktree_unavailable", botId: bot.id });
     }
@@ -1353,6 +1369,14 @@ const make = Effect.gen(function* () {
           : BotId.make(`bot-${(yield* hashKey(key)).slice(0, 32)}`);
     }
     yield* validateHomeProject(botId, input.homeProjectId);
+    if (input.managedProjectIds !== undefined && input.managedProjectIds !== null) {
+      const seen = new Set<ProjectId>([input.homeProjectId]);
+      for (const projectId of input.managedProjectIds) {
+        if (seen.has(projectId)) continue;
+        seen.add(projectId);
+        yield* validateHomeProject(botId, projectId);
+      }
+    }
     return yield* sendLocks.withLock(
       botId,
       Effect.gen(function* () {
@@ -1935,11 +1959,45 @@ const make = Effect.gen(function* () {
     return false;
   });
 
+  const resolveItemThreadProjectId = Effect.fnUntraced(function* (
+    item: Pick<BotItem, "sourceThreadId" | "workerThreadId">,
+  ) {
+    for (const threadId of [item.sourceThreadId, item.workerThreadId]) {
+      if (threadId === undefined) continue;
+      const shell = yield* threadManagement
+        .getThreadShell(threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (shell !== null && shell.deletedAt === null) {
+        return shell.projectId;
+      }
+    }
+    return null;
+  });
+
+  const resolveHandoffProjectId = Effect.fnUntraced(function* (
+    item: Pick<BotItem, "sourceThreadId" | "workerThreadId">,
+    fromBot: Bot,
+    targetBot: Bot,
+  ) {
+    const threadProjectId = yield* resolveItemThreadProjectId(item);
+    if (threadProjectId !== null) {
+      return botCoversProject(targetBot, threadProjectId) ? threadProjectId : null;
+    }
+    if (botCoversProject(targetBot, fromBot.homeProjectId)) {
+      return fromBot.homeProjectId;
+    }
+    if (botCoversProject(fromBot, targetBot.homeProjectId)) {
+      return targetBot.homeProjectId;
+    }
+    return null;
+  });
+
   const launchCrossBotHandoffWorker = Effect.fn("BotService.launchCrossBotHandoffWorker")(
     function* (input: {
       readonly item: BotItem;
       readonly fromBot: Bot;
       readonly targetBot: Bot;
+      readonly projectId: ProjectId;
       readonly note: string | undefined;
       readonly commandId: CommandId;
       readonly options?: BotSendOptions;
@@ -1947,7 +2005,7 @@ const make = Effect.gen(function* () {
       if (!(yield* botsEnabled())) {
         return yield* new BotError({ reason: "bots_disabled", botId: input.targetBot.id });
       }
-      yield* assertWorktreeAvailable(input.targetBot);
+      yield* assertWorktreeAvailable(input.targetBot, input.projectId);
       const snapshot = yield* store.contextSnapshot(input.targetBot.id);
       const formatted = formatBotContextWithinLimit(
         snapshot,
@@ -1962,12 +2020,12 @@ const make = Effect.gen(function* () {
       const launched = yield* threadLaunch
         .launch({
           commandId: input.commandId,
-          projectId: input.targetBot.homeProjectId,
+          projectId: input.projectId,
           title: input.targetBot.name.slice(0, 80),
           modelSelection: input.targetBot.modelSelection,
           runtimeMode,
           interactionMode,
-          workspaceStrategy: input.targetBot.workspaceStrategy,
+          workspaceStrategy: resolveProjectWorkspaceStrategy(input.targetBot, input.projectId),
           initialMessage: {
             messageId,
             ...(input.item.sourceThreadId === undefined
@@ -2017,7 +2075,7 @@ const make = Effect.gen(function* () {
         yield* trackRunOutcomeBestEffort({
           botId: input.targetBot.id,
           commandId: input.commandId,
-          projectId: input.targetBot.homeProjectId,
+          projectId: input.projectId,
           threadId: launched.threadId,
           messageId,
           runId: run.id,
@@ -2064,11 +2122,11 @@ const make = Effect.gen(function* () {
       }
       const fromBot = yield* store.find(record.fromBotId);
       const targetBot = yield* store.find(record.targetBotId);
-      if (
-        fromBot === null ||
-        targetBot === null ||
-        targetBot.homeProjectId !== fromBot.homeProjectId
-      ) {
+      const targetProjectId =
+        fromBot === null || targetBot === null
+          ? null
+          : yield* resolveHandoffProjectId(current, fromBot, targetBot);
+      if (fromBot === null || targetBot === null || targetProjectId === null) {
         yield* store.markQueuedHandoffStatus({
           handoffId: record.handoff.id,
           status: "failed",
@@ -2079,6 +2137,7 @@ const make = Effect.gen(function* () {
         item: current,
         fromBot,
         targetBot,
+        projectId: targetProjectId,
         note: record.handoff.note,
         commandId: record.commandId,
         ...(options === undefined ? {} : { options }),
@@ -2179,12 +2238,14 @@ const make = Effect.gen(function* () {
           return yield* new BotError({ reason: "not_found", botId: current.botId });
         }
         let targetBot: Bot | null = null;
+        let handoffProjectId: ProjectId | null = null;
         if (input.to === "bot" && input.targetBotId !== undefined) {
           targetBot = yield* store.find(input.targetBotId);
           if (targetBot === null) {
             return yield* new BotError({ reason: "not_found", botId: input.targetBotId });
           }
-          if (targetBot.homeProjectId !== fromBot.homeProjectId) {
+          handoffProjectId = yield* resolveHandoffProjectId(current, fromBot, targetBot);
+          if (handoffProjectId === null) {
             return yield* new BotError({ reason: "project_mismatch", botId: current.botId });
           }
         }
@@ -2200,13 +2261,18 @@ const make = Effect.gen(function* () {
           trimmedNote === undefined || trimmedNote.length === 0 ? undefined : trimmedNote;
 
         if (isCrossBot && targetBot !== null) {
+          const targetProjectId = handoffProjectId ?? targetBot.homeProjectId;
           const stableKey =
             input.clientRequestId === undefined
               ? yield* random.uuidV4()
               : yield* hashKey(`bot-item-handoff:${input.itemId}:${input.clientRequestId}`);
           const commandId = CommandId.make(`bot-item-handoff:${stableKey.slice(0, 32)}`);
           if (yield* hasActiveRunForItem(current)) {
-            const queuedResult = yield* store.handoffItem(input, { queued: true, commandId });
+            const queuedResult = yield* store.handoffItem(input, {
+              queued: true,
+              commandId,
+              effectiveProjectId: targetProjectId,
+            });
             // If the old run finished right before we persisted the queued handoff, deliver now.
             if (!(yield* hasActiveRunForItem(queuedResult.item))) {
               const delivered = yield* deliverQueuedHandoffUnlocked(
@@ -2226,6 +2292,7 @@ const make = Effect.gen(function* () {
             item: current,
             fromBot,
             targetBot,
+            projectId: targetProjectId,
             note,
             commandId,
             ...(options === undefined ? {} : { options }),
@@ -2234,6 +2301,7 @@ const make = Effect.gen(function* () {
             queued: false,
             commandId,
             targetThreadId: launched.threadId,
+            effectiveProjectId: targetProjectId,
           });
           yield* syncItemRequestAssociation(result.item).pipe(Effect.ignore);
           return { ...result, send: launched.send } satisfies BotItemHandoffResult;
@@ -2306,7 +2374,7 @@ const make = Effect.gen(function* () {
       shell === null ||
       shell.deletedAt !== null ||
       shell.archivedAt !== null ||
-      shell.projectId !== bot.homeProjectId
+      !botCoversProject(bot, shell.projectId)
     ) {
       return null;
     }
@@ -2326,7 +2394,7 @@ const make = Effect.gen(function* () {
     );
     const sent = yield* threadManagement
       .sendToThread({
-        projectId: bot.homeProjectId,
+        projectId: shell.projectId,
         commandId,
         threadId: workerThreadId,
         messageId,
@@ -2355,7 +2423,7 @@ const make = Effect.gen(function* () {
     yield* trackRunOutcomeBestEffort({
       botId: bot.id,
       commandId,
-      projectId: bot.homeProjectId,
+      projectId: shell.projectId,
       threadId: workerThreadId,
       messageId,
       runId: sent.run.id,
@@ -2496,22 +2564,134 @@ const make = Effect.gen(function* () {
           if (text.length === 0 && input.resume !== true) return yield* invalidReply;
           const sentToWorker = yield* sendItemReplyToWorker(item, text, input.clientRequestId);
           let sent: BotSendResult;
+          let launchedReplacementWorkerThreadId: ThreadId | undefined;
           if (sentToWorker !== null) {
             sent = sentToWorker;
           } else {
-            sent = yield* sendUnlocked(
-              {
-                botId: item.botId,
-                text: itemReplyPrompt(item, text),
-                ...(input.clientRequestId === undefined
+            const bot = yield* store.find(item.botId);
+            const sourceShell =
+              bot !== null && item.sourceThreadId !== undefined
+                ? yield* threadManagement
+                    .getThreadShell(item.sourceThreadId)
+                    .pipe(Effect.orElseSucceed(() => null))
+                : null;
+            if (
+              bot !== null &&
+              sourceShell !== null &&
+              sourceShell.deletedAt === null &&
+              sourceShell.projectId !== bot.homeProjectId &&
+              botCoversProject(bot, sourceShell.projectId)
+            ) {
+              const targetProjectId = sourceShell.projectId;
+              yield* assertWorktreeAvailable(bot, targetProjectId);
+              const snapshot = yield* store.contextSnapshot(bot.id);
+              const formatted = formatBotContextWithinLimit(snapshot, itemReplyPrompt(item, text));
+              if (formatted === null) {
+                return yield* new BotError({ reason: "context_too_large", botId: bot.id });
+              }
+              const stableKey =
+                input.clientRequestId === undefined
+                  ? null
+                  : yield* hashKey(`bot-item-resume:${item.id}:${input.clientRequestId}`);
+              const messageId = MessageId.make(
+                stableKey === null
+                  ? `bot-message:${yield* random.uuidV4()}`
+                  : `bot-message:${stableKey.slice(0, 32)}`,
+              );
+              const commandId = CommandId.make(
+                stableKey === null
+                  ? `bot-item-resume:${yield* random.uuidV4()}`
+                  : `bot-item-resume:${stableKey.slice(0, 32)}`,
+              );
+              const launched = yield* threadLaunch
+                .launch({
+                  commandId,
+                  projectId: targetProjectId,
+                  title: bot.name.slice(0, 80),
+                  modelSelection: bot.modelSelection,
+                  runtimeMode: bot.runtimeMode,
+                  interactionMode: bot.interactionMode,
+                  workspaceStrategy: resolveProjectWorkspaceStrategy(bot, targetProjectId),
+                  initialMessage: {
+                    messageId,
+                    ...(item.sourceThreadId === undefined
+                      ? {}
+                      : { senderThreadId: item.sourceThreadId }),
+                    text: formatted.text,
+                    attachments: [],
+                  },
+                  createdBy: "user",
+                  creationSource: "web",
+                })
+                .pipe(
+                  Effect.mapError((cause) =>
+                    isBotError(cause)
+                      ? cause
+                      : new BotError({ reason: "send_failed", botId: bot.id, cause }),
+                  ),
+                );
+              yield* store.recordThreadAssociation({
+                threadId: launched.threadId,
+                botId: bot.id,
+                kind: "worker",
+                contextHash: snapshot.hash,
+                sourceThreadId: item.sourceThreadId ?? null,
+              });
+              const run = launched.projection.runs.toSorted(
+                (left, right) => right.ordinal - left.ordinal,
+              )[0];
+              yield* recordRunBestEffort({
+                botId: bot.id,
+                itemId: item.id,
+                sourceKind: "manual",
+                sourceMessageId: messageId,
+                ...(item.sourceThreadId === undefined
                   ? {}
-                  : { clientRequestId: input.clientRequestId }),
-              },
-              undefined,
-              { sourceKind: "manual", itemId: item.id },
-            );
+                  : { sourceThreadId: item.sourceThreadId }),
+                commandId,
+                threadId: launched.threadId,
+                modelSelection: bot.modelSelection,
+                contextHash: snapshot.hash,
+                status: mapRunStatus(run?.status ?? "queued"),
+                startedAt: yield* nowIso,
+              });
+              if (run === undefined) {
+                yield* finishMissingRun({ botId: bot.id, commandId });
+              } else {
+                yield* trackRunOutcomeBestEffort({
+                  botId: bot.id,
+                  commandId,
+                  projectId: targetProjectId,
+                  threadId: launched.threadId,
+                  messageId,
+                  runId: run.id,
+                });
+              }
+              launchedReplacementWorkerThreadId = launched.threadId;
+              sent = {
+                botId: bot.id,
+                threadId: launched.threadId,
+                messageId,
+                runId: run?.id ?? null,
+                status: run?.status ?? "queued",
+                delivery: "started",
+              } satisfies BotSendResult;
+            } else {
+              sent = yield* sendUnlocked(
+                {
+                  botId: item.botId,
+                  text: itemReplyPrompt(item, text),
+                  ...(input.clientRequestId === undefined
+                    ? {}
+                    : { clientRequestId: input.clientRequestId }),
+                },
+                undefined,
+                { sourceKind: "manual", itemId: item.id },
+              );
+            }
           }
-          const workerThreadId = sentToWorker === null ? undefined : sentToWorker.threadId;
+          const workerThreadId =
+            sentToWorker !== null ? sentToWorker.threadId : launchedReplacementWorkerThreadId;
           return yield* store.completeItemReply({
             itemId: item.id,
             ...(input.clientRequestId === undefined
@@ -2544,10 +2724,11 @@ const make = Effect.gen(function* () {
     if (sourceShell === null || sourceShell.deletedAt !== null) {
       return yield* new BotError({ reason: "source_thread_not_found", botId: bot.id });
     }
-    if (sourceShell.projectId !== bot.homeProjectId) {
+    if (!botCoversProject(bot, sourceShell.projectId)) {
       return yield* new BotError({ reason: "project_mismatch", botId: bot.id });
     }
-    yield* assertWorktreeAvailable(bot);
+    const targetProjectId = sourceShell.projectId;
+    yield* assertWorktreeAvailable(bot, targetProjectId);
     const snapshot = yield* store.contextSnapshot(bot.id);
     const formatted = formatBotContextWithinLimit(snapshot, input.text);
     if (formatted === null) {
@@ -2604,12 +2785,12 @@ const make = Effect.gen(function* () {
     const launched = yield* threadLaunch
       .launch({
         commandId,
-        projectId: bot.homeProjectId,
+        projectId: targetProjectId,
         title: bot.name.slice(0, 80),
         modelSelection: bot.modelSelection,
         runtimeMode,
         interactionMode,
-        workspaceStrategy: bot.workspaceStrategy,
+        workspaceStrategy: resolveProjectWorkspaceStrategy(bot, targetProjectId),
         initialMessage: {
           messageId,
           senderThreadId: input.sourceThreadId,
@@ -2652,7 +2833,7 @@ const make = Effect.gen(function* () {
       yield* trackRunOutcomeBestEffort({
         botId: bot.id,
         commandId,
-        projectId: bot.homeProjectId,
+        projectId: targetProjectId,
         threadId: launched.threadId,
         messageId,
         runId: run.id,
@@ -3282,23 +3463,71 @@ const make = Effect.gen(function* () {
           });
         }
 
-        // 1 & 2. Local Git workspace & secondary worktrees (read-only, bounded).
-        const project = yield* projects
-          .getById(bot.homeProjectId)
-          .pipe(Effect.orElseSucceed(() => Option.none()));
+        // Resolve all local projects covered by this bot (bounded).
+        const coveredProjectIds: Array<ProjectId> = [];
+        const seenProjectIds = new Set<ProjectId>();
+        const addProjectId = (projectId: ProjectId) => {
+          if (
+            seenProjectIds.has(projectId) ||
+            coveredProjectIds.length >= LOOK_AROUND_MAX_PROJECTS
+          ) {
+            return;
+          }
+          seenProjectIds.add(projectId);
+          coveredProjectIds.push(projectId);
+        };
+        addProjectId(bot.homeProjectId);
+        if (bot.allProjects === true) {
+          const allShells = yield* projects
+            .listShells()
+            .pipe(Effect.catchCause(() => Effect.succeed([])));
+          for (const shell of allShells) {
+            addProjectId(shell.id);
+          }
+        }
+        for (const managedProjectId of bot.managedProjectIds ?? []) {
+          addProjectId(managedProjectId);
+        }
+
+        const coveredProjects: Array<{
+          readonly id: ProjectId;
+          readonly label: string;
+          readonly workspaceRoot: string;
+        }> = [];
+        for (const projectId of coveredProjectIds) {
+          const loadedProject = yield* projects
+            .getById(projectId)
+            .pipe(Effect.orElseSucceed(() => Option.none()));
+          if (Option.isNone(loadedProject) || loadedProject.value.deletedAt !== null) continue;
+          const label =
+            loadedProject.value.title?.trim() ||
+            path.basename(loadedProject.value.workspaceRoot) ||
+            projectId;
+          coveredProjects.push({
+            id: projectId,
+            label,
+            workspaceRoot: loadedProject.value.workspaceRoot,
+          });
+        }
+        const multiProject = coveredProjects.length > 1;
+        const withProjectPrefix = (projectLabel: string, text: string) =>
+          multiProject ? `[${projectLabel}] ${text}` : text;
+
+        // 1 & 2. Local Git workspace & secondary worktrees across all covered projects (read-only, bounded).
         const git = Option.getOrUndefined(gitVcsDriver);
-        if (Option.isSome(project) && project.value.deletedAt === null && git !== undefined) {
-          const workspaceRoot = project.value.workspaceRoot;
-          const rootStatus = yield* git
-            .statusDetailsLocal(workspaceRoot, {
-              includeDivergence: true,
-              includeBranchChanges: false,
-            })
-            .pipe(
-              Effect.provideService(GitVcsDriver.BackgroundGitWork, true),
-              Effect.catchCause(() => Effect.succeed(null)),
-            );
-          if (rootStatus !== null && rootStatus.isRepo) {
+        if (git !== undefined) {
+          for (const coveredProject of coveredProjects) {
+            const workspaceRoot = coveredProject.workspaceRoot;
+            const rootStatus = yield* git
+              .statusDetailsLocal(workspaceRoot, {
+                includeDivergence: true,
+                includeBranchChanges: false,
+              })
+              .pipe(
+                Effect.provideService(GitVcsDriver.BackgroundGitWork, true),
+                Effect.catchCause(() => Effect.succeed(null)),
+              );
+            if (rootStatus === null || !rootStatus.isRepo) continue;
             const gitFindings: Array<string> = [];
             if (rootStatus.hasWorkingTreeChanges) {
               const fileCount = rootStatus.workingTree.files.length;
@@ -3319,13 +3548,19 @@ const make = Effect.gen(function* () {
             }
             if (gitFindings.length > 0) {
               yield* create({
-                title: "Review local Git workspace status",
+                title: truncateChars(
+                  withProjectPrefix(coveredProject.label, "Review local Git workspace status"),
+                  200,
+                ),
                 summary: truncateChars(gitFindings.map((line) => `- ${line}`).join("\n"), 8_000),
                 evidence: [
                   {
                     kind: "project",
                     label: truncateChars(
-                      `Workspace: ${workspaceRoot} (${rootStatus.branch ?? "detached HEAD"})`,
+                      withProjectPrefix(
+                        coveredProject.label,
+                        `Workspace: ${workspaceRoot} (${rootStatus.branch ?? "detached HEAD"})`,
+                      ),
                       300,
                     ),
                   },
@@ -3360,7 +3595,10 @@ const make = Effect.gen(function* () {
                   const reason = !exists ? "missing directory" : "prunable";
                   worktreeFindings.push({
                     summary: `${entry.path} (${entry.branch ?? (entry.detached ? "detached HEAD" : "unknown")}): ${reason}`,
-                    label: `Worktree: ${entry.path} (${reason})`,
+                    label: withProjectPrefix(
+                      coveredProject.label,
+                      `Worktree: ${entry.path} (${reason})`,
+                    ),
                   });
                   continue;
                 }
@@ -3377,13 +3615,19 @@ const make = Effect.gen(function* () {
                   const fileCount = wtStatus.workingTree.files.length;
                   worktreeFindings.push({
                     summary: `${entry.path} (${entry.branch ?? (entry.detached ? "detached HEAD" : "unknown")}): ${fileCount} uncommitted ${fileCount === 1 ? "file" : "files"}`,
-                    label: `Dirty worktree: ${entry.path}`,
+                    label: withProjectPrefix(coveredProject.label, `Dirty worktree: ${entry.path}`),
                   });
                 }
               }
               if (worktreeFindings.length > 0) {
                 yield* create({
-                  title: "Clean up or review local Git worktrees",
+                  title: truncateChars(
+                    withProjectPrefix(
+                      coveredProject.label,
+                      "Clean up or review local Git worktrees",
+                    ),
+                    200,
+                  ),
                   summary: truncateChars(
                     worktreeFindings.map((finding) => `- ${finding.summary}`).join("\n"),
                     8_000,
@@ -3401,36 +3645,47 @@ const make = Effect.gen(function* () {
           }
         }
 
-        // 3. Project thread anomalies (pending runtime requests or failed latest runs, bounded).
-        const projectThreads: ReadonlyArray<{
+        // 3. Project thread anomalies across all covered projects (pending runtime requests or failed latest runs, bounded).
+        const projectThreads: Array<{
           readonly id: ThreadId;
           readonly title: string;
+          readonly projectLabel: string;
           readonly updatedAtMs: number;
-        }> = yield* threadManagement
-          .listProjectThreads({
-            projectId: bot.homeProjectId,
-            includeSubagents: false,
-          })
-          .pipe(
-            Effect.map((list) =>
-              list.map((thread) => ({
-                id: thread.id,
-                title: thread.title,
-                updatedAtMs: DateTime.isDateTime(thread.updatedAt)
-                  ? DateTime.toEpochMillis(thread.updatedAt)
-                  : Date.parse(String(thread.updatedAt)),
-              })),
-            ),
-            Effect.catchCause(() =>
-              Effect.succeed(
-                [] as ReadonlyArray<{
-                  readonly id: ThreadId;
-                  readonly title: string;
-                  readonly updatedAtMs: number;
-                }>,
+        }> = [];
+        const threadProjectList =
+          coveredProjects.length > 0
+            ? coveredProjects.map((project) => ({ id: project.id, label: project.label }))
+            : [{ id: bot.homeProjectId, label: bot.homeProjectId }];
+        for (const targetProject of threadProjectList) {
+          const list = yield* threadManagement
+            .listProjectThreads({
+              projectId: targetProject.id,
+              includeSubagents: false,
+            })
+            .pipe(
+              Effect.map((entries) =>
+                entries.map((thread) => ({
+                  id: thread.id,
+                  title: thread.title,
+                  projectLabel: targetProject.label,
+                  updatedAtMs: DateTime.isDateTime(thread.updatedAt)
+                    ? DateTime.toEpochMillis(thread.updatedAt)
+                    : Date.parse(String(thread.updatedAt)),
+                })),
               ),
-            ),
-          );
+              Effect.catchCause(() =>
+                Effect.succeed(
+                  [] as ReadonlyArray<{
+                    readonly id: ThreadId;
+                    readonly title: string;
+                    readonly projectLabel: string;
+                    readonly updatedAtMs: number;
+                  }>,
+                ),
+              ),
+            );
+          projectThreads.push(...list);
+        }
         const inspectedThreads = projectThreads
           .toSorted((left, right) => right.updatedAtMs - left.updatedAtMs)
           .slice(0, LOOK_AROUND_MAX_THREADS);
@@ -3460,7 +3715,7 @@ const make = Effect.gen(function* () {
             reasons.push("latest run failed");
           }
           if (reasons.length > 0) {
-            const title = thread.title || thread.id;
+            const title = withProjectPrefix(thread.projectLabel, thread.title || thread.id);
             threadAnomalies.push({
               threadId: thread.id,
               label: `${title} (${reasons.join(", ")})`,
@@ -3486,27 +3741,39 @@ const make = Effect.gen(function* () {
           });
         }
 
-        // 4. Failing scheduled tasks in homeProjectId (bounded).
+        // 4. Failing scheduled tasks across all covered projects (bounded).
+        const projectLabelsById = new Map(
+          coveredProjects.map((project) => [project.id, project.label] as const),
+        );
         const failingTasks = (yield* scheduledTasks
           .list({ capabilities: ["cron", "rrule", "precheck"] })
           .pipe(Effect.catchCause(() => Effect.succeed({ tasks: [] })))).tasks
-          .filter((task) => task.projectId === bot.homeProjectId && task.lastRunStatus === "failed")
+          .filter((task) => seenProjectIds.has(task.projectId) && task.lastRunStatus === "failed")
           .slice(0, LOOK_AROUND_MAX_TASKS);
         if (failingTasks.length > 0) {
           yield* create({
             title: "Fix failing scheduled tasks",
             summary: truncateChars(
               failingTasks
-                .map(
-                  (task) =>
-                    `- ${task.title} (${task.id}): ${task.lastRunError ?? "Last run failed."}`,
-                )
+                .map((task) => {
+                  const taskTitle = withProjectPrefix(
+                    projectLabelsById.get(task.projectId) ?? task.projectId,
+                    task.title,
+                  );
+                  return `- ${taskTitle} (${task.id}): ${task.lastRunError ?? "Last run failed."}`;
+                })
                 .join("\n"),
               8_000,
             ),
             evidence: failingTasks.map((task) => ({
               kind: task.threadId === null ? ("note" as const) : ("thread" as const),
-              label: truncateChars(`Task: ${task.title}`, 300),
+              label: truncateChars(
+                withProjectPrefix(
+                  projectLabelsById.get(task.projectId) ?? task.projectId,
+                  `Task: ${task.title}`,
+                ),
+                300,
+              ),
               ...(task.threadId === null ? {} : { threadId: task.threadId }),
             })),
             suggestedAction:
@@ -3527,12 +3794,20 @@ const make = Effect.gen(function* () {
             yield* create({
               title: "Catch up on recent threads",
               summary: truncateChars(
-                recentThreads.map((thread) => `- ${thread.title || thread.id}`).join("\n"),
+                recentThreads
+                  .map(
+                    (thread) =>
+                      `- ${withProjectPrefix(thread.projectLabel, thread.title || thread.id)}`,
+                  )
+                  .join("\n"),
                 8_000,
               ),
               evidence: recentThreads.map((thread) => ({
                 kind: "thread" as const,
-                label: truncateChars(thread.title || thread.id, 300),
+                label: truncateChars(
+                  withProjectPrefix(thread.projectLabel, thread.title || thread.id),
+                  300,
+                ),
                 threadId: thread.id,
               })),
               suggestedAction: "Review recent threads and pick one to continue.",
@@ -4498,6 +4773,10 @@ const make = Effect.gen(function* () {
       avatar: input.avatar ?? template.avatar,
       purpose: preview.purpose,
       homeProjectId: input.homeProjectId,
+      ...(input.managedProjectIds === undefined
+        ? {}
+        : { managedProjectIds: input.managedProjectIds }),
+      ...(input.allProjects === undefined ? {} : { allProjects: input.allProjects }),
       modelSelection: input.modelSelection,
       runtimeMode: input.runtimeMode ?? template.defaults.runtimeMode ?? "approval-required",
       interactionMode: input.interactionMode ?? template.defaults.interactionMode ?? "default",
@@ -5016,6 +5295,20 @@ const make = Effect.gen(function* () {
   const prepareNativeThreadCommand = Effect.fn("BotService.prepareNativeThreadCommand")(function* (
     command: OrchestrationV2Command,
   ) {
+    if (
+      command.type === "thread.settle" ||
+      command.type === "thread.archive" ||
+      command.type === "thread.snooze"
+    ) {
+      const association = yield* store.findThreadAssociation(command.threadId);
+      if (association?.kind === "home") {
+        return yield* new BotError({
+          reason: "home_thread_protected",
+          botId: association.botId,
+        });
+      }
+      return { command, botContext: null } satisfies PreparedNativeBotCommand;
+    }
     if (command.type !== "message.dispatch") {
       return { command, botContext: null } satisfies PreparedNativeBotCommand;
     }
