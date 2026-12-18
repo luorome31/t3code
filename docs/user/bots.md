@@ -10,11 +10,17 @@ can be used from web, desktop, mobile, and the CLI.
 1. Open **Settings → Bots** and turn on **Enable bots** for the environment.
    Turning it off pauses bot activity while keeping existing files, memory, chats,
    and items intact.
+   You can show or hide the **Bots** section in the sidebar at any time using
+   **Show Bots in sidebar** in **Settings → Bots**, the sidebar section header
+   menu, or the Command Palette (on web and desktop).
 2. Create a bot in one of three ways:
-   - **New bot** — choose a name, optional `@slug` handle, home project,
-     workspace strategy (project checkout, new worktree, or specific checkout),
-     default model, runtime mode, and busy follow-up policy (`steer` by default,
-     or `queue`).
+   - **New bot** — choose a name, home project, project access scope
+     (**Home project only**, **Selected projects**, or **All projects (Butler)**
+     so a Butler bot can work across and be `@mentioned` in every project in the
+     environment), and optional purpose. Under **More options**, configure an
+     optional `@slug` handle, avatar, workspace strategy (project checkout, new
+     worktree, or specific checkout), default model, runtime mode, and busy
+     follow-up policy (`steer` by default, or `queue`).
    - **From template** — preview starter `soul.md`, skills, and scheduled tasks
      before creating. Template automations are created paused so you can review
      them before turning them on.
@@ -30,18 +36,25 @@ deleted when a bot is removed.
 
 ## Bot Home
 
-Open a bot from the sidebar or **Settings → Bots → Open home**. Bot Home has
-four views:
+Bot threads live under their Bot rather than in your ordinary **Active**,
+**Working**, **Snoozed**, or **Settled** thread shelves. A bot's Home Chat is a
+long-lived conversation that stays open permanently and is never settled or
+archived.
 
-- **Overview** — open items that need your attention, suggestions from Look
-  around, and the bot's automations.
-- **Chat** — the bot's persistent home thread. Sending the first message creates
-  the home thread with the bot's `soul.md`, `memory.md`, and configured defaults.
-- **History** — links to the home thread, worker threads, scheduled runs, and
-  recent run history.
-- **Configure** — model/runtime controls, `soul.md` and `memory.md` editors with
-  revision history and restore, Look around, Memory upkeep, Skills, and Tool
-  policy.
+Open a bot from the sidebar or **Settings → Bots** to access its four tabs:
+
+- **Home** — quick task send bar (or a **Give it a first job** onboarding prompt
+  for brand-new bots), progressive **Items** filters (**Active**, **Planned**,
+  **Closed**), **Suggestions** with 1-click **Look around**, and **Automations**.
+- **Chat** — the bot's persistent Home Chat and worker threads. Whenever active
+  items or running workers exist, a live **Active Dispatch Strip** appears above
+  the chat with direct links to each item or worker thread.
+- **Soul & memory** — `soul.md` and `memory.md` editors with revision history
+  and restore, plus the filterable **Decisions & memory log** tracking
+  approvals, replies, memory and soul revisions, and handoffs with direct thread
+  links.
+- **Settings** — model/runtime controls, busy follow-up policy, Look around,
+  Memory upkeep, Skills, Tool policy, run history, and edit/import actions.
 
 ## Mentioning bots in threads
 
