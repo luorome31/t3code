@@ -78,7 +78,11 @@ export function BotToolPolicyPanel({
           <T>Tool policy</T>
         </h3>
         <p className="text-xs text-muted-foreground">
-          <T>Limit which capabilities and tools this bot may use.</T>
+          <T>
+            Enforced across T3 built-in MCP tools (tools/list, tool_search, and call guards).
+            Provider-native shell and file tools follow the bot's runtime mode and sandbox
+            boundaries.
+          </T>
         </p>
       </div>
       {policyQuery.error ? (
@@ -203,7 +207,10 @@ function BotToolPolicyEditor({
             <T>Read-only</T>
           </p>
           <p className="text-xs text-muted-foreground">
-            <T>Block write actions for bot tools.</T>
+            <T>
+              Block write actions across T3 built-in MCP tools (provider-native shell commands still
+              follow runtime mode).
+            </T>
           </p>
         </div>
         <Switch

@@ -7,7 +7,10 @@ import {
   AuthOrchestrationOperateScope,
   isBotError,
   type Bot,
+  type BotId,
   type BotImportApplyResult,
+  type BotImportConflictStrategy,
+  type BotImportEntryAction,
   type BotImportPlan,
   type EnvironmentId,
 } from "@t3tools/contracts";
@@ -33,6 +36,7 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { BotFormField } from "./BotFormField";
 import { botActionErrorText, botKeyedEntries } from "./botPanelHelpers";
 import {
@@ -40,6 +44,21 @@ import {
   BOT_IMPORT_LAYOUT_LABELS,
   botImportSkipReasonLabel,
 } from "./botPanelLabels";
+
+function importActionBadgeVariant(
+  action: BotImportEntryAction,
+): "success" | "info" | "outline" | "warning" {
+  switch (action) {
+    case "add":
+      return "success";
+    case "update":
+      return "info";
+    case "unchanged":
+      return "outline";
+    case "conflict":
+      return "warning";
+  }
+}
 
 export function BotImportDialog({
   environmentId,
@@ -53,12 +72,20 @@ export function BotImportDialog({
   const gt = useGT();
   const messages = useMessages();
   const canApply = useAtomValue(serverEnvironment.botsImportApply.permissionAtom(environmentId));
+  const botsQuery = useEnvironmentQuery(
+    serverEnvironment.botsLive({ environmentId, input: {} }),
+    messages,
+  );
+  const availableBots = botsQuery.data?.bots ?? [bot];
+  const [targetBotId, setTargetBotId] = useState<BotId>(bot.id);
+  const targetBot = availableBots.find((candidate) => candidate.id === targetBotId) ?? bot;
   const applyImport = useAtomCommand(serverEnvironment.botsImportApply, {
     label: "bot import apply",
     reportFailure: false,
   });
   const [path, setPath] = useState("");
   const [inspectedPath, setInspectedPath] = useState<string | null>(null);
+  const [conflictStrategy, setConflictStrategy] = useState<BotImportConflictStrategy>("keep_local");
   const [confirmed, setConfirmed] = useState(false);
   const [applying, setApplying] = useState(false);
   const [changed, setChanged] = useState(false);
@@ -69,11 +96,18 @@ export function BotImportDialog({
       ? null
       : serverEnvironment.botsImportInspect({
           environmentId,
-          input: { path: inspectedPath },
+          input: { path: inspectedPath, botId: targetBot.id },
         }),
     messages,
   );
   const plan = inspectQuery.data;
+  const incremental = plan?.incremental;
+  const fileDiffByTarget = new Map(
+    (incremental?.files ?? []).map((entry) => [entry.targetPath, entry] as const),
+  );
+  const taskDiffByTitle = new Map(
+    (incremental?.tasks ?? []).map((entry) => [entry.title, entry] as const),
+  );
   const inspecting = inspectQuery.isPending;
   const trimmedPath = path.trim();
   const pathChanged = inspectedPath !== null && trimmedPath !== inspectedPath;
@@ -118,10 +152,11 @@ export function BotImportDialog({
     const response = await applyImport({
       environmentId,
       input: {
-        botId: bot.id,
+        botId: targetBot.id,
         path: plan.sourcePath,
         confirmed: true,
         expectedPlanHash: plan.planHash,
+        ...(incremental ? { conflictStrategy } : {}),
       },
     });
     setApplying(false);
@@ -162,12 +197,38 @@ export function BotImportDialog({
           <DialogDescription>
             {gt(
               "Load soul, memory, skills, and paused automations from a bot folder into {name}.",
-              { name: bot.name },
+              { name: targetBot.name },
             )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <fieldset disabled={applying} className="min-w-0 space-y-4">
+            {availableBots.length > 1 ? (
+              <BotFormField label={gt("Target bot")} htmlFor="bot-import-target">
+                <Select
+                  value={targetBot.id}
+                  onValueChange={(value) => {
+                    if (!value) return;
+                    setTargetBotId(value as BotId);
+                    setError(null);
+                    setChanged(false);
+                    setConfirmed(false);
+                    setResult(null);
+                  }}
+                >
+                  <SelectTrigger size="sm" id="bot-import-target">
+                    <SelectValue>{targetBot.name}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {availableBots.map((candidate) => (
+                      <SelectItem key={candidate.id} value={candidate.id}>
+                        {candidate.name}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </BotFormField>
+            ) : null}
             <div className="flex flex-wrap items-end gap-2">
               <div className="min-w-0 flex-1">
                 <BotFormField label={gt("Bot folder path")} htmlFor="bot-import-path">
@@ -212,8 +273,47 @@ export function BotImportDialog({
                   <Badge variant="outline" size="sm">
                     {messages(BOT_IMPORT_LAYOUT_LABELS[plan.layout])}
                   </Badge>
+                  {incremental?.isReimport ? (
+                    <Badge variant="secondary" size="sm">
+                      <T>Incremental re-import</T>
+                    </Badge>
+                  ) : null}
+                  {incremental?.hasConflicts ? (
+                    <Badge variant="warning" size="sm">
+                      <T>Local conflicts</T>
+                    </Badge>
+                  ) : null}
                   <span className="truncate">{plan.sourcePath}</span>
                 </div>
+                {incremental?.hasConflicts ? (
+                  <BotFormField
+                    label={gt("Conflict handling")}
+                    htmlFor="bot-import-conflict-strategy"
+                  >
+                    <Select
+                      value={conflictStrategy}
+                      onValueChange={(value) => {
+                        if (value === "keep_local" || value === "overwrite") {
+                          setConflictStrategy(value);
+                        }
+                      }}
+                    >
+                      <SelectTrigger size="sm" id="bot-import-conflict-strategy">
+                        <SelectValue>
+                          {conflictStrategy === "keep_local"
+                            ? gt("Keep local changes (default)")
+                            : gt("Overwrite local changes")}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup>
+                        <SelectItem value="keep_local">
+                          {gt("Keep local changes (default)")}
+                        </SelectItem>
+                        <SelectItem value="overwrite">{gt("Overwrite local changes")}</SelectItem>
+                      </SelectPopup>
+                    </Select>
+                  </BotFormField>
+                ) : null}
                 <p className="text-xs text-muted-foreground">
                   <T>
                     Imported content is untrusted. Review the plan before applying. Credentials,
@@ -250,7 +350,11 @@ export function BotImportDialog({
                   ) : (
                     <div className="space-y-1">
                       {plan.files.map((file) => (
-                        <BotImportFilePreview key={file.targetPath} file={file} />
+                        <BotImportFilePreview
+                          key={file.targetPath}
+                          file={file}
+                          action={fileDiffByTarget.get(file.targetPath)?.action}
+                        />
                       ))}
                     </div>
                   )}
@@ -266,25 +370,35 @@ export function BotImportDialog({
                   ) : (
                     <div className="space-y-1">
                       {botKeyedEntries(plan.tasks, (task) => task.title).map(
-                        ({ key, item: task }) => (
-                          <details
-                            key={key}
-                            className="rounded-md border border-border/60 px-2.5 py-1.5 text-xs"
-                          >
-                            <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
-                              <span className="font-medium">{task.title}</span>
-                              <span className="flex items-center gap-1.5 text-muted-foreground">
-                                {scheduleLabel(task.schedule, undefined, undefined, messages)}
-                                <Badge variant="outline" size="sm">
-                                  <T>Paused</T>
-                                </Badge>
-                              </span>
-                            </summary>
-                            <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-border/60 bg-muted/30 px-2 py-1.5">
-                              {task.prompt}
-                            </pre>
-                          </details>
-                        ),
+                        ({ key, item: task }) => {
+                          const taskAction = taskDiffByTitle.get(task.title)?.action;
+                          return (
+                            <details
+                              key={key}
+                              className="rounded-md border border-border/60 px-2.5 py-1.5 text-xs"
+                            >
+                              <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
+                                <span className="flex items-center gap-1.5 font-medium">
+                                  {task.title}
+                                  {taskAction ? (
+                                    <Badge variant={importActionBadgeVariant(taskAction)} size="sm">
+                                      {taskAction}
+                                    </Badge>
+                                  ) : null}
+                                </span>
+                                <span className="flex items-center gap-1.5 text-muted-foreground">
+                                  {scheduleLabel(task.schedule, undefined, undefined, messages)}
+                                  <Badge variant="outline" size="sm">
+                                    <T>Paused</T>
+                                  </Badge>
+                                </span>
+                              </summary>
+                              <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-border/60 bg-muted/30 px-2 py-1.5">
+                                {task.prompt}
+                              </pre>
+                            </details>
+                          );
+                        },
                       )}
                     </div>
                   )}
@@ -348,6 +462,20 @@ export function BotImportDialog({
                   <span>
                     {gt("Paused tasks created: {count}", { count: result.createdTaskIds.length })}
                   </span>
+                  {result.preservedFiles && result.preservedFiles.length > 0 ? (
+                    <span>
+                      {gt("Local files preserved: {count}", {
+                        count: result.preservedFiles.length,
+                      })}
+                    </span>
+                  ) : null}
+                  {result.unchangedFiles && result.unchangedFiles.length > 0 ? (
+                    <span>
+                      {gt("Unchanged files: {count}", {
+                        count: result.unchangedFiles.length,
+                      })}
+                    </span>
+                  ) : null}
                 </p>
                 {result.appliedFiles.length > 0 ? (
                   <p className="text-xs text-muted-foreground">{result.appliedFiles.join(", ")}</p>
@@ -404,7 +532,13 @@ export function BotImportDialog({
   );
 }
 
-function BotImportFilePreview({ file }: { readonly file: BotImportPlan["files"][number] }) {
+function BotImportFilePreview({
+  file,
+  action,
+}: {
+  readonly file: BotImportPlan["files"][number];
+  readonly action?: BotImportEntryAction | undefined;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const [open, setOpen] = useState(false);
@@ -414,6 +548,11 @@ function BotImportFilePreview({ file }: { readonly file: BotImportPlan["files"][
         <Badge variant="outline" size="sm">
           {messages(BOT_IMPORT_FILE_KIND_LABELS[file.kind])}
         </Badge>
+        {action ? (
+          <Badge variant={importActionBadgeVariant(action)} size="sm">
+            {action}
+          </Badge>
+        ) : null}
         <span className="font-medium">{file.targetPath}</span>
         <span className="text-muted-foreground">
           {file.sourcePath} · {gt("{bytes} B", { bytes: file.bytes })}

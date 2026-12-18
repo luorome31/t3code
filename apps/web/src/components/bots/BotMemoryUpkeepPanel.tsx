@@ -126,10 +126,13 @@ export function BotMemoryUpkeepPanel({
   const memory = memoryQuery.data;
   const revisions = revisionsQuery.data?.revisions;
   const latestRevision = revisions?.[0];
+  const lastAppliedRevision = view?.status.lastAppliedRevision;
   const canUndoRevision =
+    memory !== null &&
     latestRevision !== undefined &&
     latestRevision.source === "agent" &&
-    latestRevision.revision > 1;
+    latestRevision.revision > 1 &&
+    (lastAppliedRevision === undefined || memory.revision === lastAppliedRevision);
   const proposalIssue = botMemoryProposalIssue(proposal);
   const proposalChanged = memory !== null && proposal !== memory.content;
   const proposalCount = Array.from(proposal).length;

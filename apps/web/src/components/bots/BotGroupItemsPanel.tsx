@@ -1,10 +1,16 @@
 import {
-  botGroupItemsForRoom,
+  botGroupItemApprovalReplyInput,
   botGroupItemReplyInput,
+  botGroupItemResumeInput,
+  botGroupItemsForRoom,
+  botGroupItemUserInputReplyInput,
   botGroupMemberNameMap,
+  botItemCanResume,
+  botItemHasLiveRuntimeRequest,
   botItemIsTerminal,
   botItemStatusTransitions,
 } from "@t3tools/client-runtime/bots";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -23,13 +29,17 @@ import {
   type BotGroupId,
   type BotGroupItem,
   type BotGroupItemAssignee,
+  type BotGroupItemReplyInput,
   type BotGroupItemUpsertInput,
   type BotGroupMember,
   type BotGroupRoom,
   type BotGroupRoomId,
   type BotItemStatus,
   type EnvironmentId,
+  type ProviderApprovalDecision,
+  type ProviderUserInputAnswers,
 } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import {
   ArrowRightLeftIcon,
@@ -50,6 +60,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -73,6 +84,7 @@ import {
   BOT_ITEM_STATUS_LABELS,
   botItemStatusBadgeVariant,
 } from "./botPanelLabels";
+import { BotItemInteractiveControls } from "./BotItemInteractiveControls";
 import {
   botGroupHandoffsByItem,
   botGroupItemDraftIssues,
@@ -137,6 +149,7 @@ export function BotGroupItemsPanel({
   rooms,
   bots,
   selectedRoomId,
+  highlightedItemId,
 }: {
   readonly environmentId: EnvironmentId;
   readonly groupId: BotGroupId;
@@ -144,6 +157,7 @@ export function BotGroupItemsPanel({
   readonly rooms: ReadonlyArray<BotGroupRoom>;
   readonly bots: ReadonlyArray<Bot>;
   readonly selectedRoomId: BotGroupRoomId | null;
+  readonly highlightedItemId?: BotGroupItem["id"] | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -225,17 +239,18 @@ export function BotGroupItemsPanel({
     }
   };
 
-  const reply = async (item: BotGroupItem, text: string) => {
+  const submitReply = async (
+    item: BotGroupItem,
+    key: string,
+    buildInput: (requestId: string) => BotGroupItemReplyInput,
+  ) => {
     if (!guard(canEdit) || busyItemId !== null) return;
-    const trimmed = text.trim();
-    if (trimmed.length === 0) return;
     setBusyItemId(item.id);
-    const key = `${item.id}:${trimmed}`;
     const requestId = replyRequestIds.current.get(key) ?? randomUUID();
     replyRequestIds.current.set(key, requestId);
     const result = await replyItem({
       environmentId,
-      input: botGroupItemReplyInput(item.id, trimmed, requestId),
+      input: buildInput(requestId),
     });
     setBusyItemId(null);
     if (result._tag === "Failure") {
@@ -245,6 +260,45 @@ export function BotGroupItemsPanel({
       return;
     }
     replyRequestIds.current.delete(key);
+  };
+
+  const reply = async (item: BotGroupItem, text: string) => {
+    const trimmed = text.trim();
+    if (trimmed.length === 0) return;
+    await submitReply(item, `${item.id}:text:${trimmed}`, (requestId) =>
+      botGroupItemReplyInput(item.id, trimmed, requestId),
+    );
+  };
+
+  const replyApproval = async (
+    item: BotGroupItem,
+    decision: ProviderApprovalDecision,
+    text?: string,
+  ) => {
+    const trimmed = text?.trim() ?? "";
+    await submitReply(item, `${item.id}:approval:${decision}:${trimmed}`, (requestId) =>
+      botGroupItemApprovalReplyInput(item.id, decision, {
+        ...(trimmed.length > 0 ? { text: trimmed } : {}),
+        clientRequestId: requestId,
+      }),
+    );
+  };
+
+  const replyUserInput = async (item: BotGroupItem, answers: ProviderUserInputAnswers) => {
+    await submitReply(item, `${item.id}:user_input:${JSON.stringify(answers)}`, (requestId) =>
+      botGroupItemUserInputReplyInput(item.id, answers, { clientRequestId: requestId }),
+    );
+  };
+
+  const resumeItem = async (item: BotGroupItem, text?: string) => {
+    if (!botItemCanResume(item)) return;
+    const trimmed = text?.trim() ?? "";
+    await submitReply(item, `${item.id}:resume:${trimmed}`, (requestId) =>
+      botGroupItemResumeInput(item.id, {
+        ...(trimmed.length > 0 ? { text: trimmed } : {}),
+        clientRequestId: requestId,
+      }),
+    );
   };
 
   const saveItem = async (input: BotGroupItemUpsertInput): Promise<string | null | undefined> => {
@@ -298,12 +352,27 @@ export function BotGroupItemsPanel({
         <div className="space-y-2">
           {sectionItems.map((item) => {
             const terminal = botItemIsTerminal(item);
+            const liveRequest = botItemHasLiveRuntimeRequest(item);
             const handoffTargets = botGroupItemHandoffTargets(item, members);
             const handoffs = handoffsByItem.get(item.id) ?? [];
+            const targetThreadId = item.runtimeRequestThreadId ?? item.sourceThreadId ?? null;
+            const highlighted = highlightedItemId === item.id;
             return (
               <article
                 key={item.id}
-                className="space-y-2 rounded-md border border-border/60 px-3 py-2"
+                data-highlighted={highlighted ? "true" : undefined}
+                ref={
+                  highlighted
+                    ? (node) => {
+                        node?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                      }
+                    : undefined
+                }
+                className={
+                  highlighted
+                    ? "space-y-2 rounded-md border border-primary/60 bg-accent/30 px-3 py-2 ring-2 ring-primary/30"
+                    : "space-y-2 rounded-md border border-border/60 px-3 py-2"
+                }
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 space-y-1">
@@ -318,6 +387,17 @@ export function BotGroupItemsPanel({
                       <Badge variant="outline" size="sm">
                         {roomName(item.roomId)}
                       </Badge>
+                      {targetThreadId ? (
+                        <Link
+                          to="/$environmentId/$threadId"
+                          params={buildThreadRouteParams(
+                            scopeThreadRef(environmentId, targetThreadId),
+                          )}
+                          className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                        >
+                          <T>View thread</T>
+                        </Link>
+                      ) : null}
                     </div>
                   </div>
                   <Menu>
@@ -351,7 +431,7 @@ export function BotGroupItemsPanel({
                         </MenuItem>
                       ) : (
                         <>
-                          {item.status !== "in_progress" ? (
+                          {item.status !== "in_progress" && !liveRequest ? (
                             <MenuItem
                               disabled={!canEdit}
                               onClick={() => void changeStatus(item, "in_progress")}
@@ -392,21 +472,17 @@ export function BotGroupItemsPanel({
                     <span>{item.waitingReason}</span>
                   </p>
                 ) : null}
-                {item.suggestedReplies.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {item.suggestedReplies.map((suggestedReply) => (
-                      <Button
-                        key={suggestedReply}
-                        size="xs"
-                        variant="outline"
-                        disabled={!canEdit || busyItemId !== null}
-                        onClick={() => void reply(item, suggestedReply)}
-                      >
-                        {suggestedReply}
-                      </Button>
-                    ))}
-                  </div>
-                ) : null}
+                <BotItemInteractiveControls
+                  environmentId={environmentId}
+                  item={item}
+                  targetThreadId={targetThreadId}
+                  canOperate={canEdit}
+                  busy={busyItemId !== null}
+                  onTextReply={(text) => void reply(item, text)}
+                  onApprovalReply={(decision, text) => void replyApproval(item, decision, text)}
+                  onUserInputReply={(answers) => void replyUserInput(item, answers)}
+                  onResume={(text) => void resumeItem(item, text)}
+                />
                 {handoffs.length > 0 ? (
                   <div className="space-y-0.5 border-t border-border/60 pt-1.5">
                     <p className="text-2xs font-medium text-muted-foreground">
@@ -529,13 +605,14 @@ function BotGroupItemDialog({
   const [saving, setSaving] = useState(false);
   const requestIdRef = useRef<string | null>(null);
   const waiting = botGroupItemIsWaiting(draft.status);
+  const liveRequest = item !== null && botItemHasLiveRuntimeRequest(item);
   const statusOptions =
     item === null
       ? STATUS_OPTIONS
-      : STATUS_OPTIONS.filter(
-          (option) =>
-            option === draft.status || botItemStatusTransitions(item.status).includes(option),
-        );
+      : STATUS_OPTIONS.filter((option) => {
+          if (liveRequest && (option === "in_progress" || option === "open")) return false;
+          return option === draft.status || botItemStatusTransitions(item.status).includes(option);
+        });
   const update = (patch: Partial<BotGroupItemDraftState>) => {
     requestIdRef.current = null;
     setDraft((current) => ({ ...current, ...patch }));

@@ -76,8 +76,6 @@ function groupIssueMessage(issue: BotGroupDraftIssue, gt: ReturnType<typeof useG
       return gt(
         "Member names must be unique within a group. Rename one of the selected bots first.",
       );
-    case "follow_up_required":
-      return gt("Pick Queue or Steer. A stored group policy cannot be cleared.");
   }
 }
 
@@ -335,7 +333,7 @@ export function BotGroupEditorDialog({
                   <SelectTrigger size="sm" id="bot-group-follow-up">
                     <SelectValue>
                       {draft.followUpPolicy === "inherit"
-                        ? gt("Use each bot's setting")
+                        ? gt("Inherit (default steer)")
                         : messages(FOLLOW_UP_POLICY_LABELS[draft.followUpPolicy])}
                     </SelectValue>
                   </SelectTrigger>
@@ -345,7 +343,7 @@ export function BotGroupEditorDialog({
                         <span className="min-w-0">
                           <span className="block truncate">
                             {option === "inherit"
-                              ? gt("Use each bot's setting")
+                              ? gt("Inherit (default steer)")
                               : messages(FOLLOW_UP_POLICY_LABELS[option as BotFollowUpPolicy])}
                           </span>
                           <span className="block max-w-72 truncate text-xs text-muted-foreground">

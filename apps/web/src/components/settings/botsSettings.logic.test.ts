@@ -16,8 +16,10 @@ import type {
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { resolveSettingsScope, type SettingsScopeSearch } from "./settingsScope";
 import {
+  botAutomationImpact,
   botDefaultModel,
   botDraftToUpsertInput,
+  botHomeProjectChanged,
   botModelKey,
   botToDraft,
   botWorkspaceStrategy,
@@ -148,27 +150,31 @@ describe("bot editor drafts", () => {
       runtimeMode: "auto",
       interactionMode: "plan",
       workspaceStrategy: { type: "worktree", baseRef: "release", startFromOrigin: true },
-      followUpPolicy: "queue",
+      followUpPolicy: "steer",
     });
   });
 
-  it("creates without an id and validates required fields", () => {
+  it("creates without an id, defaults follow-up to steer, and validates required fields", () => {
     const draft = {
       ...emptyBotDraft(first.id),
       name: "  Reviewer  ",
+      slug: " @PR Reviewer ",
+      avatar: " 🔍 ",
       purpose: "  Review PRs  ",
     };
     const selection = bot.modelSelection;
     expect(botDraftToUpsertInput(draft, selection, "", "create-attempt-1")).toEqual({
       clientRequestId: "create-attempt-1",
       name: "Reviewer",
+      slug: "pr-reviewer",
+      avatar: "🔍",
       purpose: "Review PRs",
       homeProjectId: first.id,
       modelSelection: selection,
       runtimeMode: "full-access",
       interactionMode: "default",
       workspaceStrategy: { type: "root" },
-      followUpPolicy: "queue",
+      followUpPolicy: "steer",
     });
     expect(botDraftToUpsertInput(draft, selection, "")).not.toHaveProperty("clientRequestId");
     expect(botDraftToUpsertInput({ ...draft, name: " " }, selection, "")).toBeNull();
@@ -179,6 +185,23 @@ describe("bot editor drafts", () => {
       botDraftToUpsertInput({ ...checkout, existingWorktreePath: " /tmp/wt " }, selection, "")
         ?.workspaceStrategy,
     ).toEqual({ type: "existing_worktree", worktreePath: "/tmp/wt" });
+  });
+
+  it("summarizes automation impact and detects home project migration", () => {
+    const impact = botAutomationImpact(bot.id, [
+      { botId: bot.id, enabled: true, title: "Morning triage" },
+      { botId: bot.id, enabled: false, title: "Weekly recap" },
+      { botId: BotId.make("other"), enabled: true, title: "Other bot task" },
+    ]);
+    expect(impact).toEqual({
+      totalCount: 2,
+      enabledCount: 1,
+      pausedCount: 1,
+      sampleTitles: ["Morning triage", "Weekly recap"],
+    });
+    expect(botHomeProjectChanged(bot, second.id)).toBe(true);
+    expect(botHomeProjectChanged(bot, bot.homeProjectId)).toBe(false);
+    expect(botHomeProjectChanged(null, second.id)).toBe(false);
   });
 
   it("defaults an empty worktree base to main", () => {

@@ -1,10 +1,16 @@
 import {
+  botItemApprovalReplyInput,
+  botItemCanResume,
+  botItemHandoffBotTargets,
   botItemHandoffInput,
   botItemHandoffTargets,
+  botItemHasLiveRuntimeRequest,
   botItemReplyInput,
+  botItemResumeInput,
   botItemStatusChangeInput,
   botItemStatusTransitions,
-  botItemSuggestedReplies,
+  botItemTargetThreadId,
+  botItemUserInputReplyInput,
   groupBotItems,
 } from "@t3tools/client-runtime/bots";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -18,11 +24,15 @@ import {
   AuthOrchestrationOperateScope,
   BOT_ITEM_SUGGESTED_REPLIES_MAX,
   type Bot,
+  type BotId,
   type BotItem,
   type BotItemAssignee,
+  type BotItemReplyInput,
   type BotItemStatus,
   type BotItemUpsertInput,
   type EnvironmentId,
+  type ProviderApprovalDecision,
+  type ProviderUserInputAnswers,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
@@ -69,6 +79,7 @@ import {
   BOT_ITEM_STATUS_LABELS as STATUS_LABELS,
   botItemStatusBadgeVariant as itemStatusBadgeVariant,
 } from "./botPanelLabels";
+import { BotItemInteractiveControls } from "./BotItemInteractiveControls";
 
 const STATUS_OPTIONS: ReadonlyArray<BotItemStatus> = [
   "open",
@@ -98,9 +109,13 @@ function reportFailure(title: string, cause: unknown) {
 export function BotItemsPanel({
   environmentId,
   botId,
+  bot,
+  highlightedItemId,
 }: {
   readonly environmentId: EnvironmentId;
   readonly botId: Bot["id"];
+  readonly bot?: Bot | null | undefined;
+  readonly highlightedItemId?: BotItem["id"] | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -109,6 +124,12 @@ export function BotItemsPanel({
     serverEnvironment.botItemsLive({ environmentId, input: { botId } }),
     messages,
   );
+  const botsQuery = useEnvironmentQuery(
+    serverEnvironment.botsLive({ environmentId, input: {} }),
+    messages,
+  );
+  const bots = botsQuery.data?.bots ?? (bot ? [bot] : []);
+  const currentBot = bot ?? bots.find((candidate) => candidate.id === botId) ?? null;
   const upsertItem = useAtomCommand(serverEnvironment.upsertBotItem, {
     label: "bot item upsert",
     reportFailure: false,
@@ -160,18 +181,19 @@ export function BotItemsPanel({
     success?.();
   };
 
-  const reply = async (item: BotItem, text: string) => {
+  const submitReply = async (
+    item: BotItem,
+    replyKey: string,
+    buildInput: (requestId: string) => BotItemReplyInput,
+  ) => {
     if (!guard()) return;
-    const trimmed = text.trim();
-    if (trimmed.length === 0) return;
     setBusyItemId(item.id);
     setActionError(null);
-    const replyKey = `${item.id}:${trimmed}`;
     const requestId = replyRequestIds.current.get(replyKey) ?? randomUUID();
     replyRequestIds.current.set(replyKey, requestId);
     const result = await replyItem({
       environmentId,
-      input: botItemReplyInput(item.id, trimmed, requestId),
+      input: buildInput(requestId),
     });
     setBusyItemId(null);
     if (result._tag === "Failure") {
@@ -181,6 +203,45 @@ export function BotItemsPanel({
       return;
     }
     replyRequestIds.current.delete(replyKey);
+  };
+
+  const reply = async (item: BotItem, text: string) => {
+    const trimmed = text.trim();
+    if (trimmed.length === 0) return;
+    await submitReply(item, `${item.id}:text:${trimmed}`, (requestId) =>
+      botItemReplyInput(item.id, trimmed, requestId),
+    );
+  };
+
+  const replyApproval = async (
+    item: BotItem,
+    decision: ProviderApprovalDecision,
+    text?: string,
+  ) => {
+    const trimmed = text?.trim() ?? "";
+    await submitReply(item, `${item.id}:approval:${decision}:${trimmed}`, (requestId) =>
+      botItemApprovalReplyInput(item.id, decision, {
+        ...(trimmed.length > 0 ? { text: trimmed } : {}),
+        clientRequestId: requestId,
+      }),
+    );
+  };
+
+  const replyUserInput = async (item: BotItem, answers: ProviderUserInputAnswers) => {
+    await submitReply(item, `${item.id}:user_input:${JSON.stringify(answers)}`, (requestId) =>
+      botItemUserInputReplyInput(item.id, answers, { clientRequestId: requestId }),
+    );
+  };
+
+  const resumeItem = async (item: BotItem, text?: string) => {
+    if (!botItemCanResume(item)) return;
+    const trimmed = text?.trim() ?? "";
+    await submitReply(item, `${item.id}:resume:${trimmed}`, (requestId) =>
+      botItemResumeInput(item.id, {
+        ...(trimmed.length > 0 ? { text: trimmed } : {}),
+        clientRequestId: requestId,
+      }),
+    );
   };
 
   const remove = async (item: BotItem) => {
@@ -204,12 +265,18 @@ export function BotItemsPanel({
       items={sectionItems}
       empty={empty}
       environmentId={environmentId}
+      bot={currentBot}
+      bots={bots}
+      highlightedItemId={highlightedItemId}
       busyItemId={busyItemId}
       canOperate={canOperate}
       onEdit={(item) => setDialog({ kind: "edit", item })}
       onHandoff={(item, to) => setDialog({ kind: "handoff", item, to })}
       onDelete={(item) => void remove(item)}
       onReply={(item, text) => void reply(item, text)}
+      onApprovalReply={(item, decision, text) => void replyApproval(item, decision, text)}
+      onUserInputReply={(item, answers) => void replyUserInput(item, answers)}
+      onResume={(item, text) => void resumeItem(item, text)}
       onStatus={(item, status) => {
         const input = botItemStatusChangeInput(item, status);
         if (input !== null) void submitUpsert(input);
@@ -278,19 +345,20 @@ export function BotItemsPanel({
         <BotItemHandoffDialog
           item={dialog.item}
           to={dialog.to}
+          targetBots={botItemHandoffBotTargets(dialog.item, bots)}
           busy={busyItemId !== null}
           onClose={() => setDialog(null)}
-          onConfirm={async (note) => {
+          onConfirm={async (note, targetBotId) => {
             if (!guard()) return;
             setBusyItemId(dialog.item.id);
             setActionError(null);
-            const key = `${dialog.item.id}:${dialog.to}:${note.trim()}`;
+            const key = `${dialog.item.id}:${dialog.to}:${targetBotId ?? ""}:${note.trim()}`;
             const requestId =
               handoffRequest.current?.key === key ? handoffRequest.current.id : randomUUID();
             handoffRequest.current = { key, id: requestId };
             const result = await handoffItem({
               environmentId,
-              input: botItemHandoffInput(dialog.item.id, dialog.to, note, requestId),
+              input: botItemHandoffInput(dialog.item.id, dialog.to, note, requestId, targetBotId),
             });
             setBusyItemId(null);
             if (result._tag === "Failure") {
@@ -313,28 +381,45 @@ function BotItemSection({
   items,
   empty,
   environmentId,
+  bot,
+  bots,
+  highlightedItemId,
   busyItemId,
   canOperate,
   onEdit,
   onHandoff,
   onDelete,
   onReply,
+  onApprovalReply,
+  onUserInputReply,
+  onResume,
   onStatus,
 }: {
   readonly title: string;
   readonly items: ReadonlyArray<BotItem>;
   readonly empty: string;
   readonly environmentId: EnvironmentId;
+  readonly bot: Bot | null;
+  readonly bots: ReadonlyArray<Bot>;
+  readonly highlightedItemId?: BotItem["id"] | undefined;
   readonly busyItemId: string | null;
   readonly canOperate: boolean;
   readonly onEdit: (item: BotItem) => void;
   readonly onHandoff: (item: BotItem, to: BotItemAssignee) => void;
   readonly onDelete: (item: BotItem) => void;
   readonly onReply: (item: BotItem, text: string) => void;
+  readonly onApprovalReply: (
+    item: BotItem,
+    decision: ProviderApprovalDecision,
+    text?: string,
+  ) => void;
+  readonly onUserInputReply: (item: BotItem, answers: ProviderUserInputAnswers) => void;
+  readonly onResume: (item: BotItem, text?: string) => void;
   readonly onStatus: (item: BotItem, status: BotItemStatus) => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const botNamesById = new Map(bots.map((entry) => [entry.id, entry.name] as const));
   return (
     <div className="space-y-1.5">
       <h4 className="text-xs font-medium text-muted-foreground">
@@ -347,12 +432,31 @@ function BotItemSection({
           {items.map((item) => {
             const busy = busyItemId === item.id;
             const terminal = item.status === "done" || item.status === "closed";
-            const suggestedReplies = botItemSuggestedReplies(item);
+            const liveRequest = botItemHasLiveRuntimeRequest(item);
             const handoffTargets = botItemHandoffTargets(item);
+            const handoffBotTargets = botItemHandoffBotTargets(item, bots);
+            const canHandoffToAnotherBot = !terminal && handoffBotTargets.length > 0;
+            const targetThreadId = botItemTargetThreadId(item, bot);
+            const highlighted = highlightedItemId === item.id;
+            const pendingHandoffName = item.pendingHandoffTargetBotId
+              ? (botNamesById.get(item.pendingHandoffTargetBotId) ?? item.pendingHandoffTargetBotId)
+              : null;
             return (
               <article
                 key={item.id}
-                className="space-y-2 rounded-md border border-border/60 px-3 py-2"
+                data-highlighted={highlighted ? "true" : undefined}
+                ref={
+                  highlighted
+                    ? (node) => {
+                        node?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                      }
+                    : undefined
+                }
+                className={
+                  highlighted
+                    ? "space-y-2 rounded-md border border-primary/60 bg-accent/30 px-3 py-2 ring-2 ring-primary/30"
+                    : "space-y-2 rounded-md border border-border/60 px-3 py-2"
+                }
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 space-y-1">
@@ -364,15 +468,20 @@ function BotItemSection({
                       <Badge variant="outline" size="sm">
                         {messages(ASSIGNEE_LABELS[item.assignee])}
                       </Badge>
-                      {item.sourceThreadId ? (
+                      {pendingHandoffName ? (
+                        <Badge variant="outline" size="sm">
+                          {gt("Handoff queued → {name}", { name: pendingHandoffName })}
+                        </Badge>
+                      ) : null}
+                      {targetThreadId ? (
                         <Link
                           to="/$environmentId/$threadId"
                           params={buildThreadRouteParams(
-                            scopeThreadRef(environmentId, item.sourceThreadId),
+                            scopeThreadRef(environmentId, targetThreadId),
                           )}
                           className="text-xs text-muted-foreground underline-offset-2 hover:underline"
                         >
-                          <T>Source thread</T>
+                          <T>View thread</T>
                         </Link>
                       ) : null}
                     </div>
@@ -402,7 +511,7 @@ function BotItemSection({
                         </MenuItem>
                       ) : (
                         <>
-                          {item.status !== "in_progress" ? (
+                          {item.status !== "in_progress" && !liveRequest ? (
                             <MenuItem onClick={() => onStatus(item, "in_progress")}>
                               <CircleDotIcon />
                               <T>Mark in progress</T>
@@ -418,6 +527,12 @@ function BotItemSection({
                               {to === "user" ? <T>Hand off to user</T> : <T>Hand off to bot</T>}
                             </MenuItem>
                           ))}
+                          {canHandoffToAnotherBot && !handoffTargets.includes("bot") ? (
+                            <MenuItem onClick={() => onHandoff(item, "bot")}>
+                              <ArrowRightLeftIcon />
+                              <T>Hand off to another bot</T>
+                            </MenuItem>
+                          ) : null}
                         </>
                       )}
                       <MenuSeparator />
@@ -437,46 +552,31 @@ function BotItemSection({
                     <span>{item.waitingReason}</span>
                   </p>
                 ) : null}
-                {suggestedReplies.length > 0 ? (
+                <BotItemInteractiveControls
+                  environmentId={environmentId}
+                  item={item}
+                  targetThreadId={targetThreadId}
+                  canOperate={canOperate}
+                  busy={busy || busyItemId !== null}
+                  onTextReply={(text) => onReply(item, text)}
+                  onApprovalReply={(decision, text) => onApprovalReply(item, decision, text)}
+                  onUserInputReply={(answers) => onUserInputReply(item, answers)}
+                  onResume={(text) => onResume(item, text)}
+                />
+                {!terminal && (handoffTargets.includes("bot") || canHandoffToAnotherBot) ? (
                   <div className="flex flex-wrap gap-1.5">
-                    {suggestedReplies.map((reply) => (
-                      <Button
-                        key={reply}
-                        size="xs"
-                        variant="outline"
-                        disabled={!canOperate || busy || busyItemId !== null}
-                        onClick={() => onReply(item, reply)}
-                      >
-                        {reply}
-                      </Button>
-                    ))}
-                  </div>
-                ) : null}
-                {!terminal &&
-                (item.status === "waiting" ||
-                  item.status === "needs_you" ||
-                  item.status === "in_progress") ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {item.status !== "in_progress" ? (
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        disabled={!canOperate || busy || busyItemId !== null}
-                        onClick={() => onStatus(item, "in_progress")}
-                      >
-                        <T>Resume</T>
-                      </Button>
-                    ) : null}
-                    {handoffTargets.includes("bot") ? (
-                      <Button
-                        size="xs"
-                        variant="ghost-muted"
-                        disabled={!canOperate || busy || busyItemId !== null}
-                        onClick={() => onHandoff(item, "bot")}
-                      >
+                    <Button
+                      size="xs"
+                      variant="ghost-muted"
+                      disabled={!canOperate || busy || busyItemId !== null}
+                      onClick={() => onHandoff(item, "bot")}
+                    >
+                      {handoffTargets.includes("bot") ? (
                         <T>Return to bot</T>
-                      </Button>
-                    ) : null}
+                      ) : (
+                        <T>Hand off to another bot</T>
+                      )}
+                    </Button>
                   </div>
                 ) : null}
               </article>
@@ -511,12 +611,14 @@ function BotItemDialog({
   const [error, setError] = useState<string | null>(null);
   const requestIdRef = useRef<string | null>(null);
   const waiting = isWaitingStatus(status);
+  const liveRequest = item !== null && botItemHasLiveRuntimeRequest(item);
   const statusOptions =
     item === null
       ? STATUS_OPTIONS
-      : STATUS_OPTIONS.filter(
-          (option) => option === status || botItemStatusTransitions(item.status).includes(option),
-        );
+      : STATUS_OPTIONS.filter((option) => {
+          if (liveRequest && (option === "in_progress" || option === "open")) return false;
+          return option === status || botItemStatusTransitions(item.status).includes(option);
+        });
 
   const submit = () => {
     const trimmedTitle = title.trim();
@@ -670,19 +772,28 @@ function BotItemDialog({
 function BotItemHandoffDialog({
   item,
   to,
+  targetBots,
   busy,
   onClose,
   onConfirm,
 }: {
   readonly item: BotItem;
   readonly to: BotItemAssignee;
+  readonly targetBots: ReadonlyArray<Bot>;
   readonly busy: boolean;
   readonly onClose: () => void;
-  readonly onConfirm: (note: string) => void;
+  readonly onConfirm: (note: string, targetBotId?: BotId) => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const [note, setNote] = useState("");
+  const currentBotValue = "__current_bot__";
+  const allowCurrentBot = item.assignee !== "bot";
+  const [selectedBot, setSelectedBot] = useState<string>(() =>
+    allowCurrentBot ? currentBotValue : (targetBots[0]?.id ?? currentBotValue),
+  );
+  const resolvedTargetBotId =
+    to === "bot" && selectedBot !== currentBotValue ? (selectedBot as BotId) : undefined;
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogPopup className="max-w-md">
@@ -693,25 +804,63 @@ function BotItemHandoffDialog({
           <DialogDescription>{item.title}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <div className="space-y-1.5">
-            <Label htmlFor="bot-item-handoff-note">
-              <T>Note (optional)</T>
-            </Label>
-            <Textarea
-              id="bot-item-handoff-note"
-              rows={3}
-              value={note}
-              placeholder={gt("Add context for whoever picks this up.")}
-              onChange={(event) => setNote(event.target.value)}
-            />
+          <div className="space-y-3">
+            {to === "bot" && targetBots.length > 0 ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="bot-item-handoff-target-bot">
+                  <T>Target bot</T>
+                </Label>
+                <Select
+                  value={selectedBot}
+                  onValueChange={(value) => setSelectedBot(value ?? currentBotValue)}
+                >
+                  <SelectTrigger size="sm" id="bot-item-handoff-target-bot">
+                    <SelectValue>
+                      {selectedBot === currentBotValue
+                        ? gt("Current bot")
+                        : (targetBots.find((candidate) => candidate.id === selectedBot)?.name ??
+                          selectedBot)}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {allowCurrentBot ? (
+                      <SelectItem value={currentBotValue}>{gt("Current bot")}</SelectItem>
+                    ) : null}
+                    {targetBots.map((candidate) => (
+                      <SelectItem key={candidate.id} value={candidate.id}>
+                        {candidate.name}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </div>
+            ) : null}
+            <div className="space-y-1.5">
+              <Label htmlFor="bot-item-handoff-note">
+                <T>Note (optional)</T>
+              </Label>
+              <Textarea
+                id="bot-item-handoff-note"
+                rows={3}
+                value={note}
+                placeholder={gt("Add context for whoever picks this up.")}
+                onChange={(event) => setNote(event.target.value)}
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">{messages(ASSIGNEE_LABELS[to])}</p>
           </div>
-          <p className="text-xs text-muted-foreground">{messages(ASSIGNEE_LABELS[to])}</p>
         </DialogPanel>
         <DialogFooter>
           <DialogClose render={<Button variant="outline" size="sm" disabled={busy} />}>
             <T>Cancel</T>
           </DialogClose>
-          <Button size="sm" disabled={busy} onClick={() => onConfirm(note)}>
+          <Button
+            size="sm"
+            disabled={
+              busy || (to === "bot" && !allowCurrentBot && resolvedTargetBotId === undefined)
+            }
+            onClick={() => onConfirm(note, resolvedTargetBotId)}
+          >
             <T>Hand off</T>
           </Button>
         </DialogFooter>

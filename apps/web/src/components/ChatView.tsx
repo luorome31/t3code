@@ -63,7 +63,8 @@ import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
 import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
-import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
+import type { Bot, UsageLimitSourceSnapshots } from "@t3tools/contracts";
+import { resolveBotFollowUpPolicy } from "@t3tools/client-runtime/bots";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
@@ -439,6 +440,13 @@ type ChatViewProps =
       forceExpandedMobileComposer?: boolean;
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       embedded?: SideChatParentPanel;
+      /** Omits the ChatHeader when hosted inside a parent page header (e.g. Bot Home). */
+      hideHeader?: boolean;
+      /** Connects Bot Home thread controls (model switch, busy follow-up) back to BotService. */
+      botHomeContext?: {
+        readonly bot: Bot;
+        readonly onBotChanged?: () => void;
+      };
       routeKind: "server";
       draftId?: never;
     }
@@ -469,6 +477,8 @@ export default function ChatView(props: ChatViewProps) {
     forceExpandedMobileComposer = false,
     embedded: parentPanel,
   } = props;
+  const hideHeader = props.routeKind === "server" && props.hideHeader === true;
+  const botHomeContext = props.routeKind === "server" ? props.botHomeContext : undefined;
   const embedded = parentPanel !== undefined;
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
@@ -3084,6 +3094,27 @@ export default function ChatView(props: ChatViewProps) {
     setPendingServerThreadStartFromOriginByThreadId,
     scheduleComposerFocus: scheduleComposerFocusStable,
   });
+  const onBotHomeChangedStable = useStableCallback(() => {
+    botHomeContext?.onBotChanged?.();
+  });
+  const botHomeThreadDefaultsKey =
+    botHomeContext && activeThread
+      ? `${activeThread.modelSelection.instanceId}\u0000${activeThread.modelSelection.model}\u0000${JSON.stringify(activeThread.modelSelection.options ?? null)}\u0000${activeThread.runtimeMode}\u0000${activeThread.interactionMode}`
+      : null;
+  const previousBotHomeThreadDefaultsKeyRef = useRef<string | null>(botHomeThreadDefaultsKey);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes parent BotHomePage botGet query after server-committed home thread defaults change
+  useEffect(() => {
+    const previous = previousBotHomeThreadDefaultsKeyRef.current;
+    previousBotHomeThreadDefaultsKeyRef.current = botHomeThreadDefaultsKey;
+    if (
+      previous !== null &&
+      botHomeThreadDefaultsKey !== null &&
+      previous !== botHomeThreadDefaultsKey
+    ) {
+      onBotHomeChangedStable();
+    }
+  }, [botHomeThreadDefaultsKey, onBotHomeChangedStable]);
+
   const { onResume, isResuming } = useComposerResume({
     environmentId,
     routeThreadKey,
@@ -3559,7 +3590,7 @@ export default function ChatView(props: ChatViewProps) {
         inert={rightPanelMaximized}
         onMouseUp={preventMiddleClickPasteOutsideEditable}
       >
-        {embedded ? null : (
+        {embedded || hideHeader ? null : (
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header
@@ -3987,6 +4018,13 @@ export default function ChatView(props: ChatViewProps) {
                                   onChangeActivePendingUserInputCustomAnswer
                                 }
                                 onProviderModelSelect={onProviderModelSelectStable}
+                                {...(botHomeContext
+                                  ? {
+                                      followUpBehaviorOverride: resolveBotFollowUpPolicy(
+                                        botHomeContext.bot,
+                                      ),
+                                    }
+                                  : {})}
                                 onOpenProviderSetup={openProviderSetupStable}
                                 getModelDisabledReason={getModelDisabledReason}
                                 handleRuntimeModeChange={handleRuntimeModeChangeStable}

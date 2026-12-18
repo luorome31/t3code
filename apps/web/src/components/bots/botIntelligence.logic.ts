@@ -565,6 +565,8 @@ export interface BotTemplateCreateDraft {
   readonly templateId: string | null;
   readonly name: string;
   readonly projectId: string;
+  readonly slug?: string | undefined;
+  readonly avatar?: string | undefined;
 }
 
 export function botTemplateCreateInput(
@@ -575,11 +577,15 @@ export function botTemplateCreateInput(
   const templateId = draft.templateId?.trim() ?? "";
   const projectId = draft.projectId.trim();
   const name = draft.name.trim();
+  const slug = draft.slug?.trim() ?? "";
+  const avatar = draft.avatar?.trim() ?? "";
   if (templateId.length === 0 || projectId.length === 0 || modelSelection === null) return null;
   if (name.length > 100) return null;
   return {
     templateId,
     ...(name.length === 0 ? {} : { name }),
+    ...(slug.length === 0 ? {} : { slug }),
+    ...(avatar.length === 0 ? {} : { avatar }),
     homeProjectId: projectId as ProjectId,
     modelSelection,
     ...(clientRequestId === undefined ? {} : { clientRequestId }),

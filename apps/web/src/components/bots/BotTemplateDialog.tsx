@@ -41,6 +41,8 @@ import {
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { botTemplateCreateInput } from "./botIntelligence.logic";
+import { BotAvatar } from "./BotAvatar";
+import { normalizeBotSlug } from "./botIdentity";
 import { BotFormField } from "./BotFormField";
 import { botActionErrorText, botKeyedEntries } from "./botPanelHelpers";
 import { useSettingsScope } from "../settings/SettingsScopeContext";
@@ -93,6 +95,8 @@ export function BotTemplateDialog({
   );
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [avatar, setAvatar] = useState("");
   const [projectId, setProjectId] = useState<string>(() =>
     defaultBotProjectId(scopedProjects, scope),
   );
@@ -168,8 +172,16 @@ export function BotTemplateDialog({
     }
     const clientRequestId = requestId.current ?? randomUUID();
     requestId.current = clientRequestId;
+    const normalizedSlug = normalizeBotSlug(slug);
+    const trimmedAvatar = avatar.trim();
     const input = botTemplateCreateInput(
-      { templateId: selectedTemplateId, name, projectId: selectedProjectId },
+      {
+        templateId: selectedTemplateId,
+        name,
+        projectId: selectedProjectId,
+        ...(normalizedSlug.length > 0 ? { slug: normalizedSlug } : {}),
+        ...(trimmedAvatar.length > 0 ? { avatar: trimmedAvatar } : {}),
+      },
       activeSelection,
       clientRequestId ?? undefined,
     );
@@ -290,6 +302,47 @@ export function BotTemplateDialog({
                 }}
               />
             </BotFormField>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <BotFormField
+                label={gt("Slug (optional)")}
+                htmlFor="bot-template-slug"
+                hint={
+                  slug.trim().length > 0
+                    ? `@${normalizeBotSlug(slug) || "bot"}`
+                    : gt("Auto-generated")
+                }
+              >
+                <Input
+                  id="bot-template-slug"
+                  value={slug}
+                  placeholder={
+                    normalizeBotSlug(name || preview?.template.name || "") || gt("e.g. env-doctor")
+                  }
+                  onChange={(event) => {
+                    resetRequestId();
+                    setSlug(event.target.value);
+                  }}
+                />
+              </BotFormField>
+              <BotFormField
+                label={gt("Avatar (optional)")}
+                htmlFor="bot-template-avatar"
+                hint={gt("Emoji or image URL")}
+              >
+                <div className="flex items-center gap-2">
+                  <BotAvatar avatar={avatar || preview?.template.avatar} size="md" />
+                  <Input
+                    id="bot-template-avatar"
+                    value={avatar}
+                    placeholder={preview?.template.avatar ?? gt("e.g. 🤖 or https://…")}
+                    onChange={(event) => {
+                      resetRequestId();
+                      setAvatar(event.target.value);
+                    }}
+                  />
+                </div>
+              </BotFormField>
+            </div>
             <BotFormField label={gt("Model")}>
               <div>
                 <ProviderModelPicker
@@ -336,7 +389,13 @@ export function BotTemplateDialog({
                       >
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                            <BotAvatar avatar={template.avatar} size="sm" />
                             {template.name}
+                            {template.category ? (
+                              <Badge variant="secondary" size="sm">
+                                {template.category}
+                              </Badge>
+                            ) : null}
                             <Badge variant="outline" size="sm">
                               {gt("v{version}", { version: template.version })}
                             </Badge>

@@ -3,7 +3,11 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
-import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type RuntimeRequestId,
+  type ScopedProjectRef,
+} from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
   dropThreadContext,
@@ -161,7 +165,13 @@ import {
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { environmentAtomList, environmentIdsKey } from "../state/environmentAtomList";
-import { quietBotThreadIds } from "@t3tools/client-runtime/bots";
+import {
+  botNeedsYouThreadIds,
+  quietBotThreadIds,
+  selectBotInboxNeedsYouItems,
+  type BotInboxNeedsYouEntry,
+} from "@t3tools/client-runtime/bots";
+import { buildBotHomeRouteParams } from "../botRoutes";
 import { environmentProjects } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
@@ -350,8 +360,22 @@ const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
 
 const inboxReturns = createInboxReturnTracker();
 
+const sidebarEnvironmentSettingsAtom = environmentAtomList(
+  "web-sidebar-environment-settings",
+  (environmentId) => serverEnvironment.settingsValueAtom(environmentId),
+);
 const sidebarBotThreadsAtom = environmentAtomList("web-sidebar-bot-threads", (environmentId) =>
   serverEnvironment.botsLive({ environmentId, input: {} }),
+);
+const sidebarBotItemsAtom = environmentAtomList("web-sidebar-bot-items", (environmentId) =>
+  serverEnvironment.botItemsLive({ environmentId, input: {} }),
+);
+const sidebarBotGroupsAtom = environmentAtomList("web-sidebar-bot-groups", (environmentId) =>
+  serverEnvironment.botsGroupsSubscribe({ environmentId, input: {} }),
+);
+const sidebarBotGroupItemsAtom = environmentAtomList(
+  "web-sidebar-bot-group-items",
+  (environmentId) => serverEnvironment.botsGroupItemsSubscribe({ environmentId, input: {} }),
 );
 
 type SidebarOptimisticDrop = {
@@ -1049,15 +1073,32 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const [threadSearchQuery, setThreadSearchQuery] = useState("");
   const [searchHighlightKey, setSearchHighlightKey] = useState<string | null>(null);
   const connectedEnvironmentIds = useConnectedEnvironmentIds();
-  const botThreadResults = useAtomValue(
-    sidebarBotThreadsAtom(environmentIdsKey(connectedEnvironmentIds)),
+  const connectedEnvironmentIdsKey = environmentIdsKey(connectedEnvironmentIds);
+  const environmentSettingsResults = useAtomValue(
+    sidebarEnvironmentSettingsAtom(connectedEnvironmentIdsKey),
+  );
+  const botsEnabledEnvironmentIds = connectedEnvironmentIds.filter(
+    (_, index) => environmentSettingsResults[index]?.botsEnabled === true,
+  );
+  const botsEnabledEnvironmentIdsKey = environmentIdsKey(botsEnabledEnvironmentIds);
+  const botThreadResults = useAtomValue(sidebarBotThreadsAtom(connectedEnvironmentIdsKey));
+  const botItemResults = useAtomValue(sidebarBotItemsAtom(botsEnabledEnvironmentIdsKey));
+  const botGroupResults = useAtomValue(sidebarBotGroupsAtom(botsEnabledEnvironmentIdsKey));
+  const botGroupItemResults = useAtomValue(sidebarBotGroupItemsAtom(botsEnabledEnvironmentIdsKey));
+  const botItemsByEnvironment = new Map(
+    botsEnabledEnvironmentIds.map((environmentId, index) => [environmentId, botItemResults[index]]),
   );
   const quietThreadKeys = new Set<string>();
   botThreadResults.forEach((result, index) => {
     const environmentId = connectedEnvironmentIds[index];
     if (environmentId === undefined || !AsyncResult.isSuccess(result)) return;
+    const itemResult = botItemsByEnvironment.get(environmentId);
+    const items = itemResult && AsyncResult.isSuccess(itemResult) ? itemResult.value.items : [];
+    const unquiet = botNeedsYouThreadIds(items, result.value.bots);
     for (const threadId of quietBotThreadIds(result.value.threads)) {
-      quietThreadKeys.add(scopedThreadKey(scopeThreadRef(environmentId, threadId)));
+      if (!unquiet.has(threadId)) {
+        quietThreadKeys.add(scopedThreadKey(scopeThreadRef(environmentId, threadId)));
+      }
     }
   });
   const queuePendingFileDrop = useSidebarPendingFileDropStore((s) => s.queuePendingFileDrop);
@@ -1142,6 +1183,61 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
   const threads = useQuietThreadShells();
+  const botInboxEntries: Array<{
+    readonly environmentId: EnvironmentId;
+    readonly entry: BotInboxNeedsYouEntry;
+  }> = [];
+  const nativePendingThreadIdsByEnv = new Map<EnvironmentId, Set<ThreadId>>();
+  const nativePendingRequestIdsByEnv = new Map<EnvironmentId, Set<RuntimeRequestId>>();
+  for (const thread of threads) {
+    const pendingReq = thread.source.pendingRuntimeRequest;
+    if (thread.hasPendingApprovals || thread.hasPendingUserInput || pendingReq !== null) {
+      let threadSet = nativePendingThreadIdsByEnv.get(thread.environmentId);
+      if (!threadSet) {
+        threadSet = new Set();
+        nativePendingThreadIdsByEnv.set(thread.environmentId, threadSet);
+      }
+      threadSet.add(thread.id);
+      if (pendingReq !== null) {
+        let reqSet = nativePendingRequestIdsByEnv.get(thread.environmentId);
+        if (!reqSet) {
+          reqSet = new Set();
+          nativePendingRequestIdsByEnv.set(thread.environmentId, reqSet);
+        }
+        reqSet.add(pendingReq.id as RuntimeRequestId);
+      }
+    }
+  }
+  const botThreadResultByEnvironment = new Map(
+    connectedEnvironmentIds.map((environmentId, index) => [environmentId, botThreadResults[index]]),
+  );
+  botsEnabledEnvironmentIds.forEach((environmentId, index) => {
+    const result = botThreadResultByEnvironment.get(environmentId);
+    if (!result || !AsyncResult.isSuccess(result)) return;
+    const itemResult = botItemResults[index];
+    const items = itemResult && AsyncResult.isSuccess(itemResult) ? itemResult.value.items : [];
+    const groupResult = botGroupResults[index];
+    const groups =
+      groupResult && AsyncResult.isSuccess(groupResult) ? groupResult.value.groups : [];
+    const groupItemResult = botGroupItemResults[index];
+    const groupItems =
+      groupItemResult && AsyncResult.isSuccess(groupItemResult) ? groupItemResult.value.items : [];
+    const inboxItems = selectBotInboxNeedsYouItems({
+      bots: result.value.bots,
+      items,
+      groups,
+      groupItems,
+      nativePendingThreadIds: nativePendingThreadIdsByEnv.get(environmentId),
+      nativePendingRequestIds: nativePendingRequestIdsByEnv.get(environmentId),
+    });
+    for (const entry of inboxItems) {
+      botInboxEntries.push({ environmentId, entry });
+    }
+  });
+  botInboxEntries.sort((left, right) => {
+    const updated = right.entry.item.updatedAt.localeCompare(left.entry.item.updatedAt);
+    return updated !== 0 ? updated : left.entry.dedupeKey.localeCompare(right.entry.dedupeKey);
+  });
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -3464,6 +3560,60 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               ) : (
                 <T>No threads yet</T>
               )}
+            </div>
+          ) : null}
+          {!isSearchingThreads && botInboxEntries.length > 0 ? (
+            <div className="mb-2 space-y-1 px-1" data-testid="sidebar-bot-inbox">
+              <div className="px-2 py-0.5 text-2xs font-medium text-sidebar-muted-foreground">
+                <T>Bot items needing you</T> · {botInboxEntries.length}
+              </div>
+              <ul className="space-y-0.5">
+                {botInboxEntries.map(({ environmentId, entry }) => {
+                  const sourceLabel =
+                    entry.scope === "personal"
+                      ? (entry.bot?.name ?? gt("Bot"))
+                      : (entry.group?.name ?? gt("Bot group"));
+                  return (
+                    <li key={`${environmentId}:${entry.dedupeKey}`}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (entry.scope === "personal") {
+                            void router.navigate({
+                              to: "/bots/$environmentId/$botId",
+                              params: buildBotHomeRouteParams(environmentId, entry.item.botId),
+                              search: { itemId: entry.item.id },
+                            });
+                          } else {
+                            void router.navigate({
+                              to: "/bots/groups",
+                              search: {
+                                environmentId,
+                                groupId: entry.item.groupId,
+                                itemId: entry.item.id,
+                              },
+                            });
+                          }
+                        }}
+                        className="flex w-full cursor-pointer flex-col gap-0.5 rounded-md border border-border/60 bg-sidebar-row-hover/40 px-2.5 py-1.5 text-left transition-colors hover:bg-sidebar-row-hover"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs font-medium text-sidebar-foreground">
+                            {entry.item.title}
+                          </span>
+                          <span className="shrink-0 text-2xs font-medium text-warning">
+                            {entry.isStale ? gt("Stale") : gt("Needs you")}
+                          </span>
+                        </div>
+                        <span className="truncate text-2xs text-sidebar-muted-foreground">
+                          {sourceLabel}
+                          {entry.item.waitingReason ? ` · ${entry.item.waitingReason}` : ""}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           ) : null}
           {!isSearchingThreads ? (

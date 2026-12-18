@@ -1,6 +1,8 @@
 import {
   SCHEDULED_TASK_CLIENT_CAPABILITIES,
+  scheduledTaskMissedRunGraceSupported,
   scheduledTaskPrecheckSupported,
+  scheduledTaskSkipPrecheckSupported,
 } from "@t3tools/client-runtime/scheduled-task-capabilities";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -10,6 +12,9 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
+  SCHEDULED_TASK_DEFAULT_MISSED_RUN_GRACE_MINUTES,
+  SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES,
+  SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES,
   type BotGroup,
   type BotGroupMember,
   type BotGroupRoom,
@@ -99,6 +104,10 @@ export function BotGroupAutomationsPanel({
   const gt = useGT();
   const messages = useMessages();
   const locale = useLocale();
+  const environment = useEnvironment(environmentId);
+  const offersSkipPrecheck = scheduledTaskSkipPrecheckSupported(
+    environment?.serverConfig?.environment.capabilities,
+  );
   const canRun = useAtomValue(serverEnvironment.runScheduledTaskNow.permissionAtom(environmentId));
   const canEdit = useAtomValue(serverEnvironment.upsertScheduledTask.permissionAtom(environmentId));
   const canToggle = useAtomValue(
@@ -160,13 +169,17 @@ export function BotGroupAutomationsPanel({
     }
   };
 
-  const runNow = async (task: ScheduledTask) => {
+  const runNow = async (task: ScheduledTask, skipPrecheck = false) => {
     if (!guard(canRun)) return;
     setBusyTaskId(task.id);
     setActionError(null);
     const result = await runTaskNow({
       environmentId,
-      input: { id: task.id, capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+      input: {
+        id: task.id,
+        ...(skipPrecheck ? { skipPrecheck: true } : {}),
+        capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
+      },
     });
     setBusyTaskId(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -302,14 +315,26 @@ export function BotGroupAutomationsPanel({
                     {task.enabled ? gt("Pause") : gt("Resume")}
                   </Button>
                   {task.schedule.type !== "webhook" ? (
-                    <Button
-                      size="xs"
-                      variant="ghost-muted"
-                      disabled={!canRun || busy || busyTaskId !== null}
-                      onClick={() => void runNow(task)}
-                    >
-                      <T>Run now</T>
-                    </Button>
+                    <>
+                      <Button
+                        size="xs"
+                        variant="ghost-muted"
+                        disabled={!canRun || busy || busyTaskId !== null}
+                        onClick={() => void runNow(task)}
+                      >
+                        <T>Run now</T>
+                      </Button>
+                      {task.precheck !== undefined && offersSkipPrecheck ? (
+                        <Button
+                          size="xs"
+                          variant="ghost-muted"
+                          disabled={!canRun || busy || busyTaskId !== null}
+                          onClick={() => void runNow(task, true)}
+                        >
+                          <T>Run without precheck</T>
+                        </Button>
+                      ) : null}
+                    </>
                   ) : null}
                   {task.schedule.type === "webhook" ? (
                     <Button
@@ -423,12 +448,22 @@ function BotGroupAutomationDialog({
   const [roomId, setRoomId] = useState<string>(() =>
     task === null ? (selectedRoomId ?? "") : (task.roomId ?? ""),
   );
+  const [missedRunGraceInput, setMissedRunGraceInput] = useState<string>(() =>
+    task?.missedRunGraceMinutes !== undefined ? String(task.missedRunGraceMinutes) : "",
+  );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const offersOnce = environment?.serverConfig?.environment.capabilities.oneTimeSchedules === true;
   const offersPrecheck = scheduledTaskPrecheckSupported(
     environment?.serverConfig?.environment.capabilities,
   );
+  const offersMissedRunGrace = scheduledTaskMissedRunGraceSupported(
+    environment?.serverConfig?.environment.capabilities,
+  );
+  const isCalendarSchedule =
+    draft.scheduleMode === "fixed" ||
+    draft.scheduleMode === "cron" ||
+    draft.scheduleMode === "rrule";
 
   const submit = async () => {
     if (saving || !canEdit || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
@@ -458,6 +493,29 @@ function BotGroupAutomationDialog({
       setError(precheckDraftErrors(draft)[0]?.description ?? gt("Precheck is incomplete"));
       return;
     }
+    let missedRunGraceMinutes: number | null | undefined;
+    if (offersMissedRunGrace && isCalendarSchedule) {
+      const trimmedGrace = missedRunGraceInput.trim();
+      if (trimmedGrace.length > 0) {
+        const parsed = Number(trimmedGrace);
+        if (
+          !Number.isInteger(parsed) ||
+          parsed < SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES ||
+          parsed > SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES
+        ) {
+          setError(
+            gt("Missed-run grace must be a whole number between {min} and {max} minutes.", {
+              min: SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES,
+              max: SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES,
+            }),
+          );
+          return;
+        }
+        missedRunGraceMinutes = parsed;
+      } else if (task?.missedRunGraceMinutes !== undefined) {
+        missedRunGraceMinutes = null;
+      }
+    }
     const input: ScheduledTaskUpsertInput = {
       ...(task === null ? {} : { id: task.id, requireExisting: true }),
       title,
@@ -468,6 +526,7 @@ function BotGroupAutomationDialog({
       groupId: group.id,
       roomId: roomId.length > 0 ? (roomId as BotGroupRoomId) : null,
       ...precheckPatch,
+      ...(missedRunGraceMinutes !== undefined ? { missedRunGraceMinutes } : {}),
       capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
       creationSource: "web",
     };
@@ -583,6 +642,22 @@ function BotGroupAutomationDialog({
                 onChange={(mode) => setDraft((current) => switchScheduleDraftMode(current, mode))}
               />
               <ScheduleDefinitionFields draft={draft} onChange={setDraft} timeZone={timeZone} />
+              {offersMissedRunGrace && isCalendarSchedule ? (
+                <div className="space-y-1.5">
+                  <Label htmlFor="bot-group-automation-missed-grace">
+                    <T>Missed-run grace window (minutes, optional)</T>
+                  </Label>
+                  <Input
+                    id="bot-group-automation-missed-grace"
+                    type="number"
+                    min={SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES}
+                    max={SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES}
+                    placeholder={String(SCHEDULED_TASK_DEFAULT_MISSED_RUN_GRACE_MINUTES)}
+                    value={missedRunGraceInput}
+                    onChange={(event) => setMissedRunGraceInput(event.target.value)}
+                  />
+                </div>
+              ) : null}
             </div>
             <ScheduledTaskPrecheckFields
               draft={draft}

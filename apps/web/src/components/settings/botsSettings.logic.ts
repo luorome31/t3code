@@ -3,13 +3,13 @@ import {
   type Bot,
   type BotFollowUpPolicy,
   type BotId,
-  type BotUpsertInput,
   type EnvironmentId,
   type ModelSelection,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type ProjectId,
   type ProviderInteractionMode,
   type RuntimeMode,
+  type ScheduledTask,
   type ServerSettings,
 } from "@t3tools/contracts";
 import { resolveBotFollowUpPolicy } from "@t3tools/client-runtime/bots";
@@ -19,6 +19,13 @@ import {
 } from "@t3tools/shared/projectSettings";
 
 import type { ProviderInstanceEntry } from "../../providerInstances";
+import {
+  normalizeBotSlug,
+  readBotAvatar,
+  readBotSlug,
+  type BotUpsertInputWithOptionalIdentity,
+  type BotWithOptionalIdentity,
+} from "../bots/botIdentity";
 import type { ResolvedSettingsScope } from "./settingsScope";
 
 export type BotWorkspaceMode = "root" | "worktree" | "existing_worktree";
@@ -26,6 +33,8 @@ export type BotWorkspaceMode = "root" | "worktree" | "existing_worktree";
 export interface BotDraftState {
   readonly editingId: BotId | null;
   readonly name: string;
+  readonly slug: string;
+  readonly avatar: string;
   readonly purpose: string;
   readonly projectId: string;
   readonly modelKey: string;
@@ -39,6 +48,13 @@ export interface BotDraftState {
   readonly settings: Bot["settings"] | undefined;
   /** Retain the source selection's provider options when the picker leaves instanceId:model unchanged. */
   readonly baseModelSelection: ModelSelection | null;
+}
+
+export interface BotAutomationImpact {
+  readonly totalCount: number;
+  readonly enabledCount: number;
+  readonly pausedCount: number;
+  readonly sampleTitles: ReadonlyArray<string>;
 }
 
 export function matchesBotScope(
@@ -90,6 +106,8 @@ export function emptyBotDraft(projectId: ProjectId | ""): BotDraftState {
   return {
     editingId: null,
     name: "",
+    slug: "",
+    avatar: "",
     purpose: "",
     projectId,
     modelKey: "",
@@ -99,17 +117,19 @@ export function emptyBotDraft(projectId: ProjectId | ""): BotDraftState {
     baseRef: "",
     startFromOrigin: true,
     existingWorktreePath: "",
-    followUpPolicy: "queue",
+    followUpPolicy: "steer",
     settings: undefined,
     baseModelSelection: null,
   };
 }
 
-export function botToDraft(bot: Bot): BotDraftState {
+export function botToDraft(bot: BotWithOptionalIdentity): BotDraftState {
   const workspace = bot.workspaceStrategy;
   return {
     editingId: bot.id,
     name: bot.name,
+    slug: readBotSlug(bot),
+    avatar: readBotAvatar(bot),
     purpose: bot.purpose,
     projectId: bot.homeProjectId,
     modelKey: botModelKey(bot.modelSelection),
@@ -145,12 +165,14 @@ export function botDraftToUpsertInput(
   modelSelection: ModelSelection,
   baseRef: string,
   clientRequestId?: string,
-): BotUpsertInput | null {
+): BotUpsertInputWithOptionalIdentity | null {
   const name = draft.name.trim();
   if (name.length === 0 || draft.projectId.length === 0) return null;
   if (draft.workspaceMode === "existing_worktree" && draft.existingWorktreePath.trim() === "") {
     return null;
   }
+  const slug = normalizeBotSlug(draft.slug);
+  const avatar = draft.avatar.trim();
   return {
     ...(draft.editingId
       ? { id: draft.editingId, requireExisting: true }
@@ -158,6 +180,8 @@ export function botDraftToUpsertInput(
         ? { clientRequestId }
         : {}),
     name,
+    ...(slug.length > 0 ? { slug } : {}),
+    ...(avatar.length > 0 ? { avatar } : {}),
     purpose: draft.purpose.trim(),
     homeProjectId: draft.projectId as ProjectId,
     modelSelection,
@@ -167,6 +191,30 @@ export function botDraftToUpsertInput(
     followUpPolicy: draft.followUpPolicy,
     ...(draft.settings === undefined ? {} : { settings: draft.settings }),
   };
+}
+
+export function botAutomationImpact(
+  botId: BotId,
+  tasks: ReadonlyArray<Pick<ScheduledTask, "botId" | "enabled" | "title">>,
+): BotAutomationImpact {
+  const owned = tasks.filter((task) => task.botId === botId);
+  const enabledCount = owned.filter((task) => task.enabled).length;
+  return {
+    totalCount: owned.length,
+    enabledCount,
+    pausedCount: owned.length - enabledCount,
+    sampleTitles: owned
+      .slice(0, 3)
+      .map((task) => task.title.trim())
+      .filter((title) => title.length > 0),
+  };
+}
+
+export function botHomeProjectChanged(
+  bot: Pick<Bot, "homeProjectId"> | null,
+  nextProjectId: string,
+): boolean {
+  return bot !== null && nextProjectId.length > 0 && nextProjectId !== bot.homeProjectId;
 }
 
 export function botDefaultModel(

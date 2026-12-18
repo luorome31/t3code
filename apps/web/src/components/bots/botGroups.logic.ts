@@ -74,13 +74,11 @@ export function botGroupToDraft(group: BotGroup): BotGroupDraftState {
   };
 }
 
-/** The server keeps a stored group follow-up policy when the field is omitted. */
+/** Groups can always reset their follow-up policy back to inherit (`null`). */
 export function botGroupFollowUpPolicyOptions(
-  draft: Pick<BotGroupDraftState, "savedFollowUpPolicy">,
+  _draft?: Pick<BotGroupDraftState, "savedFollowUpPolicy">,
 ): ReadonlyArray<BotGroupFollowUpChoice> {
-  return draft.savedFollowUpPolicy === undefined
-    ? ["inherit", "queue", "steer"]
-    : ["queue", "steer"];
+  return ["inherit", "steer", "queue"];
 }
 
 export type BotGroupDraftIssue =
@@ -90,8 +88,7 @@ export type BotGroupDraftIssue =
   | "too_many_members"
   | "duplicate_members"
   | "unknown_member"
-  | "duplicate_member_names"
-  | "follow_up_required";
+  | "duplicate_member_names";
 
 export function botGroupDraftIssues(
   draft: BotGroupDraftState,
@@ -124,13 +121,6 @@ export function botGroupDraftIssues(
   }
   if (unknown) issues.push("unknown_member");
   if (collision) issues.push("duplicate_member_names");
-  if (
-    draft.editingId !== null &&
-    draft.savedFollowUpPolicy !== undefined &&
-    draft.followUpPolicy === "inherit"
-  ) {
-    issues.push("follow_up_required");
-  }
   return issues;
 }
 
@@ -143,7 +133,11 @@ export function botGroupDraftToUpsertInput(
   const settings: BotGroupSettingsInput = {
     mentionOnly: draft.mentionOnly,
     quietByDefault: draft.quietByDefault,
-    ...(draft.followUpPolicy === "inherit" ? {} : { followUpPolicy: draft.followUpPolicy }),
+    ...(draft.followUpPolicy === "inherit"
+      ? draft.savedFollowUpPolicy !== undefined
+        ? { followUpPolicy: null }
+        : {}
+      : { followUpPolicy: draft.followUpPolicy }),
   };
   return {
     ...(draft.editingId !== null
@@ -202,8 +196,13 @@ export function botGroupRoomDraftToUpsertInput(
         : { clientRequestId }),
     groupId,
     name: draft.name.trim(),
-    // Sending an empty object clears a stored room override.
-    settings: draft.followUpPolicy === "inherit" ? {} : { followUpPolicy: draft.followUpPolicy },
+    // Sending `followUpPolicy: null` clears a stored room override back to inherit.
+    settings:
+      draft.followUpPolicy === "inherit"
+        ? draft.editingId !== null
+          ? { followUpPolicy: null }
+          : {}
+        : { followUpPolicy: draft.followUpPolicy },
   };
 }
 

@@ -1,4 +1,5 @@
 import { botGroupMemberExecutionStates, botGroupMemberNameMap } from "@t3tools/client-runtime/bots";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -14,12 +15,14 @@ import {
   type BotFollowUpPolicy,
   type BotGroupDelivery,
   type BotGroupId,
+  type BotGroupItemId,
   type BotGroupMember,
   type BotGroupRoom,
   type BotGroupRoomId,
   type BotId,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import {
   MessageSquareIcon,
@@ -36,6 +39,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import { BotFormField as Field } from "./BotFormField";
 import { botActionErrorText } from "./botPanelHelpers";
 import {
@@ -85,11 +89,13 @@ export function BotGroupWorkspaceDialog({
   environmentId,
   groupId,
   bots,
+  highlightedItemId,
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
   readonly groupId: BotGroupId;
   readonly bots: ReadonlyArray<Bot>;
+  readonly highlightedItemId?: BotGroupItemId | undefined;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -107,7 +113,7 @@ export function BotGroupWorkspaceDialog({
   const group = groupData?.group ?? null;
   const members = groupData?.members ?? [];
   const roomViews = roomsQuery.data?.rooms ?? [];
-  const [tab, setTab] = useState<WorkspaceTab>("room");
+  const [tab, setTab] = useState<WorkspaceTab>(() => (highlightedItemId ? "items" : "room"));
   const [selectedRoomKey, setSelectedRoomKey] = useState<string | null>(null);
   const [sidebarError, setSidebarError] = useState<string | null>(null);
   const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
@@ -556,7 +562,10 @@ export function BotGroupWorkspaceDialog({
                         ) : (
                           <div className="max-h-80 space-y-2 overflow-y-auto rounded-md border border-border/60 p-2">
                             {roomMessages.map((message) => {
-                              const deliveries = deliveriesByMessage[message.id] ?? [];
+                              const deliveries =
+                                message.deliveries && message.deliveries.length > 0
+                                  ? message.deliveries
+                                  : (deliveriesByMessage[message.id] ?? []);
                               const sender =
                                 message.senderKind === "user"
                                   ? gt("You")
@@ -573,12 +582,47 @@ export function BotGroupWorkspaceDialog({
                                   className="space-y-1 rounded-md bg-muted/30 px-2 py-1.5"
                                 >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <span className="text-xs font-medium">{sender}</span>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="text-xs font-medium">{sender}</span>
+                                      {message.sourceKind === "automation" ? (
+                                        <Badge variant="outline" size="sm">
+                                          <T>Automation</T>
+                                        </Badge>
+                                      ) : message.sourceKind === "reply" ? (
+                                        <Badge variant="outline" size="sm">
+                                          <T>Reply</T>
+                                        </Badge>
+                                      ) : null}
+                                      {message.status ? (
+                                        <Badge
+                                          variant={botRunStatusVariant(message.status)}
+                                          size="sm"
+                                        >
+                                          {messages(BOT_RUN_STATUS_LABELS[message.status])}
+                                        </Badge>
+                                      ) : null}
+                                      {message.sourceThreadId ? (
+                                        <Link
+                                          to="/$environmentId/$threadId"
+                                          params={buildThreadRouteParams(
+                                            scopeThreadRef(environmentId, message.sourceThreadId),
+                                          )}
+                                          className="text-2xs text-muted-foreground underline-offset-2 hover:underline"
+                                        >
+                                          <T>Open thread</T>
+                                        </Link>
+                                      ) : null}
+                                    </div>
                                     <span className="text-2xs text-muted-foreground">
                                       {dateFormat.format(new Date(message.createdAt))}
                                     </span>
                                   </div>
                                   <p className="whitespace-pre-wrap text-sm">{message.text}</p>
+                                  {message.error ? (
+                                    <p className="text-xs text-destructive" role="alert">
+                                      {message.error}
+                                    </p>
+                                  ) : null}
                                   {message.mentionBotIds.length > 0 ||
                                   message.targetBotIds.length > 0 ||
                                   message.senderKind === "user" ? (
@@ -601,19 +645,37 @@ export function BotGroupWorkspaceDialog({
                                     </div>
                                   ) : null}
                                   {deliveries.length > 0 ? (
-                                    <div className="flex flex-wrap gap-1">
-                                      {deliveries.map((delivery) => (
-                                        <Badge
-                                          key={delivery.botId}
-                                          variant={botRunStatusVariant(delivery.status)}
-                                          size="sm"
-                                        >
-                                          {memberName(delivery.botId)}:{" "}
-                                          {delivery.delivery
-                                            ? messages(BOT_GROUP_DELIVERY_LABELS[delivery.delivery])
-                                            : messages(BOT_RUN_STATUS_LABELS[delivery.status])}
-                                        </Badge>
-                                      ))}
+                                    <div className="space-y-1">
+                                      <div className="flex flex-wrap gap-1">
+                                        {deliveries.map((delivery) => (
+                                          <Badge
+                                            key={delivery.botId}
+                                            variant={botRunStatusVariant(delivery.status)}
+                                            size="sm"
+                                          >
+                                            {memberName(delivery.botId)}:{" "}
+                                            {delivery.delivery
+                                              ? messages(
+                                                  BOT_GROUP_DELIVERY_LABELS[delivery.delivery],
+                                                )
+                                              : messages(BOT_RUN_STATUS_LABELS[delivery.status])}
+                                          </Badge>
+                                        ))}
+                                      </div>
+                                      {deliveries.some((delivery) => delivery.error) ? (
+                                        <div className="space-y-0.5">
+                                          {deliveries
+                                            .filter((delivery) => delivery.error)
+                                            .map((delivery) => (
+                                              <p
+                                                key={`${delivery.botId}:error`}
+                                                className="text-2xs text-destructive"
+                                              >
+                                                {memberName(delivery.botId)}: {delivery.error}
+                                              </p>
+                                            ))}
+                                        </div>
+                                      ) : null}
                                     </div>
                                   ) : null}
                                 </article>
@@ -695,6 +757,7 @@ export function BotGroupWorkspaceDialog({
                       rooms={rooms}
                       bots={bots}
                       selectedRoomId={selectedRoom?.id ?? null}
+                      highlightedItemId={highlightedItemId}
                     />
                   ) : null}
                   {tab === "automations" ? (
@@ -971,20 +1034,20 @@ function BotGroupRoomDialog({
                 <SelectTrigger size="sm" id="bot-group-room-follow-up">
                   <SelectValue>
                     {draft.followUpPolicy === "inherit"
-                      ? gt("Use group or bot setting")
+                      ? gt("Inherit (default steer)")
                       : messages(FOLLOW_UP_POLICY_LABELS[draft.followUpPolicy])}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
                   <SelectItem value="inherit">
                     <span className="min-w-0">
-                      <span className="block truncate">{gt("Use group or bot setting")}</span>
+                      <span className="block truncate">{gt("Inherit (default steer)")}</span>
                       <span className="block max-w-72 truncate text-xs text-muted-foreground">
                         {gt("Fall back to the group's or member bot's follow-up policy.")}
                       </span>
                     </span>
                   </SelectItem>
-                  {(["queue", "steer"] as const).map((policy) => (
+                  {(["steer", "queue"] as const).map((policy) => (
                     <SelectItem key={policy} value={policy}>
                       <span className="min-w-0">
                         <span className="block truncate">

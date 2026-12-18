@@ -13,7 +13,8 @@ import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2Pendi
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import { AsyncResult, type AtomRegistry } from "effect/reactivity";
-import { quietBotThreadIds } from "@t3tools/client-runtime/bots";
+import { botNeedsYouThreadIds, quietBotThreadIds } from "@t3tools/client-runtime/bots";
+import type { Bot, BotItem, BotThreadAssociation } from "@t3tools/contracts";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -361,18 +362,51 @@ export function startThreadNotifications(
       environmentThreadShells.delegatedUnderParentAtom,
       reobserve,
     );
+    let latestBotAssociations: ReadonlyArray<BotThreadAssociation> = [];
+    let latestBots: ReadonlyArray<Bot> = [];
+    let latestBotItems: ReadonlyArray<BotItem> = [];
+    let latestBotsEnabled = false;
+    const syncQuietBotThreads = () => {
+      const quiet = new Set(quietBotThreadIds(latestBotAssociations));
+      if (latestBotsEnabled) {
+        for (const threadId of botNeedsYouThreadIds(latestBotItems, latestBots)) {
+          quiet.delete(threadId);
+        }
+      }
+      quietBotThreadIdsByEnvironment.set(environmentId, quiet);
+      reobserve();
+    };
+    const unsubscribeSettings = registry.subscribe(
+      serverEnvironment.settingsValueAtom(environmentId),
+      (settings) => {
+        latestBotsEnabled = settings?.botsEnabled === true;
+        syncQuietBotThreads();
+      },
+      { immediate: true },
+    );
     const unsubscribeBots = registry.subscribe(
       serverEnvironment.botsLive({ environmentId, input: {} }),
       (result) => {
         if (AsyncResult.isSuccess(result)) {
-          quietBotThreadIdsByEnvironment.set(
-            environmentId,
-            quietBotThreadIds(result.value.threads),
-          );
+          latestBotAssociations = result.value.threads;
+          latestBots = result.value.bots;
         } else if (result._tag !== "Initial" && !result.waiting) {
-          quietBotThreadIdsByEnvironment.set(environmentId, new Set());
+          latestBotAssociations = [];
+          latestBots = [];
         }
-        reobserve();
+        syncQuietBotThreads();
+      },
+      { immediate: true },
+    );
+    const unsubscribeBotItems = registry.subscribe(
+      serverEnvironment.botItemsLive({ environmentId, input: {} }),
+      (result) => {
+        if (AsyncResult.isSuccess(result)) {
+          latestBotItems = result.value.items;
+        } else if (result._tag !== "Initial" && !result.waiting) {
+          latestBotItems = [];
+        }
+        syncQuietBotThreads();
       },
       { immediate: true },
     );
@@ -380,7 +414,9 @@ export function startThreadNotifications(
       unsubscribeShell();
       unsubscribeRequests();
       unsubscribeDelegated();
+      unsubscribeSettings();
       unsubscribeBots();
+      unsubscribeBotItems();
       quietBotThreadIdsByEnvironment.delete(environmentId);
       entry.gate.clear();
     };
