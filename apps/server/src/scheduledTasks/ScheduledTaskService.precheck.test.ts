@@ -566,3 +566,189 @@ it.effect("enforces restricted precheck access against the effective stored task
     );
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
+
+it.effect(
+  "persists per-task missedRunGraceMinutes for cron/RRULE with time zones, preserves on legacy edit, and clears explicitly",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-03-08T05:00:00.000Z"));
+      const fixture = makeFixture();
+      const service = yield* ScheduledTaskService.ScheduledTaskService.pipe(
+        Effect.provide(fixture.layer),
+      );
+
+      // Spring-forward in America/New_York: 02:30 shifts forward to 03:30 EDT = 07:30Z.
+      const created = yield* service.upsert(
+        yield* decodeUpsertInput({
+          ...baseInput,
+          title: "DST cron with grace",
+          schedule: { type: "cron", expression: "30 2 * * *", timeZone: "America/New_York" },
+          missedRunGraceMinutes: 30,
+          capabilities: ["cron", "rrule", "precheck"],
+        }),
+      );
+      assert.equal(created.task.missedRunGraceMinutes, 30);
+      assert.equal(created.task.nextRunAt, "2026-03-08T07:30:00.000Z");
+
+      // Old client re-saves omitting missedRunGraceMinutes: stored value and nextRunAt are preserved.
+      const legacySaved = yield* service.upsert(
+        yield* decodeUpsertInput({
+          ...baseInput,
+          id: created.task.id,
+          title: "DST cron renamed",
+          schedule: { type: "cron", expression: "30 2 * * *", timeZone: "America/New_York" },
+          capabilities: ["cron", "rrule", "precheck"],
+        }),
+      );
+      assert.equal(legacySaved.task.missedRunGraceMinutes, 30);
+      assert.equal(legacySaved.task.nextRunAt, "2026-03-08T07:30:00.000Z");
+
+      // 25 minutes late is past the 10-minute default, but within the 30-minute per-task grace -> runs once.
+      yield* TestClock.setTime(Date.parse("2026-03-08T07:55:00.000Z"));
+      yield* TestClock.adjust("6 seconds");
+      yield* fixture.dueWork()!;
+      assert.equal(fixture.launches.length, 1);
+      const afterCatchUp = (yield* service.list()).tasks.find(
+        (task) => task.id === created.task.id,
+      );
+      assert.equal(afterCatchUp?.lastRunStatus, "succeeded");
+      assert.equal(afterCatchUp?.nextRunAt, "2026-03-09T06:30:00.000Z");
+
+      // Explicit null clears missedRunGraceMinutes back to default 10 minutes without shifting nextRunAt.
+      const cleared = yield* service.upsert(
+        yield* decodeUpsertInput({
+          ...baseInput,
+          id: created.task.id,
+          title: "DST cron default grace",
+          schedule: { type: "cron", expression: "30 2 * * *", timeZone: "America/New_York" },
+          missedRunGraceMinutes: null,
+          capabilities: ["cron", "rrule", "precheck"],
+        }),
+      );
+      assert.isUndefined(cleared.task.missedRunGraceMinutes);
+      assert.equal(cleared.task.nextRunAt, "2026-03-09T06:30:00.000Z");
+
+      // Now 25 minutes late is past the restored 10-minute default -> skipped and rescheduled.
+      yield* TestClock.setTime(Date.parse("2026-03-09T06:55:00.000Z"));
+      yield* TestClock.adjust("6 seconds");
+      yield* fixture.dueWork()!;
+      assert.equal(fixture.launches.length, 1);
+      const afterMissed = (yield* service.list()).tasks.find((task) => task.id === created.task.id);
+      assert.equal(afterMissed?.nextRunAt, "2026-03-10T06:30:00.000Z");
+      assert.include(afterMissed?.lastRunError ?? "", "Missed a scheduled run");
+
+      // Shorter per-task grace on RRULE skips earlier than the 10-minute default.
+      yield* TestClock.setTime(Date.parse("2026-07-01T08:00:00.000Z"));
+      const tightRrule = yield* service.upsert(
+        yield* decodeUpsertInput({
+          ...baseInput,
+          title: "Tight RRULE",
+          schedule: { type: "rrule", expression: "FREQ=DAILY;BYHOUR=9", timeZone: "UTC" },
+          missedRunGraceMinutes: 2,
+          capabilities: ["cron", "rrule", "precheck"],
+        }),
+      );
+      yield* TestClock.setTime(Date.parse("2026-07-01T09:05:00.000Z"));
+      yield* TestClock.adjust("6 seconds");
+      yield* fixture.dueWork()!;
+      assert.equal(fixture.launches.length, 1);
+      const afterTightMiss = (yield* service.list()).tasks.find(
+        (task) => task.id === tightRrule.task.id,
+      );
+      assert.equal(afterTightMiss?.nextRunAt, "2026-07-02T09:00:00.000Z");
+
+      // Rejects non-null missedRunGraceMinutes on non-calendar schedules.
+      const invalidSchedule = yield* service
+        .upsert(
+          yield* decodeUpsertInput({
+            ...baseInput,
+            title: "Interval with grace",
+            schedule: { type: "interval", everyMs: 60_000 },
+            missedRunGraceMinutes: 15,
+          }),
+        )
+        .pipe(Effect.flip);
+      assert.include(invalidSchedule.message, "Missed-run grace");
+
+      // Switching a calendar task to interval from an older client clears stored grace cleanly.
+      const switched = yield* service.upsert(
+        yield* decodeUpsertInput({
+          ...baseInput,
+          id: tightRrule.task.id,
+          title: "Now interval",
+          schedule: { type: "interval", everyMs: 60_000 },
+        }),
+      );
+      assert.isUndefined(switched.task.missedRunGraceMinutes);
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect(
+  "keeps precheck by default on manual runNow, skips it only when skipPrecheck is true, and keeps precheck on automatic runs",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-07-01T08:59:00.000Z"));
+      const fixture = makeFixture({
+        run: () =>
+          Effect.succeed(output({ code: ChildProcessSpawner.ExitCode(3), stdout: "not ready" })),
+      });
+      const service = yield* ScheduledTaskService.ScheduledTaskService.pipe(
+        Effect.provide(fixture.layer),
+      );
+      const created = yield* service.upsert(
+        yield* decodeUpsertInput({
+          ...baseInput,
+          title: "Guarded task",
+          schedule: { type: "cron", expression: "0 9 * * *", timeZone: "UTC" },
+          precheck: { command: "test -f ready" },
+          capabilities: ["cron", "rrule", "precheck"],
+        }),
+      );
+
+      // Default manual runNow runs precheck and skips on non-zero exit.
+      const defaultRun = yield* service.runNow({
+        id: created.task.id,
+        capabilities: ["cron", "rrule", "precheck"],
+      });
+      assert.isNull(defaultRun.threadId);
+      assert.equal(defaultRun.task.lastRunStatus, "skipped");
+      assert.equal(defaultRun.task.lastPrecheck?.status, "skipped");
+      assert.equal(fixture.runnerCalls.length, 1);
+      assert.equal(fixture.launches.length, 0);
+
+      // Explicit skipPrecheck: true bypasses precheck for this manual run only and preserves lastPrecheck.
+      const skippedPrecheckRun = yield* service.runNow({
+        id: created.task.id,
+        skipPrecheck: true,
+        capabilities: ["cron", "rrule", "precheck"],
+      });
+      assert.equal(skippedPrecheckRun.threadId, "thread-precheck");
+      assert.equal(skippedPrecheckRun.task.lastRunStatus, "succeeded");
+      assert.isNull(skippedPrecheckRun.task.lastRunError);
+      assert.equal(skippedPrecheckRun.task.lastPrecheck?.status, "skipped");
+      assert.equal(fixture.runnerCalls.length, 1);
+      assert.equal(fixture.launches.length, 1);
+      assert.equal(fixture.launches[0]?.text, "Summarize the test results.");
+
+      // Subsequent default manual runNow still runs precheck.
+      const nextDefaultRun = yield* service.runNow({
+        id: created.task.id,
+        capabilities: ["cron", "rrule", "precheck"],
+      });
+      assert.isNull(nextDefaultRun.threadId);
+      assert.equal(nextDefaultRun.task.lastRunStatus, "skipped");
+      assert.equal(fixture.runnerCalls.length, 2);
+      assert.equal(fixture.launches.length, 1);
+
+      // Automatic scheduled trigger still runs precheck.
+      yield* TestClock.setTime(Date.parse("2026-07-01T09:00:00.000Z"));
+      yield* TestClock.adjust("6 seconds");
+      yield* fixture.dueWork()!;
+      assert.equal(fixture.runnerCalls.length, 3);
+      assert.equal(fixture.launches.length, 1);
+      const afterScheduled = (yield* service.list({
+        capabilities: ["cron", "rrule", "precheck"],
+      })).tasks.find((task) => task.id === created.task.id);
+      assert.equal(afterScheduled?.lastRunStatus, "skipped");
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);

@@ -15,8 +15,14 @@ import * as Ref from "effect/Ref";
 import * as Struct from "effect/Struct";
 import type * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
-import { McpSchema } from "effect/ai";
-import type { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, type Toolkit } from "effect/ai";
+
+import * as BotStore from "../bots/BotStore.ts";
+import {
+  botToolCapabilityForMcpTool,
+  botToolDeniedReason,
+  resolveEffectiveToolPolicy,
+} from "../bots/automation.ts";
 
 import {
   DispatchModeLimit,
@@ -414,6 +420,27 @@ const linksUnavailable = new OrchestratorMcpFailure({
   message: "This environment cannot reach linked environments.",
 });
 
+const isUnimplementedDefect = (defect: unknown) =>
+  defect instanceof Error && defect.message.includes("Not implemented");
+
+export const resolveCallerBotToolPolicy = (
+  botStore: Option.Option<Context.Service.Shape<typeof BotStore.BotStore>>,
+  threadId: ThreadId | undefined,
+) => {
+  if (Option.isNone(botStore) || threadId === undefined) return Effect.succeed(null);
+  return Effect.gen(function* () {
+    const association = yield* botStore.value.findThreadAssociation(threadId);
+    if (association === null) return null;
+    const policy = yield* botStore.value.getToolPolicy(association.botId);
+    return resolveEffectiveToolPolicy(policy);
+  }).pipe(
+    Effect.catchDefect((defect) =>
+      isUnimplementedDefect(defect) ? Effect.succeed(null) : Effect.die(defect),
+    ),
+    Effect.mapError(unavailable),
+  );
+};
+
 /**
  * Every tool that takes a linked environment runs there the same way: its
  * declaration checks the caller here, and the same call goes to the other
@@ -427,6 +454,7 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
 ) {
   // Optional so toolkits that never leave this environment build without it.
   const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
+  const botStore = yield* Effect.serviceOption(BotStore.BotStore);
   const handlers: Record<string, unknown> = { ...checked };
   for (const [name, declaration] of Object.entries<Declaration<unknown>>(declarations)) {
     const tool = toolkit.tools[name];
@@ -440,7 +468,32 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
       return yield* Effect.die(
         `${name} acts as its calling thread, so outside clients must not be offered it.`,
       );
-    if (!takesLinkedEnvironment(tool)) continue;
+    const isReadOnly = Context.get(tool.annotations, Tool.Readonly);
+    const assertBotPolicy = Effect.fnUntraced(function* () {
+      if (name === "tool_search") return;
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const effective = yield* resolveCallerBotToolPolicy(botStore, scope.thread?.threadId);
+      if (effective === null) return;
+      const denied = botToolDeniedReason(effective, {
+        toolName: name,
+        capability: botToolCapabilityForMcpTool(name),
+        write: !isReadOnly,
+      });
+      if (denied !== null) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: denied,
+        });
+      }
+    });
+    const baseHandler = handlers[name] as (
+      params: object,
+    ) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>;
+    if (!takesLinkedEnvironment(tool)) {
+      handlers[name] = (params: object) =>
+        assertBotPolicy().pipe(Effect.andThen(baseHandler(params)));
+      continue;
+    }
     const forwarded = forwardedOf(declaration) as
       | Forwarded<object, unknown, Tool.Failure<Tools[keyof Tools]>, never>
       | undefined;
@@ -448,14 +501,12 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
       return yield* Effect.die(
         `${name} takes a linked environment, but it acts as its calling thread, which is here.`,
       );
-    const here = handlers[name] as (
-      params: object,
-    ) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>;
     handlers[name] = ({ environmentId, ...params }: { readonly environmentId?: EnvironmentId }) =>
       Effect.gen(function* () {
+        yield* assertBotPolicy();
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const target = PeerForwarding.remoteTarget(scope, environmentId);
-        if (target === undefined) return yield* here(params);
+        if (target === undefined) return yield* baseHandler(params);
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (Option.isNone(forwarding)) return yield* linksUnavailable;

@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import {
   BotId,
   CommandId,
+  MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ProjectId,
   ProviderInstanceId,
@@ -295,7 +296,7 @@ it.effect("starts the home thread with bot context, then injects only changed co
     assert.lengthOf(launches, 1);
     const secondSend = sends[0];
     assert.equal(secondSend?.text, "Follow up.");
-    assert.equal(secondSend?.mode, "queue");
+    assert.equal(secondSend?.mode, "auto");
     assert.equal(secondSend?.threadId, homeThreadId);
     assert.equal(secondSend?.createdBy, "user");
     assert.equal(secondSend?.creationSource, "web");
@@ -650,6 +651,7 @@ it.effect(
         waitingReason: "Approve deployment?",
         suggestedReplies: ["approve"],
         sourceThreadId,
+        runtimeRequestId: requestId,
       });
       const answered = yield* service.replyItem({
         itemId: waiting.item.id,
@@ -681,6 +683,7 @@ it.effect(
         status: "waiting",
         waitingReason: "Where should it go?",
         sourceThreadId: userInputThreadId,
+        runtimeRequestId: userInputRequestId,
       });
       const questionReply = yield* service.replyItem({
         itemId: question.item.id,
@@ -822,6 +825,7 @@ it.effect("reconciles waiting items when runtime requests resolve in the backgro
         status: "needs_you",
         waitingReason: "Approve command",
         sourceThreadId,
+        runtimeRequestId: requestId,
       });
       const subscribed = yield* Deferred.make<void>();
       const reconciled = yield* Deferred.make<void>();
@@ -1099,35 +1103,49 @@ it.effect("fails closed for worktree launches on non-Git and Scratch projects", 
   }),
 );
 
-it.effect("queues auto follow-ups when the policy is queue and honors explicit modes", () => {
-  const launches: Array<CapturedLaunch> = [];
-  const sends: Array<CapturedSend> = [];
-  return Effect.gen(function* () {
-    const service = yield* BotService.BotService;
-    const store = yield* BotStore.BotStore;
-    yield* service.upsert(botInput);
-    yield* service.send({ botId, text: "Start home." });
-    assert.lengthOf(launches, 1);
+it.effect(
+  "defaults omitted follow-up policy to steer, queues under queue policy, and honors explicit modes",
+  () => {
+    const launches: Array<CapturedLaunch> = [];
+    const sends: Array<CapturedSend> = [];
+    return Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      const store = yield* BotStore.BotStore;
+      yield* service.upsert(botInput);
+      yield* service.send({ botId, text: "Start home." });
+      assert.lengthOf(launches, 1);
 
-    yield* service.send({ botId, text: "Default follow-up." });
-    assert.equal(sends[0]?.mode, "queue");
-    yield* service.send({ botId, text: "Auto follow-up.", mode: "auto" });
-    assert.equal(sends[1]?.mode, "queue");
-    yield* service.send({ botId, text: "Explicit steer.", mode: "steer" });
-    assert.equal(sends[2]?.mode, "steer");
-    yield* service.send({ botId, text: "Explicit restart.", mode: "restart" });
-    assert.equal(sends[3]?.mode, "restart");
+      yield* service.send({ botId, text: "Default follow-up." });
+      assert.equal(sends[0]?.mode, "auto");
+      yield* service.send({ botId, text: "Auto follow-up.", mode: "auto" });
+      assert.equal(sends[1]?.mode, "auto");
+      yield* service.send({ botId, text: "Explicit steer.", mode: "steer" });
+      assert.equal(sends[2]?.mode, "steer");
+      yield* service.send({ botId, text: "Explicit restart.", mode: "restart" });
+      assert.equal(sends[3]?.mode, "restart");
 
-    yield* service.upsert({ ...botInput, followUpPolicy: "steer" });
-    assert.equal((yield* store.find(botId))?.followUpPolicy, "steer");
-    yield* service.upsert(botInput);
-    assert.equal((yield* store.find(botId))?.followUpPolicy, "steer");
-    yield* service.send({ botId, text: "Steer policy default." });
-    assert.equal(sends[4]?.mode, "auto");
-    yield* service.send({ botId, text: "Queue under steer policy.", mode: "queue" });
-    assert.equal(sends[5]?.mode, "queue");
-  }).pipe(Effect.provide(testLayer({ launches, sends })));
-});
+      yield* service.upsert({ ...botInput, followUpPolicy: "queue" });
+      assert.equal((yield* store.find(botId))?.followUpPolicy, "queue");
+      yield* service.upsert(botInput);
+      assert.equal((yield* store.find(botId))?.followUpPolicy, "queue");
+      yield* service.send({ botId, text: "Queue policy default." });
+      assert.equal(sends[4]?.mode, "queue");
+      yield* service.send({ botId, text: "Auto under queue policy.", mode: "auto" });
+      assert.equal(sends[5]?.mode, "queue");
+      yield* service.send({ botId, text: "Explicit steer under queue policy.", mode: "steer" });
+      assert.equal(sends[6]?.mode, "steer");
+
+      yield* service.upsert({ ...botInput, followUpPolicy: "steer" });
+      assert.equal((yield* store.find(botId))?.followUpPolicy, "steer");
+      yield* service.upsert(botInput);
+      assert.equal((yield* store.find(botId))?.followUpPolicy, "steer");
+      yield* service.send({ botId, text: "Steer policy default." });
+      assert.equal(sends[7]?.mode, "auto");
+      yield* service.send({ botId, text: "Queue under steer policy.", mode: "queue" });
+      assert.equal(sends[8]?.mode, "queue");
+    }).pipe(Effect.provide(testLayer({ launches, sends })));
+  },
+);
 
 it.effect("associates worker threads spawned from a bot thread", () =>
   Effect.gen(function* () {
@@ -1558,6 +1576,7 @@ it.effect("keeps each pending runtime request available to only one waiting item
       status: "needs_you",
       waitingReason: "Approve command",
       sourceThreadId,
+      runtimeRequestId: requestId,
     });
     const second = yield* service.upsertItem({
       botId,
@@ -1639,6 +1658,7 @@ it.effect("keeps waiting item request associations across transient projection f
       status: "needs_you",
       waitingReason: "Approve command",
       sourceThreadId,
+      runtimeRequestId: requestId,
     });
     assert.equal((yield* store.findItemRequest(waiting.item.id))?.requestId, requestId);
 
@@ -1695,6 +1715,7 @@ it.effect("clears a waiting item request association when its source thread chan
       status: "needs_you",
       waitingReason: "Approve command",
       sourceThreadId,
+      runtimeRequestId: requestId,
     });
     assert.equal((yield* store.findItemRequest(waiting.item.id))?.requestId, requestId);
 
@@ -1756,6 +1777,7 @@ it.effect(
         status: "needs_you",
         waitingReason: "Approve command",
         sourceThreadId,
+        runtimeRequestId: requestId,
       });
       unavailable = true;
       const failed = yield* service
@@ -1822,6 +1844,7 @@ it.effect("reads one projection snapshot when reconciling waiting item requests"
       status: "needs_you",
       waitingReason: "Approve command",
       sourceThreadId,
+      runtimeRequestId: requestId,
     });
     reads = 0;
     mode = "flip";
@@ -1902,6 +1925,7 @@ it.effect("reconciles an item reply only after its in-flight completion commits"
         status: "needs_you",
         waitingReason: "Approve command",
         sourceThreadId,
+        runtimeRequestId: requestId,
       });
       const replyFiber = yield* service
         .replyItem({
@@ -1945,3 +1969,201 @@ it.effect("accepts replies longer than a handoff note", () => {
     assert.equal(replied.handoff?.note, longText.slice(0, 1_000));
   }).pipe(Effect.provide(testLayer({ launches })));
 });
+
+it.effect("unifies native composer send and home model/mode sync with BotService lifecycle", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const store = yield* BotStore.BotStore;
+    yield* service.upsert(botInput);
+    yield* service.writeHomeFile({ botId, kind: "soul", content: "Original soul." });
+    const initialSnapshot = yield* store.contextSnapshot(botId);
+    yield* store.setHomeThread({
+      botId,
+      threadId: homeThreadId,
+      contextHash: initialSnapshot.hash,
+    });
+
+    // When soul changes, native composer message.dispatch refreshes context once without duplication.
+    yield* service.writeHomeFile({
+      botId,
+      kind: "soul",
+      content: "Updated soul.",
+      expectedRevision: 1,
+    });
+    const updatedSnapshot = yield* store.contextSnapshot(botId);
+    const nativeCommand = {
+      type: "message.dispatch" as const,
+      commandId: CommandId.make("native-cmd-1"),
+      threadId: homeThreadId,
+      messageId: MessageId.make("native-msg-1"),
+      text: "Check the PR.",
+      attachments: [],
+      createdBy: "user" as const,
+      creationSource: "web" as const,
+      dispatchMode: { type: "start_immediately" as const },
+    };
+    const prepared = yield* service.prepareNativeThreadCommand(nativeCommand);
+    assert.isNotNull(prepared.botContext);
+    assert.equal(prepared.botContext?.injectedContext, true);
+    assert.equal(prepared.command.type, "message.dispatch");
+    if (prepared.command.type === "message.dispatch") {
+      assert.include(prepared.command.text, "Updated soul.");
+      assert.include(prepared.command.text, "Check the PR.");
+    }
+
+    yield* service.recordNativeThreadCommandOutcome({
+      command: prepared.command,
+      botContext: prepared.botContext,
+      storedEvents: [],
+      replayed: false,
+    });
+    assert.equal(
+      (yield* store.findThreadAssociation(homeThreadId))?.contextHash,
+      updatedSnapshot.hash,
+    );
+    const runs = (yield* store.listRuns({ botId })).runs;
+    assert.equal(runs[0]?.sourceMessageId, nativeCommand.messageId);
+    assert.equal(runs[0]?.contextHash, updatedSnapshot.hash);
+
+    // Second native send with unchanged context does not re-inject bot context.
+    const secondPrepared = yield* service.prepareNativeThreadCommand({
+      ...nativeCommand,
+      commandId: CommandId.make("native-cmd-2"),
+      messageId: MessageId.make("native-msg-2"),
+      text: "Follow up.",
+    });
+    assert.equal(secondPrepared.botContext?.injectedContext, false);
+    if (secondPrepared.command.type === "message.dispatch") {
+      assert.equal(secondPrepared.command.text, "Follow up.");
+    }
+
+    // Native model switch on Bot Home thread syncs bot defaults.
+    const newModel = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.4-mini",
+    };
+    yield* service.recordNativeThreadCommandOutcome({
+      command: {
+        type: "thread.model-selection.set",
+        commandId: CommandId.make("native-model-1"),
+        threadId: homeThreadId,
+        modelSelection: newModel,
+      },
+      botContext: null,
+      storedEvents: [],
+      replayed: false,
+    });
+    assert.deepEqual((yield* store.find(botId))?.modelSelection, newModel);
+  }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect("blocks native composer send on bot threads when botsEnabled is false", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const store = yield* BotStore.BotStore;
+    yield* service.upsert(botInput);
+    yield* store.setHomeThread({ botId, threadId: homeThreadId, contextHash: "h" });
+    const failure = yield* service
+      .prepareNativeThreadCommand({
+        type: "message.dispatch",
+        commandId: CommandId.make("native-disabled-1"),
+        threadId: homeThreadId,
+        messageId: MessageId.make("native-disabled-msg-1"),
+        text: "Should be blocked.",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+      })
+      .pipe(Effect.flip);
+    assert.isTrue(isBotError(failure));
+    if (isBotError(failure)) assert.equal(failure.reason, "bots_disabled");
+  }).pipe(
+    Effect.provide(Layer.merge(testLayer(), ServerSettings.layerTest({ botsEnabled: false }))),
+  ),
+);
+
+it.effect(
+  "tracks native composer steer onto a busy bot thread to terminal state instead of leaving an untracked queued run",
+  () =>
+    Effect.gen(function* () {
+      const activeRunId = RunId.make("run:busy-home-1");
+      const releaseRun = yield* Deferred.make<void>();
+      const finished = yield* Deferred.make<void>();
+      const layer = testLayer({
+        getThreadProjection: (threadId) =>
+          Effect.succeed(
+            threadId === homeThreadId
+              ? {
+                  runs: [
+                    {
+                      id: activeRunId,
+                      ordinal: 1,
+                      userMessageId: MessageId.make("msg-initial-1"),
+                      status: "running",
+                    },
+                  ],
+                  runtimeRequests: [],
+                  turnItems: [],
+                }
+              : null,
+          ),
+        waitForThread: (waited) =>
+          Effect.gen(function* () {
+            assert.equal(waited.runId, activeRunId);
+            yield* Deferred.await(releaseRun);
+            return {
+              timedOut: false,
+              run: { id: activeRunId, status: "completed" },
+            };
+          }),
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* BotService.BotService;
+        const store = yield* BotStore.BotStore;
+        yield* service.upsert(botInput);
+        yield* store.setHomeThread({ botId, threadId: homeThreadId, contextHash: "h" });
+
+        const steerCommand = {
+          type: "message.dispatch" as const,
+          commandId: CommandId.make("native-steer-1"),
+          threadId: homeThreadId,
+          messageId: MessageId.make("native-steer-msg-1"),
+          text: "Also check the tests.",
+          attachments: [],
+          createdBy: "user" as const,
+          creationSource: "web" as const,
+          dispatchMode: { type: "steer_active" as const, targetRunId: activeRunId },
+        };
+        const prepared = yield* service.prepareNativeThreadCommand(steerCommand);
+        const watcher = yield* store.subscribeRuns({ botId }).pipe(
+          Stream.filter((result) =>
+            result.runs.some(
+              (run) => run.commandId === steerCommand.commandId && run.status === "succeeded",
+            ),
+          ),
+          Stream.runForEach(() => Deferred.succeed(finished, undefined).pipe(Effect.asVoid)),
+          Effect.forkChild({ startImmediately: true }),
+        );
+
+        // Steer produces no run.created/run.updated event in storedEvents.
+        yield* service.recordNativeThreadCommandOutcome({
+          command: prepared.command,
+          botContext: prepared.botContext,
+          storedEvents: [],
+          replayed: false,
+        });
+
+        yield* Deferred.succeed(releaseRun, undefined);
+        yield* Deferred.await(finished);
+        yield* Fiber.interrupt(watcher);
+
+        const runs = (yield* store.listRuns({ botId })).runs;
+        const steerRun = runs.find((run) => run.commandId === steerCommand.commandId);
+        assert.isDefined(steerRun);
+        assert.equal(steerRun?.status, "succeeded");
+        assert.isDefined(steerRun?.finishedAt);
+      }).pipe(Effect.provide(layer));
+    }),
+);

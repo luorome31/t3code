@@ -335,6 +335,9 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
       : { webhookSignature: task.webhook.hasSecret ? "set" : "none" }),
     ...(task.precheck === undefined ? {} : { precheck: task.precheck }),
     ...(task.lastPrecheck === undefined ? {} : { lastPrecheck: task.lastPrecheck }),
+    ...(task.missedRunGraceMinutes === undefined
+      ? {}
+      : { missedRunGraceMinutes: task.missedRunGraceMinutes }),
     ...(task.blockedByPolicy === undefined ? {} : { blockedByPolicy: task.blockedByPolicy }),
   };
 }
@@ -2518,6 +2521,9 @@ const make = Effect.gen(function* () {
         workspaceStrategy,
         ...(useBotDefaults ? {} : { modelSelection, runtimeMode, interactionMode }),
         ...(input.precheck === undefined ? {} : { precheck: input.precheck }),
+        ...(input.missedRunGraceMinutes === undefined
+          ? {}
+          : { missedRunGraceMinutes: input.missedRunGraceMinutes }),
         capabilities: ["cron", "rrule", "precheck"],
         createdBy: "agent",
         creationSource: "mcp",
@@ -2652,6 +2658,9 @@ const make = Effect.gen(function* () {
                 interactionMode: existing.interactionMode,
               }),
           ...(input.precheck === undefined ? {} : { precheck: input.precheck }),
+          ...(input.missedRunGraceMinutes === undefined
+            ? {}
+            : { missedRunGraceMinutes: input.missedRunGraceMinutes }),
           capabilities: ["cron", "rrule", "precheck"],
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,

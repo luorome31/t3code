@@ -286,6 +286,73 @@ export function resolveEffectiveToolPolicy(
   };
 }
 
+const VALID_TOOL_PATTERN = /^[A-Za-z0-9_.:/*-]+$/;
+
+function matchesBotToolPattern(pattern: string, toolName: string): boolean {
+  if (pattern === toolName) return true;
+  if (!pattern.includes("*")) return false;
+  const parts = pattern.split("*");
+  let cursor = 0;
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index]!;
+    if (part.length === 0) continue;
+    if (index === 0) {
+      if (!toolName.startsWith(part)) return false;
+      cursor = part.length;
+    } else if (index === parts.length - 1) {
+      if (!toolName.endsWith(part) || toolName.length - part.length < cursor) return false;
+      cursor = toolName.length;
+    } else {
+      const found = toolName.indexOf(part, cursor);
+      if (found === -1) return false;
+      cursor = found + part.length;
+    }
+  }
+  return true;
+}
+
+export function botToolCapabilityForMcpTool(toolName: string): BotToolCapability | undefined {
+  if (
+    toolName === "bot_list" ||
+    toolName === "bot_get" ||
+    toolName === "bot_run_list" ||
+    toolName.startsWith("t3_thread_") ||
+    toolName === "create_threads" ||
+    toolName === "delegate_task" ||
+    toolName === "task_status" ||
+    toolName === "task_cancel" ||
+    toolName === "t3_pending_request" ||
+    toolName === "t3_queue" ||
+    toolName === "t3_workflow_stop" ||
+    toolName === "t3_background_wait"
+  ) {
+    return "threads";
+  }
+  if (toolName.startsWith("bot_group_item_") || toolName.startsWith("bot_item_")) {
+    return "items";
+  }
+  if (
+    toolName === "send_to_user" ||
+    toolName === "bot_send" ||
+    toolName === "bot_switch_agent" ||
+    toolName === "bot_mention" ||
+    toolName.startsWith("bot_group_")
+  ) {
+    return "messaging";
+  }
+  if (toolName.startsWith("bot_look_around_")) return "look_around";
+  if (toolName.startsWith("bot_suggestion_")) return "suggestions";
+  if (toolName.startsWith("bot_upkeep_") || toolName === "bot_memory_append") {
+    return "memory_upkeep";
+  }
+  if (toolName.startsWith("bot_template_") || toolName.startsWith("bot_import_")) {
+    return "templates";
+  }
+  if (toolName.startsWith("bot_skill_")) return "skills";
+  if (toolName.startsWith("bot_tool_policy_")) return "tool_policy";
+  return undefined;
+}
+
 export function botToolPolicyValidationMessage(policy: BotToolPolicy): string | null {
   const allowed = new Set(policy.allowedCapabilities ?? []);
   const denied = policy.deniedCapabilities ?? [];
@@ -297,6 +364,32 @@ export function botToolPolicyValidationMessage(policy: BotToolPolicy): string | 
       return "An override policy must allow at least one capability or omit allowedCapabilities.";
     }
   }
+  if (policy.allowedTools !== undefined) {
+    const seen = new Set<string>();
+    for (const entry of policy.allowedTools) {
+      const trimmed = entry.trim();
+      if (trimmed.length === 0 || trimmed !== entry || !VALID_TOOL_PATTERN.test(trimmed)) {
+        return `Invalid tool name or pattern in allowedTools: ${entry}`;
+      }
+      if (seen.has(trimmed)) {
+        return `Duplicate entry in allowedTools: ${trimmed}`;
+      }
+      seen.add(trimmed);
+    }
+  }
+  if (policy.allowedMcpServers !== undefined) {
+    const seen = new Set<string>();
+    for (const server of policy.allowedMcpServers) {
+      const trimmed = server.trim();
+      if (trimmed.length === 0 || trimmed !== server || /[\s\u0000-\u001f]/.test(trimmed)) {
+        return `Invalid MCP server name in allowedMcpServers: ${server}`;
+      }
+      if (seen.has(trimmed)) {
+        return `Duplicate entry in allowedMcpServers: ${trimmed}`;
+      }
+      seen.add(trimmed);
+    }
+  }
   return null;
 }
 
@@ -304,23 +397,24 @@ export function botToolDeniedReason(
   effective: EffectiveBotToolPolicy,
   input: {
     readonly toolName?: string;
-    readonly capability: BotToolCapability;
+    readonly capability?: BotToolCapability | undefined;
     readonly write?: boolean;
   },
 ): string | null {
   if (input.write === true && effective.readOnly) {
-    return `Tool policy is read-only, so ${input.toolName ?? input.capability} cannot change anything.`;
+    return `Tool policy is read-only, so ${input.toolName ?? input.capability ?? "this tool"} cannot change anything.`;
   }
   if (
-    effective.deniedCapabilities.includes(input.capability) ||
-    !effective.allowedCapabilities.includes(input.capability)
+    input.capability !== undefined &&
+    (effective.deniedCapabilities.includes(input.capability) ||
+      !effective.allowedCapabilities.includes(input.capability))
   ) {
     return `Tool policy does not allow the ${input.capability} capability.`;
   }
   if (
     input.toolName !== undefined &&
     effective.allowedTools !== undefined &&
-    !effective.allowedTools.includes(input.toolName)
+    !effective.allowedTools.some((pattern) => matchesBotToolPattern(pattern, input.toolName!))
   ) {
     return `Tool policy does not allow the ${input.toolName} tool.`;
   }

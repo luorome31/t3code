@@ -9,10 +9,12 @@ import {
   BotId,
   BotError,
   CommandId,
+  MessageId,
   ProjectId,
   ProviderInstanceId,
   RunId,
   RuntimeRequestId,
+  ScheduledTaskId,
   ThreadId,
   isBotError,
   type BotGroupListResult,
@@ -610,6 +612,26 @@ it.effect("uses room, group, and member follow-up precedence when a member is bu
       });
       yield* send();
       assert.equal(captures.sends[3]?.mode, "queue");
+
+      // Omitting followUpPolicy preserves existing room/group settings; null explicitly resets to inherit.
+      yield* groups.roomUpsert({ id: room.id, groupId, settings: {} });
+      yield* send();
+      assert.equal(captures.sends[4]?.mode, "queue");
+
+      yield* groups.roomUpsert({ id: room.id, groupId, settings: { followUpPolicy: null } });
+      yield* send();
+      assert.equal(captures.sends[5]?.mode, "steer");
+
+      yield* groups.upsert({
+        id: groupId,
+        name: "Review crew",
+        homeProjectId: projectId,
+        memberBotIds: [workerId],
+        settings: { followUpPolicy: null },
+      });
+      yield* store.upsert({ ...botInput(workerId, "Worker", "queue"), id: workerId });
+      yield* send();
+      assert.equal(captures.sends[6]?.mode, "queue");
       assert.lengthOf(captures.launches, 1);
     }).pipe(Effect.provide(layer));
   }),
@@ -1968,6 +1990,25 @@ it.effect("replies to waiting group items answer the member's pending runtime re
       const groupId = BotGroupId.make("group-item-reply");
       yield* createGroup(groups, { id: groupId, memberBotIds: ["bot-a"] });
       const { room } = yield* groups.roomUpsert({ groupId, name: "Reply room" });
+      yield* store.recordThreadAssociation({
+        threadId: sourceThreadId,
+        botId: BotId.make("bot-a"),
+        kind: "worker",
+        contextHash: "hash-reply",
+        groupId,
+        roomId: room.id,
+      });
+      yield* store.recordRun({
+        botId: BotId.make("bot-a"),
+        sourceKind: "mention",
+        groupId,
+        roomId: room.id,
+        commandId: CommandId.make("cmd-group-reply-active"),
+        threadId: sourceThreadId,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+        status: "running",
+        startedAt: "2026-06-17T00:00:00.000Z",
+      });
       const created = yield* groups.itemUpsert({
         groupId,
         roomId: room.id,
@@ -2073,6 +2114,23 @@ it.effect("group runtime request updates reconcile subscribed items", () =>
       yield* createBot(store, "bot-a", "Alpha");
       const groupId = BotGroupId.make("group-item-event");
       yield* createGroup(groups, { id: groupId, memberBotIds: ["bot-a"] });
+      yield* store.recordThreadAssociation({
+        threadId: sourceThreadId,
+        botId: BotId.make("bot-a"),
+        kind: "worker",
+        contextHash: "hash-event",
+        groupId,
+      });
+      yield* store.recordRun({
+        botId: BotId.make("bot-a"),
+        sourceKind: "mention",
+        groupId,
+        commandId: CommandId.make("cmd-group-event-active"),
+        threadId: sourceThreadId,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+        status: "running",
+        startedAt: "2026-06-17T00:00:00.000Z",
+      });
       const waiting = yield* groups.itemUpsert({
         groupId,
         title: "Waiting on approval",
@@ -2239,6 +2297,25 @@ it.effect("keeps each pending group runtime request available to only one waitin
       const groupId = BotGroupId.make("group-request-claim");
       yield* createGroup(groups, { id: groupId, memberBotIds: [alpha] });
       const { room } = yield* groups.roomUpsert({ groupId, name: "Room" });
+      yield* store.recordThreadAssociation({
+        threadId: sourceThreadId,
+        botId: alpha,
+        kind: "worker",
+        contextHash: "hash-claim",
+        groupId,
+        roomId: room.id,
+      });
+      yield* store.recordRun({
+        botId: alpha,
+        sourceKind: "mention",
+        groupId,
+        roomId: room.id,
+        commandId: CommandId.make("cmd-group-claim-active"),
+        threadId: sourceThreadId,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+        status: "running",
+        startedAt: "2026-06-17T00:00:00.000Z",
+      });
       const first = yield* groups.itemUpsert({
         groupId,
         roomId: room.id,
@@ -2285,6 +2362,94 @@ it.effect("keeps each pending group runtime request available to only one waitin
   }),
 );
 
+it.effect(
+  "does not infer a request onto either of several waiting items sharing one source thread",
+  () =>
+    Effect.gen(function* () {
+      const sourceThreadId = ThreadId.make("thread:group-ambiguous");
+      const requestId = RuntimeRequestId.make("runtime-request-group-ambiguous");
+      const projection = {
+        runtimeRequests: [
+          {
+            id: requestId,
+            nodeId: "node-1",
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "command",
+            status: "pending",
+            responseCapability: { type: "live", providerSessionId: "session-1" },
+            createdAt: { epochMillis: 0 },
+          },
+        ],
+        turnItems: [
+          {
+            type: "approval_request",
+            requestKind: "command",
+            requestId,
+            options: [{ decision: "accept", label: "Approve" }],
+          },
+        ],
+      };
+      let visible = false;
+      const { layer, captures } = makeLayer({
+        getThreadProjection: (threadId) =>
+          Effect.succeed(
+            threadId === sourceThreadId && visible
+              ? projection
+              : threadId === sourceThreadId
+                ? { runtimeRequests: [], turnItems: [] }
+                : null,
+          ),
+      });
+      return yield* Effect.gen(function* () {
+        const groups = yield* BotGroupService.BotGroupService;
+        const store = yield* BotStore.BotStore;
+        const groupStore = yield* BotGroupStore.BotGroupStore;
+        const alpha = BotId.make("bot-alpha");
+        yield* createBot(store, alpha, "Alpha");
+        const groupId = BotGroupId.make("group-ambiguous");
+        yield* createGroup(groups, { id: groupId, memberBotIds: [alpha] });
+        const { room } = yield* groups.roomUpsert({ groupId, name: "Room" });
+        yield* store.recordThreadAssociation({
+          threadId: sourceThreadId,
+          botId: alpha,
+          kind: "worker",
+          contextHash: "hash-ambiguous",
+          groupId,
+          roomId: room.id,
+        });
+        const raise = (title: string) =>
+          groups.itemUpsert({
+            groupId,
+            roomId: room.id,
+            title,
+            status: "needs_you",
+            waitingReason: "Waiting",
+            assignee: { kind: "bot", botId: alpha },
+            sourceThreadId,
+          });
+        const first = yield* raise("First");
+        const second = yield* raise("Second");
+        visible = true;
+        // Replying to one resolves it as a plain room message, so only the first reply is judged
+        // while both are still waiting.
+        const reply = yield* groups.itemReply({
+          itemId: first.item.id,
+          text: "Approve",
+          clientRequestId: "ambiguous-first",
+        });
+        assert.isUndefined(reply.resolvedRuntimeRequestId);
+        for (const item of [first.item, second.item]) {
+          assert.isNull(yield* groupStore.findItemRequest(item.id));
+        }
+        assert.lengthOf(
+          captures.dispatches.filter((command) => command.type === "runtime-request.respond"),
+          0,
+        );
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
 it.effect("accepts group replies longer than a handoff note", () =>
   Effect.gen(function* () {
     const { layer } = makeLayer();
@@ -2313,4 +2478,494 @@ it.effect("accepts group replies longer than a handoff note", () =>
       assert.equal(replied.handoff?.note, longText.slice(0, 1_000));
     }).pipe(Effect.provide(layer));
   }),
+);
+
+it.effect(
+  "projects persistent deliveries with errors and idempotently backfills final answers without triggering loops",
+  () =>
+    Effect.gen(function* () {
+      const projections = new Map<ThreadId, Record<string, unknown>>();
+      const { layer, captures } = makeLayer({
+        getThreadProjection: (threadId) => Effect.succeed(projections.get(threadId) ?? null),
+      });
+      return yield* Effect.gen(function* () {
+        const groups = yield* BotGroupService.BotGroupService;
+        const store = yield* BotStore.BotStore;
+        const groupStore = yield* BotGroupStore.BotGroupStore;
+        const alpha = BotId.make("bot-alpha");
+        const beta = BotId.make("bot-beta");
+        yield* createBot(store, alpha, "Alpha");
+        yield* createBot(store, beta, "Beta");
+        const groupId = BotGroupId.make("group-backfill");
+        yield* createGroup(groups, {
+          id: groupId,
+          memberBotIds: [alpha, beta],
+          mentionOnly: false,
+        });
+        const { room } = yield* groups.roomUpsert({ groupId, name: "General" });
+        const roomId = room.id;
+
+        const sent = yield* groups.sendMessage({
+          roomId,
+          text: "Review the diff and report back.",
+          clientRequestId: "backfill-msg-1",
+        });
+        assert.lengthOf(sent.deliveries, 2);
+        const alphaDelivery = sent.deliveries.find((d) => d.botId === alpha)!;
+        const betaDelivery = sent.deliveries.find((d) => d.botId === beta)!;
+        const alphaRuns = (yield* store.listRuns({ botId: alpha, limit: 5 })).runs;
+        const betaRuns = (yield* store.listRuns({ botId: beta, limit: 5 })).runs;
+        const alphaRun = alphaRuns.find((r) => r.id === alphaDelivery.botRunId)!;
+        const betaRun = betaRuns.find((r) => r.id === betaDelivery.botRunId)!;
+        const launchesAfterSend = captures.launches.length;
+        const sendsAfterSend = captures.sends.length;
+
+        // Alpha succeeds with a final assistant answer; Beta fails with an error.
+        const alphaRunId = RunId.make("orch-run-alpha-1");
+        projections.set(alphaDelivery.threadId!, {
+          thread: { id: alphaDelivery.threadId!, projectId },
+          runs: [
+            {
+              id: alphaRunId,
+              ordinal: 1,
+              userMessageId: alphaRun.sourceMessageId,
+              status: "completed",
+            },
+          ],
+          messages: [],
+          turnItems: [
+            {
+              id: "item-alpha-1",
+              runId: alphaRunId,
+              type: "assistant_message",
+              text: "LGTM from @Beta perspective — all checks green.",
+            },
+          ],
+          runtimeRequests: [],
+        });
+
+        yield* store.finishRun({
+          botId: alpha,
+          commandId: alphaRun.commandId,
+          status: "succeeded",
+          finishedAt: "2026-06-17T00:01:00.000Z",
+        });
+        yield* store.finishRun({
+          botId: beta,
+          commandId: betaRun.commandId,
+          status: "failed",
+          finishedAt: "2026-06-17T00:01:05.000Z",
+          error: "Provider rate limited",
+        });
+
+        const firstList = yield* groups.messagesList({ roomId });
+        assert.lengthOf(firstList.messages, 2);
+
+        const trigger = firstList.messages.find((m) => m.id === sent.message.id)!;
+        assert.equal(trigger.sourceKind, "user");
+        assert.deepEqual(
+          trigger.deliveries?.map((d) => ({
+            botId: d.botId,
+            status: d.status,
+            error: d.error,
+          })),
+          [
+            { botId: alpha, status: "succeeded", error: undefined },
+            { botId: beta, status: "failed", error: "Provider rate limited" },
+          ],
+        );
+
+        const reply = firstList.messages.find((m) => m.id !== sent.message.id)!;
+        assert.equal(reply.senderKind, "bot");
+        assert.equal(reply.senderBotId, alpha);
+        assert.equal(reply.text, "LGTM from @Beta perspective — all checks green.");
+        assert.equal(reply.replyToMessageId, sent.message.id);
+        assert.equal(reply.rootMessageId, sent.message.id);
+        assert.equal(reply.sourceThreadId, alphaDelivery.threadId);
+        assert.equal(reply.sourceRunId, alphaRunId);
+        assert.equal(reply.sourceBotRunId, alphaRun.id);
+        assert.equal(reply.sourceKind, "reply");
+        assert.equal(reply.status, "succeeded");
+        // Strict loop prevention: backfilled replies never mention or target bots.
+        assert.deepEqual(reply.mentionBotIds, []);
+        assert.deepEqual(reply.targetBotIds, []);
+        assert.equal(captures.launches.length, launchesAfterSend);
+        assert.equal(captures.sends.length, sendsAfterSend);
+
+        // Idempotent across repeated reads / reloads.
+        const secondList = yield* groups.messagesList({ roomId });
+        assert.lengthOf(secondList.messages, 2);
+        assert.equal(secondList.messages[1]?.id, reply.id);
+
+        // Group automation: succeeded run backfills reply with sourceKind="automation" & sourceTaskId;
+        // failed run projects status/error onto the automation trigger without duplicating rows.
+        const taskId = ScheduledTaskId.make("task-group-nightly");
+        const autoOkMsgId = BotGroupMessageId.make("bot-group-auto-ok");
+        yield* groupStore.ensureAutomationMessage({
+          id: autoOkMsgId,
+          groupId,
+          roomId,
+          botId: alpha,
+          text: "Nightly check",
+        });
+        const autoThreadId = ThreadId.make("thread-auto-ok");
+        const autoSourceMsgId = MessageId.make("msg-auto-ok");
+        const autoOrchRunId = RunId.make("orch-run-auto-ok");
+        projections.set(autoThreadId, {
+          thread: { id: autoThreadId, projectId },
+          runs: [
+            {
+              id: autoOrchRunId,
+              ordinal: 1,
+              userMessageId: autoSourceMsgId,
+              status: "completed",
+            },
+          ],
+          messages: [
+            {
+              id: "assistant-auto-1",
+              runId: autoOrchRunId,
+              role: "assistant",
+              text: "Nightly check passed with 0 regressions.",
+            },
+          ],
+          turnItems: [],
+          runtimeRequests: [],
+        });
+        const autoOkRun = yield* store.recordRun({
+          botId: alpha,
+          sourceKind: "automation",
+          sourceTaskId: taskId,
+          sourceMessageId: autoSourceMsgId,
+          groupId,
+          roomId,
+          groupMessageId: autoOkMsgId,
+          commandId: CommandId.make("cmd-auto-ok"),
+          threadId: autoThreadId,
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+          status: "succeeded",
+          startedAt: "2026-06-17T00:02:00.000Z",
+          finishedAt: "2026-06-17T00:02:30.000Z",
+        });
+
+        const autoFailMsgId = BotGroupMessageId.make("bot-group-auto-fail");
+        yield* groupStore.ensureAutomationMessage({
+          id: autoFailMsgId,
+          groupId,
+          roomId,
+          botId: beta,
+          text: "Failing check",
+        });
+        yield* store.recordRun({
+          botId: beta,
+          sourceKind: "automation",
+          sourceTaskId: taskId,
+          groupId,
+          roomId,
+          groupMessageId: autoFailMsgId,
+          commandId: CommandId.make("cmd-auto-fail"),
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+          status: "failed",
+          startedAt: "2026-06-17T00:03:00.000Z",
+          finishedAt: "2026-06-17T00:03:05.000Z",
+          error: "Precheck exited with code 1",
+        });
+
+        const afterAuto = yield* groups.messagesList({ roomId });
+        const autoReply = afterAuto.messages.find((m) => m.replyToMessageId === autoOkMsgId);
+        assert.isDefined(autoReply);
+        assert.equal(autoReply?.sourceKind, "automation");
+        assert.equal(autoReply?.sourceTaskId, taskId);
+        assert.equal(autoReply?.sourceBotRunId, autoOkRun.id);
+        assert.equal(autoReply?.status, "succeeded");
+        assert.equal(autoReply?.text, "Nightly check passed with 0 regressions.");
+        assert.deepEqual(autoReply?.targetBotIds, []);
+
+        const autoFailMsg = afterAuto.messages.find((m) => m.id === autoFailMsgId);
+        assert.isDefined(autoFailMsg);
+        assert.equal(autoFailMsg?.sourceKind, "automation");
+        assert.equal(autoFailMsg?.sourceTaskId, taskId);
+        assert.equal(autoFailMsg?.status, "failed");
+        assert.equal(autoFailMsg?.error, "Precheck exited with code 1");
+        assert.isUndefined(afterAuto.messages.find((m) => m.replyToMessageId === autoFailMsgId));
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect(
+  "populates native request metadata on group items, blocks upsert bypass and resume while live, and recovers via stale resume",
+  () =>
+    Effect.gen(function* () {
+      const sourceThreadId = ThreadId.make("thread:group-item-metadata");
+      const requestId = RuntimeRequestId.make("runtime-request-group-metadata");
+      let responseCapability:
+        | {
+            readonly type: "live";
+            readonly providerSessionId: string;
+            readonly supportsFeedback: boolean;
+          }
+        | { readonly type: "not_resumable"; readonly reason: string } = {
+        type: "live",
+        providerSessionId: "session-1",
+        supportsFeedback: true,
+      };
+      let requestStatus: "pending" | "expired" = "pending";
+      const { layer, captures } = makeLayer({
+        getThreadProjection: (threadId) =>
+          Effect.succeed(
+            threadId === sourceThreadId
+              ? {
+                  runtimeRequests: [
+                    {
+                      id: requestId,
+                      nodeId: "node-1",
+                      providerTurnId: null,
+                      nativeRequestRef: null,
+                      kind: "command",
+                      status: requestStatus,
+                      responseCapability,
+                      createdAt: { epochMillis: 0 },
+                    },
+                  ],
+                  turnItems: [
+                    {
+                      type: "approval_request",
+                      requestKind: "command",
+                      requestId,
+                      prompt: "Run deploy script?",
+                      options: [
+                        { decision: "accept", label: "Allow" },
+                        { decision: "decline", label: "Deny" },
+                      ],
+                    },
+                  ],
+                }
+              : null,
+          ),
+      });
+      return yield* Effect.gen(function* () {
+        const groups = yield* BotGroupService.BotGroupService;
+        const store = yield* BotStore.BotStore;
+        const alpha = BotId.make("bot-alpha");
+        yield* createBot(store, alpha, "Alpha");
+        const groupId = BotGroupId.make("group-item-metadata");
+        yield* createGroup(groups, { id: groupId, memberBotIds: [alpha] });
+        const { room } = yield* groups.roomUpsert({ groupId, name: "Deploy room" });
+        yield* store.recordThreadAssociation({
+          threadId: sourceThreadId,
+          botId: alpha,
+          kind: "worker",
+          contextHash: "hash-metadata",
+          groupId,
+          roomId: room.id,
+        });
+        yield* store.recordRun({
+          botId: alpha,
+          sourceKind: "mention",
+          groupId,
+          roomId: room.id,
+          commandId: CommandId.make("cmd-group-metadata"),
+          threadId: sourceThreadId,
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+          status: "running",
+          startedAt: "2026-06-17T00:00:00.000Z",
+        });
+
+        const created = yield* groups.itemUpsert({
+          groupId,
+          roomId: room.id,
+          title: "Approve deploy",
+          status: "needs_you",
+          waitingReason: "Waiting for approval",
+          assignee: { kind: "bot", botId: alpha },
+          sourceThreadId,
+          runtimeRequestId: requestId,
+          runtimeRequestThreadId: sourceThreadId,
+        });
+        assert.equal(created.item.runtimeRequestId, requestId);
+        assert.equal(created.item.runtimeRequestThreadId, sourceThreadId);
+        assert.equal(created.item.requestKind, "approval");
+        assert.equal(created.item.requestState, "pending");
+        assert.equal(created.item.requestPrompt, "Run deploy script?");
+        assert.equal(created.item.approvalSupportsFeedback, true);
+        assert.deepEqual(created.item.approvalOptions, [
+          { decision: "accept", label: "Allow" },
+          { decision: "decline", label: "Deny" },
+        ]);
+
+        // Status flip via itemUpsert cannot bypass a live pending native request (even if runtimeRequestId is supplied).
+        const bypassError = yield* groups
+          .itemUpsert({
+            id: created.item.id,
+            groupId,
+            roomId: room.id,
+            title: "Approve deploy",
+            status: "in_progress",
+            assignee: { kind: "bot", botId: alpha },
+          })
+          .pipe(Effect.flip);
+        assert.equal(bypassError.reason, "invalid_group_item");
+        const bypassWithRequestId = yield* groups
+          .itemUpsert({
+            id: created.item.id,
+            groupId,
+            roomId: room.id,
+            title: "Approve deploy",
+            status: "in_progress",
+            assignee: { kind: "bot", botId: alpha },
+            runtimeRequestId: requestId,
+          })
+          .pipe(Effect.flip);
+        assert.equal(bypassWithRequestId.reason, "invalid_group_item");
+
+        // Resume cannot bypass a live pending native request.
+        const resumeLiveError = yield* groups
+          .itemReply({
+            itemId: created.item.id,
+            resume: true,
+            clientRequestId: "group-resume-while-live",
+          })
+          .pipe(Effect.flip);
+        assert.equal(resumeLiveError.reason, "invalid_reply");
+
+        // Simulate server restart: request becomes non-resumable / expired.
+        requestStatus = "expired";
+        responseCapability = { type: "not_resumable", reason: "Server restarted" };
+        const listed = yield* groups.itemsList({ groupId });
+        const staleItem = listed.items.find((entry) => entry.id === created.item.id);
+        assert.equal(staleItem?.status, "needs_you");
+        assert.equal(staleItem?.requestState, "stale");
+        assert.isUndefined(staleItem?.approvalOptions);
+        assert.deepEqual(staleItem?.suggestedReplies, []);
+
+        // Structured decision against a stale request is rejected.
+        const staleDecisionError = yield* groups
+          .itemReply({
+            itemId: created.item.id,
+            decision: "accept",
+            clientRequestId: "group-decision-stale",
+          })
+          .pipe(Effect.flip);
+        assert.equal(staleDecisionError.reason, "invalid_reply");
+
+        // Explicit resume against the stale item wakes the assigned bot via the room.
+        const resumed = yield* groups.itemReply({
+          itemId: created.item.id,
+          resume: true,
+          clientRequestId: "group-resume-stale",
+        });
+        assert.equal(resumed.item.status, "in_progress");
+        assert.isUndefined(resumed.resolvedRuntimeRequestId);
+        assert.isDefined(resumed.message);
+        assert.include(resumed.message?.message.text ?? "", "Approve deploy");
+        assert.lengthOf(
+          captures.dispatches.filter((command) => command.type === "runtime-request.respond"),
+          0,
+        );
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect(
+  "does not let a manual waiting group item claim an unrelated pending request without an active group run",
+  () =>
+    Effect.gen(function* () {
+      const sourceThreadId = ThreadId.make("thread:group-manual-unrelated");
+      const requestId = RuntimeRequestId.make("runtime-request-group-unrelated");
+      const { layer, captures } = makeLayer({
+        getThreadProjection: (threadId) =>
+          Effect.succeed(
+            threadId === sourceThreadId
+              ? {
+                  runtimeRequests: [
+                    {
+                      id: requestId,
+                      nodeId: "node-1",
+                      providerTurnId: null,
+                      nativeRequestRef: null,
+                      kind: "command",
+                      status: "pending",
+                      responseCapability: { type: "live", providerSessionId: "session-1" },
+                      createdAt: { epochMillis: 0 },
+                    },
+                  ],
+                  turnItems: [
+                    {
+                      type: "approval_request",
+                      requestKind: "command",
+                      requestId,
+                      prompt: "Run rm -rf dist?",
+                      options: [{ decision: "accept", label: "Approve" }],
+                    },
+                  ],
+                }
+              : null,
+          ),
+      });
+      return yield* Effect.gen(function* () {
+        const groups = yield* BotGroupService.BotGroupService;
+        const store = yield* BotStore.BotStore;
+        const groupStore = yield* BotGroupStore.BotGroupStore;
+        const alpha = BotId.make("bot-alpha");
+        yield* createBot(store, alpha, "Alpha");
+        const groupId = BotGroupId.make("group-manual-unrelated");
+        yield* createGroup(groups, { id: groupId, memberBotIds: [alpha] });
+        const { room } = yield* groups.roomUpsert({ groupId, name: "Room" });
+        yield* store.recordThreadAssociation({
+          threadId: sourceThreadId,
+          botId: alpha,
+          kind: "worker",
+          contextHash: "hash-manual",
+          groupId,
+          roomId: room.id,
+        });
+
+        // No active group bot_run on sourceThreadId: manual waiting item must not claim the request.
+        const manual = yield* groups.itemUpsert({
+          groupId,
+          roomId: room.id,
+          title: "Manual check-in",
+          status: "needs_you",
+          waitingReason: "Can I proceed?",
+          assignee: { kind: "bot", botId: alpha },
+          sourceThreadId,
+        });
+        assert.isUndefined(manual.item.runtimeRequestId);
+        assert.isNull(yield* groupStore.findItemRequest(manual.item.id));
+
+        const replied = yield* groups.itemReply({
+          itemId: manual.item.id,
+          text: "Approve",
+          clientRequestId: "group-manual-reply",
+        });
+        assert.isUndefined(replied.resolvedRuntimeRequestId);
+        assert.isDefined(replied.message);
+        assert.lengthOf(
+          captures.dispatches.filter((command) => command.type === "runtime-request.respond"),
+          0,
+        );
+
+        // Migrating the member bot to another project notifies live itemsSubscribe listeners.
+        const reassigned = yield* Deferred.make<void>();
+        const watcher = yield* groups.itemsSubscribe({ groupId }).pipe(
+          Stream.filter((list) =>
+            list.items.some(
+              (entry) =>
+                entry.id === manual.item.id &&
+                entry.status === "needs_you" &&
+                entry.assignee.kind === "user",
+            ),
+          ),
+          Stream.runForEach(() => Deferred.succeed(reassigned, undefined).pipe(Effect.asVoid)),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* store.upsert({
+          ...botInput(alpha, "Alpha"),
+          id: alpha,
+          homeProjectId: ProjectId.make("project-other"),
+        });
+        yield* Deferred.await(reassigned);
+        yield* Fiber.interrupt(watcher);
+      }).pipe(Effect.provide(layer));
+    }),
 );

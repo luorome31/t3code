@@ -456,13 +456,44 @@ describe("RRULE schedules", () => {
 describe("calendar missed-run semantics", () => {
   it("treats calendar schedules late by more than the grace window as missed", () => {
     const due = DateTime.makeUnsafe("2026-11-02T09:00:00.000Z");
+    const exactDefault = DateTime.makeUnsafe("2026-11-02T09:10:00.000Z");
     const within = DateTime.makeUnsafe("2026-11-02T09:05:00.000Z");
     const late = DateTime.makeUnsafe("2026-11-02T09:11:00.000Z");
     const cron = { type: "cron" as const, expression: "0 9 * * *", timeZone: "UTC" };
     const rrule = { type: "rrule" as const, expression: "FREQ=DAILY;BYHOUR=9", timeZone: "UTC" };
+    const fixed = { type: "fixed_time" as const, timeOfDay: "09:00" };
     expect(isMissedScheduledRun(cron, due, within)).toBe(false);
+    expect(isMissedScheduledRun(cron, due, exactDefault)).toBe(false);
     expect(isMissedScheduledRun(cron, due, late)).toBe(true);
     expect(isMissedScheduledRun(rrule, due, late)).toBe(true);
+    expect(isMissedScheduledRun(fixed, due, late)).toBe(true);
     expect(isMissedScheduledRun({ type: "interval", everyMs: 60_000 }, due, late)).toBe(false);
+  });
+
+  it("honors per-task missedRunGraceMinutes including custom short/long windows and DST instants", () => {
+    const due = DateTime.makeUnsafe("2026-11-02T09:00:00.000Z");
+    const fiveMinLate = DateTime.makeUnsafe("2026-11-02T09:05:00.000Z");
+    const thirtyMinLate = DateTime.makeUnsafe("2026-11-02T09:30:00.000Z");
+    const sixtyOneMinLate = DateTime.makeUnsafe("2026-11-02T10:01:00.000Z");
+    const cron = { type: "cron" as const, expression: "0 9 * * *", timeZone: "UTC" };
+    const rrule = {
+      type: "rrule" as const,
+      expression: "FREQ=DAILY;BYHOUR=1;BYMINUTE=30",
+      timeZone: "America/New_York",
+    };
+
+    expect(isMissedScheduledRun(cron, due, fiveMinLate, 2)).toBe(true);
+    expect(isMissedScheduledRun(cron, due, fiveMinLate, 5)).toBe(false);
+    expect(isMissedScheduledRun(cron, due, thirtyMinLate, 60)).toBe(false);
+    expect(isMissedScheduledRun(cron, due, sixtyOneMinLate, 60)).toBe(true);
+    expect(
+      isMissedScheduledRun({ type: "interval", everyMs: 60_000 }, due, sixtyOneMinLate, 1),
+    ).toBe(false);
+
+    // Fall-back day in America/New_York: 01:30 EDT is 05:30Z; 01:45 EST is 06:45Z (75 real minutes later).
+    const fallDue = DateTime.makeUnsafe("2026-11-01T05:30:00.000Z");
+    const fallNow = DateTime.makeUnsafe("2026-11-01T06:45:00.000Z");
+    expect(isMissedScheduledRun(rrule, fallDue, fallNow, 60)).toBe(true);
+    expect(isMissedScheduledRun(rrule, fallDue, fallNow, 90)).toBe(false);
   });
 });

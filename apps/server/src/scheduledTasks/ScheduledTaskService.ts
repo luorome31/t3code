@@ -7,6 +7,7 @@ import {
   type BotGroupRoomId,
   type ProjectId,
   type BotId,
+  type BotUnlinkedAutomationsMode,
   BotContextSnapshot,
   BotError,
   ScheduledTask,
@@ -37,6 +38,7 @@ import {
   ScheduledTaskPrecheckResult as ScheduledTaskPrecheckResultSchema,
   SCHEDULED_TASK_PRECHECK_DEFAULT_MAX_OUTPUT_BYTES,
   SCHEDULED_TASK_PRECHECK_DEFAULT_TIMEOUT_MS,
+  isCalendarScheduledTaskScheduleType,
   isLegacyScheduledTaskScheduleType,
   managedPolicyDeniedMessage,
   scheduledTaskThreadMode,
@@ -284,6 +286,7 @@ interface ScheduledTaskRow {
   readonly webhook_secret: string | null;
   readonly precheck_json: string | null;
   readonly last_precheck_json: string | null;
+  readonly missed_run_grace_minutes: number | null;
 }
 
 interface WebhookDeliveryRow {
@@ -366,7 +369,10 @@ export class ScheduledTaskService extends Context.Service<
     /** Deletes a deleted bot's group automations and unlinks its normal tasks, notifying subscribers. */
     readonly clearBotTasks: (input: {
       readonly botId: BotId;
+      readonly unlinkedAutomations?: BotUnlinkedAutomationsMode;
     }) => Effect.Effect<void, ScheduledTaskError>;
+    /** Notifies schedule subscribers after out-of-band bot task updates (e.g. default sync or project migration). */
+    readonly notifyChanged: Effect.Effect<void>;
   }
 >()("t3/scheduledTasks/ScheduledTaskService") {}
 
@@ -508,6 +514,9 @@ const decodeRow = Effect.fnUntraced(
       ...(webhook === undefined ? {} : { webhook }),
       ...(precheck === undefined ? {} : { precheck }),
       ...(lastPrecheck === undefined ? {} : { lastPrecheck }),
+      ...(row.missed_run_grace_minutes === null
+        ? {}
+        : { missedRunGraceMinutes: row.missed_run_grace_minutes }),
     });
   },
   (effect, row, _origin?) =>
@@ -646,7 +655,8 @@ export const layer = Layer.effect(
         webhook_token,
         webhook_secret,
         precheck_json,
-        last_precheck_json
+        last_precheck_json,
+        missed_run_grace_minutes
       FROM scheduled_tasks
       WHERE 1 = 1
       ${filter?.groupId === undefined ? sql`` : sql`AND group_id = ${filter.groupId}`}
@@ -701,7 +711,8 @@ export const layer = Layer.effect(
         webhook_token,
         webhook_secret,
         precheck_json,
-        last_precheck_json
+        last_precheck_json,
+        missed_run_grace_minutes
       FROM scheduled_tasks
       WHERE task_id = ${id}
     `.pipe(NodeSqliteClient.readOnly);
@@ -785,7 +796,8 @@ export const layer = Layer.effect(
           webhook_token,
           webhook_secret,
           precheck_json,
-          last_precheck_json
+          last_precheck_json,
+          missed_run_grace_minutes
         )
         SELECT
           ${task.id},
@@ -816,7 +828,8 @@ export const layer = Layer.effect(
           ${webhook.token},
           ${webhook.secret},
           ${task.precheck === undefined ? null : encodePrecheckJson(task.precheck)},
-          ${task.lastPrecheck === undefined ? null : encodeLastPrecheckJson(task.lastPrecheck)}
+          ${task.lastPrecheck === undefined ? null : encodeLastPrecheckJson(task.lastPrecheck)},
+          ${task.missedRunGraceMinutes ?? null}
         WHERE ${requireExisting ? 0 : 1} = 1
            OR EXISTS (SELECT 1 FROM scheduled_tasks WHERE task_id = ${task.id})
         ON CONFLICT (task_id)
@@ -866,7 +879,8 @@ export const layer = Layer.effect(
             WHEN ${webhook.secretChanged ? 1 : 0} = 1 THEN excluded.webhook_secret
             ELSE scheduled_tasks.webhook_secret
           END,
-          precheck_json = excluded.precheck_json
+          precheck_json = excluded.precheck_json,
+          missed_run_grace_minutes = excluded.missed_run_grace_minutes
         RETURNING task_id
       `.pipe(
         Effect.mapError((cause) =>
@@ -1324,6 +1338,9 @@ export const layer = Layer.effect(
         readonly prompt: string;
         readonly dispatched: Ref.Ref<boolean>;
       },
+      options?: {
+        readonly skipPrecheck?: boolean;
+      },
     ) {
       // Read before reserving: nothing between the reservation and its release may fail.
       const startedAt = yield* localNow;
@@ -1361,6 +1378,24 @@ export const layer = Layer.effect(
             Option.isNone(parsedNextRunAt) ||
             DateTime.toEpochMillis(parsedNextRunAt.value) > DateTime.toEpochMillis(startedAt))
         ) {
+          return { task: active, threadId: null, dispatchFailed: false };
+        }
+        if (
+          trigger === "scheduled" &&
+          Option.isSome(parsedNextRunAt) &&
+          isMissedScheduledRun(
+            active.schedule,
+            parsedNextRunAt.value,
+            startedAt,
+            active.missedRunGraceMinutes,
+          )
+        ) {
+          yield* rescheduleMissedRun(
+            active,
+            startedAt,
+            "missed",
+            "Missed a scheduled run because the server was not running at that time.",
+          );
           return { task: active, threadId: null, dispatchFailed: false };
         }
         const botsEnabled =
@@ -1577,9 +1612,10 @@ export const layer = Layer.effect(
             );
         });
 
+        const skipPrecheck = trigger === "manual" && options?.skipPrecheck === true;
         let promptBase = basePrompt;
         let precheckResult: ScheduledTaskPrecheckResult | undefined;
-        if (active.precheck !== undefined) {
+        if (active.precheck !== undefined && !skipPrecheck) {
           const precheckConfig = active.precheck;
           let outcome: PrecheckOutcome;
           if (Option.isNone(projects)) {
@@ -2109,7 +2145,7 @@ export const layer = Layer.effect(
         due,
         ({ task, dueAt }) =>
           Effect.suspend(() =>
-            isMissedScheduledRun(task.schedule, dueAt, now)
+            isMissedScheduledRun(task.schedule, dueAt, now, task.missedRunGraceMinutes)
               ? rescheduleMissedRun(
                   task,
                   now,
@@ -2497,6 +2533,24 @@ export const layer = Layer.effect(
           if (options?.precheckAccess === "restricted" && precheck !== undefined) {
             return yield* taskError(SCHEDULED_TASK_PRECHECK_ACCESS_MESSAGE, { taskId: id });
           }
+          const isCalendarSchedule = isCalendarScheduledTaskScheduleType(schedule.type);
+          if (
+            !isCalendarSchedule &&
+            input.missedRunGraceMinutes !== undefined &&
+            input.missedRunGraceMinutes !== null
+          ) {
+            return yield* taskError(
+              "Missed-run grace only applies to fixed-time, cron, and RRULE schedules.",
+              { taskId: id },
+            );
+          }
+          const missedRunGraceMinutes: number | undefined = !isCalendarSchedule
+            ? undefined
+            : input.missedRunGraceMinutes === null
+              ? undefined
+              : input.missedRunGraceMinutes === undefined
+                ? existingTask?.missedRunGraceMinutes
+                : input.missedRunGraceMinutes;
           const webhook =
             input.schedule.type === "webhook"
               ? yield* Effect.gen(function* () {
@@ -2588,6 +2642,7 @@ export const layer = Layer.effect(
             ...(existingTask?.lastPrecheck === undefined
               ? {}
               : { lastPrecheck: existingTask.lastPrecheck }),
+            ...(missedRunGraceMinutes === undefined ? {} : { missedRunGraceMinutes }),
           };
           yield* saveTask(
             task,
@@ -2814,12 +2869,30 @@ export const layer = Layer.effect(
               WHERE bot_id = ${input.botId} AND group_id IS NOT NULL
               RETURNING task_id
             `;
-            const unlinked = yield* sql<{ task_id: ScheduledTaskId }>`
-              UPDATE scheduled_tasks
-              SET bot_id = NULL, inherits_bot_defaults = 0, updated_at = ${iso(now)}
-              WHERE bot_id = ${input.botId}
-              RETURNING task_id
-            `;
+            const keepRunning = input.unlinkedAutomations === "keep_running";
+            if (!keepRunning) {
+              yield* sql`
+                DELETE FROM scheduled_task_webhook_pending
+                WHERE task_id IN (
+                  SELECT task_id FROM scheduled_tasks
+                  WHERE bot_id = ${input.botId} AND group_id IS NULL
+                )
+              `;
+            }
+            const unlinked = keepRunning
+              ? yield* sql<{ task_id: ScheduledTaskId }>`
+                  UPDATE scheduled_tasks
+                  SET bot_id = NULL, inherits_bot_defaults = 0, updated_at = ${iso(now)}
+                  WHERE bot_id = ${input.botId}
+                  RETURNING task_id
+                `
+              : yield* sql<{ task_id: ScheduledTaskId }>`
+                  UPDATE scheduled_tasks
+                  SET bot_id = NULL, inherits_bot_defaults = 0, enabled = 0, next_run_at = NULL,
+                    updated_at = ${iso(now)}
+                  WHERE bot_id = ${input.botId}
+                  RETURNING task_id
+                `;
             return { removed, unlinked };
           }),
         )
@@ -2859,7 +2932,9 @@ export const layer = Layer.effect(
           taskId: input.id,
         });
       }
-      return yield* runTask(task, "manual").pipe(
+      return yield* runTask(task, "manual", undefined, {
+        skipPrecheck: input.skipPrecheck === true,
+      }).pipe(
         Effect.map((result) => ({
           ...result,
           task: adaptTaskForClient(result.task, input.capabilities),
@@ -3834,6 +3909,7 @@ export const layer = Layer.effect(
       deleteGroupTasks,
       deleteRoomTasks,
       clearBotTasks,
+      notifyChanged,
     });
   }),
 );

@@ -897,7 +897,10 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ResourceTelemetry.ResourceTelemetry)({}),
   Layer.mock(ReviewService.ReviewService)({}),
   Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
-  Layer.mock(BotService.BotService)({}),
+  Layer.mock(BotService.BotService)({
+    prepareNativeThreadCommand: (command) => Effect.succeed({ command, botContext: null }),
+    recordNativeThreadCommandOutcome: () => Effect.void,
+  }),
   Layer.mock(BotGroupService.BotGroupService)({}),
   Layer.mock(SecretRequests.SecretRequests)({}),
   Layer.mock(SecretResolver.SecretResolver)({}),

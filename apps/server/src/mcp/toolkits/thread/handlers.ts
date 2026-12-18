@@ -118,7 +118,11 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           message: "The scheduled task was not found.",
         });
       const { task, threadId } = yield* scheduler
-        .runNow({ id: input.taskId })
+        .runNow({
+          id: input.taskId,
+          ...(input.skipPrecheck === undefined ? {} : { skipPrecheck: input.skipPrecheck }),
+          capabilities: ["cron", "rrule", "precheck"],
+        })
         .pipe(
           Effect.mapError(
             (error) =>

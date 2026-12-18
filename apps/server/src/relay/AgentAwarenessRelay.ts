@@ -32,6 +32,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Semaphore from "effect/Semaphore";
 import * as Ref from "effect/Ref";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -41,6 +42,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as BotGroupStore from "../bots/BotGroupStore.ts";
 import * as BotStore from "../bots/BotStore.ts";
 import {
   isAgentActivityPublishingEnabledValue,
@@ -55,6 +57,15 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import {
+  botAttentionKey,
+  planBotAttentionPublish,
+  projectBotAttention,
+  recordBotAttentionPublished,
+  type BotAttentionScope,
+  type PublishedBotAttention,
+} from "./botAttention.ts";
 
 export class AgentAwarenessRelay extends Context.Service<
   AgentAwarenessRelay,
@@ -439,6 +450,8 @@ export const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
   const botStore = yield* BotStore.BotStore;
+  const botGroupStore = yield* BotGroupStore.BotGroupStore;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
   const isThreadQuiet = (threadId: ThreadId) =>
     botStore
       .isThreadQuiet(threadId)
@@ -485,6 +498,7 @@ export const make = Effect.gen(function* () {
     Effect.map(isAgentActivityPublishingEnabledValue),
   );
 
+  const baseHttpClient = yield* HttpClient.HttpClient.pipe(Effect.provide(FetchHttpClient.layer));
   const makeRelayClient = (relayConfig: {
     readonly url: string;
     readonly environmentCredential: string;
@@ -492,10 +506,25 @@ export const make = Effect.gen(function* () {
     HttpApiClient.make(RelayApi, {
       baseUrl: relayConfig.url,
       transformClient: relayEnvironmentClient(relayConfig.environmentCredential),
-    }).pipe(Effect.provide(FetchHttpClient.layer));
+    }).pipe(Effect.provideService(HttpClient.HttpClient, baseHttpClient));
 
   let cachedRelayClient: Effect.Success<ReturnType<typeof makeRelayClient>> | undefined;
+  let cachedRelayClientKey: string | undefined;
   let publishedRelayConfig: NonNullable<Effect.Success<typeof readRelayConfig>> | undefined;
+  const getRelayClient = (relayConfig: NonNullable<Effect.Success<typeof readRelayConfig>>) => {
+    const key = `${relayConfig.url}|${relayConfig.issuer}|${relayConfig.environmentCredential}`;
+    if (cachedRelayClient !== undefined && cachedRelayClientKey === key) {
+      return Effect.succeed(cachedRelayClient);
+    }
+    return makeRelayClient(relayConfig).pipe(
+      Effect.tap((client) =>
+        Effect.sync(() => {
+          cachedRelayClient = client;
+          cachedRelayClientKey = key;
+        }),
+      ),
+    );
+  };
 
   // Confirm through the same worker so tombstones cannot race live updates; recovery clears the deadline.
   const publishConfirmDeadlines = new Map<ThreadId, number>();
@@ -519,6 +548,7 @@ export const make = Effect.gen(function* () {
   const resetPublishedConnection = Effect.gen(function* () {
     publishedRelayConfig = undefined;
     cachedRelayClient = undefined;
+    cachedRelayClientKey = undefined;
     publishConfirmDeadlines.clear();
     heldCompletions.clear();
     yield* Ref.set(publishedStateByThreadRef, new Map());
@@ -558,10 +588,7 @@ export const make = Effect.gen(function* () {
       readonly state: RelayAgentActivityState | null;
       readonly reason: string;
     }) {
-      if (cachedRelayClient === undefined) {
-        cachedRelayClient = yield* makeRelayClient(relayConfig);
-      }
-      const relayClient = cachedRelayClient;
+      const relayClient = yield* getRelayClient(relayConfig);
       const proof = yield* makePublishProof({
         relayIssuer: relayConfig.issuer,
         environmentId,
@@ -758,6 +785,117 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  // Threadless Bot items that need the user publish under namespaced activity keys; see botAttention.ts.
+  const botAttentionPublished = new Map<ThreadId, PublishedBotAttention>();
+  const botAttentionLock = yield* Semaphore.make(1);
+  let botAttentionConnection: string | undefined;
+
+  const publishBotAttentionState = Effect.fn("relay.bot_attention.publish")(function* (input: {
+    readonly relayConfig: NonNullable<Effect.Success<typeof readRelayConfig>>;
+    readonly environmentId: EnvironmentId;
+    readonly key: ThreadId;
+    readonly state: RelayAgentActivityState | null;
+  }) {
+    const relayClient = yield* getRelayClient(input.relayConfig);
+    const proof = yield* makePublishProof({
+      relayIssuer: input.relayConfig.issuer,
+      environmentId: input.environmentId,
+      threadId: input.key,
+      state: input.state,
+      jti: yield* random.uuidV4(),
+    }).pipe(Effect.provideService(EnvironmentSigningKey, signingKey));
+    const response = yield* relayClient.server
+      .publishAgentActivity({
+        params: { environmentId: input.environmentId, threadId: input.key },
+        payload: { state: input.state, proof },
+      })
+      .pipe(Effect.timeout("10 seconds"));
+    yield* Effect.logInfo("bot attention publish completed", {
+      environmentId: input.environmentId,
+      key: input.key,
+      hasState: input.state !== null,
+      ok: response.ok,
+      deliveries: deliveryStats(response.deliveries),
+    });
+  });
+
+  const reconcileBotAttentionUnsafe = Effect.gen(function* () {
+    const [publishEnabled, relayConfig] = yield* Effect.all([
+      readPublishAgentActivityEnabled,
+      readRelayConfig,
+    ]);
+    if (!publishEnabled || relayConfig === null) {
+      // Forget what was sent so a later link or enable republishes the current set.
+      botAttentionPublished.clear();
+      botAttentionConnection = undefined;
+      return;
+    }
+    const connection = `${relayConfig.url}|${relayConfig.issuer}|${relayConfig.environmentCredential}`;
+    if (connection !== botAttentionConnection) {
+      botAttentionPublished.clear();
+      botAttentionConnection = connection;
+    }
+    const environmentId = yield* serverEnvironment.getEnvironmentId;
+    const botsEnabled = yield* serverSettings.getSettings.pipe(
+      Effect.map((settings) => settings.botsEnabled),
+      Effect.orElseSucceed(() => false),
+    );
+    const desired = new Map<ThreadId, RelayAgentActivityState>();
+    if (botsEnabled) {
+      const [botList, personal, groupList, group] = yield* Effect.all([
+        botStore.list(),
+        botStore.listItems({}),
+        botGroupStore.listGroups(),
+        botGroupStore.listItems({}),
+      ]);
+      const botNames = new Map(botList.bots.map((bot) => [bot.id, bot.name] as const));
+      const groupNames = new Map(groupList.groups.map((entry) => [entry.id, entry.name] as const));
+      const add = (
+        scope: BotAttentionScope,
+        ownerId: Parameters<typeof projectBotAttention>[0]["ownerId"],
+        item: Parameters<typeof projectBotAttention>[0]["item"],
+        ownerTitle: string | undefined,
+      ) => {
+        const state = projectBotAttention({
+          environmentId,
+          scope,
+          ownerId,
+          item,
+          ownerTitle: ownerTitle ?? "",
+          botsEnabled,
+        });
+        if (state !== null) desired.set(botAttentionKey(scope, item.id), state);
+      };
+      for (const item of personal.items) {
+        add("personal", item.botId, item, botNames.get(item.botId));
+      }
+      for (const item of group.items) {
+        add("group", item.groupId, item, groupNames.get(item.groupId));
+      }
+    }
+    const plan = planBotAttentionPublish({ desired, published: botAttentionPublished });
+    for (const { key, state } of plan.publish) {
+      yield* publishBotAttentionState({ relayConfig, environmentId, key, state });
+      recordBotAttentionPublished(botAttentionPublished, key, state);
+    }
+    for (const key of plan.clear) {
+      yield* publishBotAttentionState({ relayConfig, environmentId, key, state: null });
+      recordBotAttentionPublished(botAttentionPublished, key, null);
+    }
+  });
+
+  // A failed read or publish leaves the record untouched, so the next trigger retries the diff.
+  const reconcileBotAttention = botAttentionLock.withPermits(1)(
+    reconcileBotAttentionUnsafe.pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : Effect.logWarning("bot attention publish failed", { cause: Cause.pretty(cause) }),
+      ),
+      Effect.withSpan("AgentAwarenessRelay.reconcileBotAttention"),
+    ),
+  );
+
   const readAwarenessThread = (threadId: ThreadId) =>
     threads
       .getAgentAwarenessSnapshot(threadId)
@@ -907,6 +1045,7 @@ export const make = Effect.gen(function* () {
       return "unlinked" as const;
     }
     const environmentId = yield* serverEnvironment.getEnvironmentId;
+    yield* reconcileBotAttention;
     const projectSnapshot = yield* projects.snapshot;
     const activitySnapshot = yield* threads.getAgentAwarenessSnapshot();
     // Live children aren't listed, but a waiting one makes its top-level thread wait.
@@ -1027,6 +1166,20 @@ export const make = Effect.gen(function* () {
           Effect.andThen(publishActiveThreadsWhenConfigured(startupState !== "enabled")),
         ),
       );
+      // Item snapshots and settings changes both re-diff; the diff itself dedupes replays.
+      const watchBotAttention = <A, E>(stream: Stream.Stream<A, E>) =>
+        forkParked(
+          Stream.runForEach(stream, () => reconcileBotAttention).pipe(
+            Effect.catchCause((cause) =>
+              Cause.hasInterruptsOnly(cause)
+                ? Effect.void
+                : Effect.logWarning("bot attention watch stopped", { cause: Cause.pretty(cause) }),
+            ),
+          ),
+        );
+      yield* watchBotAttention(botStore.subscribeItems({}));
+      yield* watchBotAttention(botGroupStore.subscribeItems({}));
+      yield* watchBotAttention(serverSettings.streamChanges);
       yield* forkParked(
         Stream.runForEach(threads.streamDomainEvents, (event) => {
           const threadId = eventThreadId(event);
@@ -1044,7 +1197,7 @@ export const make = Effect.gen(function* () {
 
   return AgentAwarenessRelay.of({
     publishThread,
-    drain: worker.drain,
+    drain: worker.drain.pipe(Effect.andThen(botAttentionLock.withPermits(1)(Effect.void))),
     requestCatchUp: Effect.fn("AgentAwarenessRelay.requestCatchUp")(function () {
       return Queue.offer(catchUpRequests, undefined).pipe(Effect.asVoid);
     }),

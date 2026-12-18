@@ -1,5 +1,7 @@
 import {
   MIN_SCHEDULED_TASK_INTERVAL_MS,
+  SCHEDULED_TASK_DEFAULT_MISSED_RUN_GRACE_MINUTES,
+  isCalendarScheduledTaskScheduleType,
   isValidIanaTimeZone,
   parseCronExpression,
   parseRruleExpression,
@@ -12,7 +14,6 @@ import * as Option from "effect/Option";
 
 const MINUTE_MS = 60_000;
 const MAX_SCHEDULE_SEARCH_DAYS = 366 * 1_050;
-const CALENDAR_MISSED_RUN_GRACE_MS = 10 * MINUTE_MS;
 // 1970-01-01 is Thursday (weekday 4).
 const EPOCH_WEEKDAY = 4;
 
@@ -453,9 +454,11 @@ export function isMissedScheduledRun(
   schedule: ScheduledTaskSchedule,
   dueAt: DateTime.DateTime,
   now: DateTime.DateTime,
+  missedRunGraceMinutes?: number,
 ): boolean {
-  if (schedule.type !== "fixed_time" && schedule.type !== "cron" && schedule.type !== "rrule") {
+  if (!isCalendarScheduledTaskScheduleType(schedule.type)) {
     return false;
   }
-  return DateTime.toEpochMillis(now) - DateTime.toEpochMillis(dueAt) > CALENDAR_MISSED_RUN_GRACE_MS;
+  const graceMinutes = missedRunGraceMinutes ?? SCHEDULED_TASK_DEFAULT_MISSED_RUN_GRACE_MINUTES;
+  return DateTime.toEpochMillis(now) - DateTime.toEpochMillis(dueAt) > graceMinutes * MINUTE_MS;
 }

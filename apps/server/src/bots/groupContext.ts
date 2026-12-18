@@ -96,6 +96,6 @@ export function resolveBotGroupFollowUpPolicy(
   bot: Pick<Bot, "followUpPolicy">,
 ): BotFollowUpPolicy {
   return (
-    room.settings.followUpPolicy ?? group.settings.followUpPolicy ?? bot.followUpPolicy ?? "queue"
+    room.settings.followUpPolicy ?? group.settings.followUpPolicy ?? bot.followUpPolicy ?? "steer"
   );
 }

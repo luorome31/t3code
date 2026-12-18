@@ -29,6 +29,7 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 
@@ -62,6 +63,11 @@ const testLayer = (input?: {
   readonly deletedTasks?: Array<string>;
   readonly failUpsertOnCall?: number;
   readonly taskState?: Map<string, ScheduledTaskUpsertInput>;
+  readonly workspaceRoot?: string;
+  readonly gitStatusByCwd?: ReadonlyMap<string, GitVcsDriver.GitStatusDetails>;
+  readonly worktreeListStdout?: string;
+  readonly threadProjections?: ReadonlyMap<ThreadId, Record<string, unknown>>;
+  readonly scheduledTasks?: ReadonlyArray<Record<string, unknown>>;
   readonly threads?: ReadonlyArray<{
     readonly id: ThreadId;
     readonly title: string;
@@ -75,7 +81,7 @@ const testLayer = (input?: {
       id === projectId
         ? Effect.succeedSome({
             id: projectId,
-            workspaceRoot: "/work/project",
+            workspaceRoot: input?.workspaceRoot ?? "/work/project",
             defaultModelSelection: null,
             deletedAt: null,
           } as never)
@@ -108,14 +114,24 @@ const testLayer = (input?: {
   const management = Layer.mock(ThreadManagementService.ThreadManagementService)({
     streamDomainEvents: Stream.empty,
     listProjectThreads: () => Effect.succeed((input?.threads ?? []) as never),
+    getThreadProjection: (threadId) =>
+      Effect.succeed((input?.threadProjections?.get(threadId) ?? null) as never),
   });
   const scheduled = Layer.mock(ScheduledTaskService.ScheduledTaskService)({
     list: () =>
       Effect.succeed({
-        tasks: [...scheduledTaskState.values()].map((task) => ({
-          id: task.id,
-          botId: task.botId ?? undefined,
-        })),
+        tasks: [
+          ...[...scheduledTaskState.values()].map((task) => ({
+            id: task.id,
+            title: task.title,
+            prompt: task.prompt,
+            enabled: task.enabled,
+            schedule: task.schedule,
+            projectId: task.projectId,
+            botId: task.botId ?? undefined,
+          })),
+          ...(input?.scheduledTasks ?? []),
+        ],
       } as never),
     upsert: (task) =>
       Effect.suspend(() => {
@@ -153,6 +169,26 @@ const testLayer = (input?: {
           launch,
           management,
           scheduled,
+          ...(input?.gitStatusByCwd !== undefined || input?.worktreeListStdout !== undefined
+            ? [
+                Layer.mock(GitVcsDriver.GitVcsDriver)({
+                  statusDetailsLocal: (cwd) => {
+                    const details = input?.gitStatusByCwd?.get(cwd);
+                    return details === undefined
+                      ? Effect.fail(new Error(`No git status for ${cwd}`) as never)
+                      : Effect.succeed(details);
+                  },
+                  execute: () =>
+                    Effect.succeed({
+                      exitCode: 0 as never,
+                      stdout: input?.worktreeListStdout ?? "",
+                      stderr: "",
+                      stdoutTruncated: false,
+                      stderrTruncated: false,
+                    }),
+                }),
+              ]
+            : []),
           Layer.mock(Scheduler.Scheduler)({ register: () => Effect.void }),
           Layer.mock(TextGeneration.TextGeneration)({
             generateSmalltalk: (input) =>
@@ -517,6 +553,69 @@ it.effect(
       assert.equal(
         (yield* service.readHomeFile({ botId: singleRevisionBotId, kind: "memory" })).content,
         "Only revision",
+      );
+
+      // Ordinary appendMemory is never undone by undoUpkeep, and an append after upkeep blocks undo.
+      const appendBotId = BotId.make("bot-upkeep-append-boundary");
+      yield* service.upsert({ ...botInput, id: appendBotId });
+      const appendThreadId = ThreadId.make("thread-append-boundary");
+      yield* store.recordThreadAssociation({
+        threadId: appendThreadId,
+        botId: appendBotId,
+        kind: "home",
+        contextHash: "hash-append",
+      });
+      yield* service.writeHomeFile({
+        botId: appendBotId,
+        kind: "memory",
+        content: "Base memory",
+      });
+      yield* service.appendMemoryForThread({
+        threadId: appendThreadId,
+        text: "Agent note 1",
+      });
+      const undoAppendOnly = yield* service.undoUpkeep({ botId: appendBotId }).pipe(Effect.flip);
+      assert.isTrue(isBotError(undoAppendOnly));
+      if (isBotError(undoAppendOnly)) {
+        assert.equal(undoAppendOnly.reason, "upkeep_nothing_to_undo");
+      }
+
+      // No-op upkeep on top of appendMemory must not mark the append revision as undoable.
+      const currentAfterAppend = yield* service.readHomeFile({
+        botId: appendBotId,
+        kind: "memory",
+      });
+      const noopUpkeep = yield* service.applyUpkeepProposal({
+        botId: appendBotId,
+        content: currentAfterAppend.content,
+      });
+      assert.equal(noopUpkeep.applied, false);
+      const undoAfterNoop = yield* service.undoUpkeep({ botId: appendBotId }).pipe(Effect.flip);
+      assert.isTrue(isBotError(undoAfterNoop));
+      if (isBotError(undoAfterNoop)) {
+        assert.equal(undoAfterNoop.reason, "upkeep_nothing_to_undo");
+      }
+
+      // An upkeep revision followed by appendMemory cannot be undone (would wipe newer append).
+      const realUpkeep = yield* service.applyUpkeepProposal({
+        botId: appendBotId,
+        content: "Consolidated memory",
+      });
+      assert.equal(realUpkeep.applied, true);
+      yield* service.appendMemoryForThread({
+        threadId: appendThreadId,
+        text: "Newer fact after upkeep",
+      });
+      const undoAfterNewerAppend = yield* service
+        .undoUpkeep({ botId: appendBotId })
+        .pipe(Effect.flip);
+      assert.isTrue(isBotError(undoAfterNewerAppend));
+      if (isBotError(undoAfterNewerAppend)) {
+        assert.equal(undoAfterNewerAppend.reason, "upkeep_nothing_to_undo");
+      }
+      assert.include(
+        (yield* service.readHomeFile({ botId: appendBotId, kind: "memory" })).content,
+        "Newer fact after upkeep",
       );
     }).pipe(Effect.provide(testLayer())),
 );
@@ -1120,4 +1219,424 @@ it.effect("blocks intelligence mutations when bots are disabled", () =>
   }).pipe(
     Effect.provide(Layer.merge(testLayer(), ServerSettings.layerTest({ botsEnabled: false }))),
   ),
+);
+
+it.effect(
+  "look-around collects local git, worktree, thread anomaly, and failing task evidence and deduplicates dismissed or converted findings",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const rootDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-look-around-root-" });
+      const dirtyWorktreeDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "t3-look-around-wt-dirty-",
+      });
+      const missingWorktreeDir = path.join(rootDir, "missing-worktree");
+
+      const gitStatusByCwd = new Map<string, GitVcsDriver.GitStatusDetails>([
+        [
+          rootDir,
+          {
+            isRepo: true,
+            hasOriginRemote: true,
+            isDefaultBranch: false,
+            branch: "feature/local-bots",
+            upstreamRef: "origin/feature/local-bots",
+            hasWorkingTreeChanges: true,
+            workingTree: {
+              files: [{ path: "src/index.ts", insertions: 10, deletions: 2 }],
+              insertions: 10,
+              deletions: 2,
+            },
+            hasUpstream: true,
+            aheadCount: 2,
+            behindCount: 1,
+            aheadOfDefaultCount: 2,
+          },
+        ],
+        [
+          dirtyWorktreeDir,
+          {
+            isRepo: true,
+            hasOriginRemote: true,
+            isDefaultBranch: false,
+            branch: "feature/side-wt",
+            upstreamRef: null,
+            hasWorkingTreeChanges: true,
+            workingTree: {
+              files: [{ path: "README.md", insertions: 3, deletions: 0 }],
+              insertions: 3,
+              deletions: 0,
+            },
+            hasUpstream: false,
+            aheadCount: 0,
+            behindCount: 0,
+            aheadOfDefaultCount: 0,
+          },
+        ],
+      ]);
+      const worktreeListStdout = [
+        `worktree ${rootDir}`,
+        "HEAD 1111111111111111111111111111111111111111",
+        "branch refs/heads/feature/local-bots",
+        "",
+        `worktree ${dirtyWorktreeDir}`,
+        "HEAD 2222222222222222222222222222222222222222",
+        "branch refs/heads/feature/side-wt",
+        "",
+        `worktree ${missingWorktreeDir}`,
+        "HEAD 3333333333333333333333333333333333333333",
+        "branch refs/heads/stale-wt",
+        "prunable gitdir file points to non-existent location",
+        "",
+      ].join("\n");
+
+      const anomalyThreadId = ThreadId.make("thread-anomaly-1");
+      const threadProjections = new Map<ThreadId, Record<string, unknown>>([
+        [
+          anomalyThreadId,
+          {
+            runtimeRequests: [{ id: "req-1", status: "pending" }],
+            runs: [{ id: RunId.make("run-fail-1"), ordinal: 1, status: "failed" }],
+          },
+        ],
+      ]);
+
+      const layer = testLayer({
+        workspaceRoot: rootDir,
+        gitStatusByCwd,
+        worktreeListStdout,
+        threads: [
+          {
+            id: anomalyThreadId,
+            title: "Stuck migration thread",
+            updatedAt: DateTime.makeUnsafe("2026-06-17T00:00:00.000Z"),
+          },
+        ],
+        threadProjections,
+        scheduledTasks: [
+          {
+            id: "task-nightly-lint",
+            title: "Nightly lint",
+            projectId,
+            threadId: null,
+            lastRunStatus: "failed",
+            lastRunError: "Precheck exited with code 2",
+          },
+        ],
+      });
+
+      return yield* Effect.gen(function* () {
+        const service = yield* BotService.BotService;
+        yield* service.upsert(botInput);
+
+        const first = yield* service.runLookAround({ botId, trigger: "manual" });
+        assert.equal(first.status, "succeeded");
+        assert.lengthOf(first.suggestionIds, 4);
+
+        const listed = yield* service.listSuggestions({ botId });
+        const titles = new Set(listed.suggestions.map((s) => s.title));
+        assert.isTrue(titles.has("Review local Git workspace status"));
+        assert.isTrue(titles.has("Clean up or review local Git worktrees"));
+        assert.isTrue(titles.has("Inspect project thread anomalies"));
+        assert.isTrue(titles.has("Fix failing scheduled tasks"));
+
+        // Dismiss git workspace suggestion and convert worktree suggestion.
+        const gitSuggestion = listed.suggestions.find(
+          (s) => s.title === "Review local Git workspace status",
+        )!;
+        const worktreeSuggestion = listed.suggestions.find(
+          (s) => s.title === "Clean up or review local Git worktrees",
+        )!;
+        yield* service.dismissSuggestion({ suggestionId: gitSuggestion.id });
+        yield* service.convertSuggestion({
+          suggestionId: worktreeSuggestion.id,
+          target: "item",
+        });
+
+        // Second sweep with unchanged evidence must NOT re-create dismissed or converted findings.
+        const second = yield* service.runLookAround({ botId, trigger: "manual" });
+        assert.equal(second.status, "succeeded");
+        assert.lengthOf(second.suggestionIds, 2);
+        const afterSecond = yield* service.listSuggestions({ botId, status: "new" });
+        assert.deepEqual(afterSecond.suggestions.map((s) => s.title).toSorted(), [
+          "Fix failing scheduled tasks",
+          "Inspect project thread anomalies",
+        ]);
+
+        // Changing underlying Git workspace evidence must re-surface the finding.
+        gitStatusByCwd.set(rootDir, {
+          ...gitStatusByCwd.get(rootDir)!,
+          branch: null,
+          aheadCount: 3,
+        });
+        const third = yield* service.runLookAround({ botId, trigger: "manual" });
+        assert.equal(third.status, "succeeded");
+        const afterThird = yield* service.listSuggestions({ botId, status: "new" });
+        assert.isTrue(
+          afterThird.suggestions.some((s) => s.title === "Review local Git workspace status"),
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(platform)),
+);
+
+it.effect(
+  "lists all 7 built-in templates with category and avatar and forwards slug/avatar on create",
+  () => {
+    const upserts: Array<ScheduledTaskUpsertInput> = [];
+    return Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      const { templates } = yield* service.listTemplates({});
+      const ids = templates.map((template) => template.id);
+      assert.deepEqual(ids, [
+        "code-reviewer",
+        "release-manager",
+        "inbox-triage",
+        "local-dev-maintainer",
+        "worktree-janitor",
+        "test-regression-watcher",
+        "env-doctor",
+      ]);
+      for (const template of templates) {
+        assert.isDefined(template.category);
+        assert.isDefined(template.avatar);
+      }
+
+      const defaultAvatar = yield* service.createFromTemplate({
+        templateId: "worktree-janitor",
+        slug: "wt-caretaker",
+        homeProjectId: projectId,
+        modelSelection: botInput.modelSelection,
+      });
+      assert.equal(defaultAvatar.bot.name, "Worktree & Branch Caretaker");
+      assert.equal(defaultAvatar.bot.slug, "wt-caretaker");
+      assert.equal(defaultAvatar.bot.avatar, "🧹");
+      assert.lengthOf(defaultAvatar.createdTaskIds, 1);
+      assert.equal(upserts[0]?.enabled, false);
+
+      const customAvatar = yield* service.createFromTemplate({
+        templateId: "env-doctor",
+        name: "My Env Doctor",
+        slug: "my-env-doc",
+        avatar: "🩻",
+        homeProjectId: projectId,
+        modelSelection: botInput.modelSelection,
+      });
+      assert.equal(customAvatar.bot.slug, "my-env-doc");
+      assert.equal(customAvatar.bot.avatar, "🩻");
+      assert.equal(upserts[1]?.enabled, false);
+    }).pipe(Effect.provide(testLayer({ upserts })));
+  },
+);
+
+it.effect(
+  "incremental re-import detects updates, preserves user edits under keep_local, and supports selective or full overwrite",
+  () => {
+    const upserts: Array<ScheduledTaskUpsertInput> = [];
+    const taskState = new Map<string, ScheduledTaskUpsertInput>();
+    return Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+
+      yield* service.upsert(botInput);
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bot-import-incremental-" });
+      yield* fs.writeFileString(path.join(dir, "soul.md"), "Soul v1");
+      yield* fs.writeFileString(path.join(dir, "memory.md"), "Memory v1");
+      yield* fs.makeDirectory(path.join(dir, "skills", "lint"), { recursive: true });
+      yield* fs.writeFileString(
+        path.join(dir, "skills", "lint", "SKILL.md"),
+        "---\nname: lint\ndescription: Lint v1\n---\n\nCheck lint v1.\n",
+      );
+      yield* fs.writeFileString(
+        path.join(dir, "schedules.json"),
+        JSON.stringify([
+          {
+            title: "Daily lint",
+            prompt: "Run lint v1",
+            schedule: { type: "interval", everyMs: 600_000 },
+          },
+        ]),
+      );
+
+      // 1. Initial inspect & apply
+      const initialPlan = yield* service.inspectImport({ path: dir, botId });
+      assert.isDefined(initialPlan.incremental);
+      assert.equal(initialPlan.incremental?.isReimport, false);
+      assert.equal(initialPlan.incremental?.hasConflicts, false);
+      assert.isTrue(initialPlan.incremental?.files.every((file) => file.action === "add"));
+      assert.equal(initialPlan.incremental?.tasks[0]?.action, "add");
+
+      const firstApply = yield* service.applyImport({
+        botId,
+        path: dir,
+        confirmed: true,
+        expectedPlanHash: initialPlan.planHash,
+      });
+      assert.lengthOf(firstApply.appliedFiles, 3);
+      assert.lengthOf(firstApply.createdTaskIds, 1);
+      const importedTaskId = firstApply.createdTaskIds[0]!;
+      assert.equal(taskState.size, 1);
+
+      // 2. Re-import with no changes -> unchanged, no revision churn
+      const unchangedPlan = yield* service.inspectImport({ path: dir, botId });
+      assert.equal(unchangedPlan.incremental?.isReimport, true);
+      assert.equal(unchangedPlan.incremental?.hasConflicts, false);
+      assert.isTrue(unchangedPlan.incremental?.files.every((file) => file.action === "unchanged"));
+      assert.equal(unchangedPlan.incremental?.tasks[0]?.action, "unchanged");
+
+      const soulRevBefore = (yield* service.readHomeFile({ botId, kind: "soul" })).revision;
+      const noopApply = yield* service.applyImport({
+        botId,
+        path: dir,
+        confirmed: true,
+        expectedPlanHash: unchangedPlan.planHash,
+      });
+      assert.lengthOf(noopApply.appliedFiles, 0);
+      assert.lengthOf(noopApply.unchangedFiles ?? [], 3);
+      assert.deepEqual(noopApply.skippedTaskIds, [importedTaskId]);
+      assert.equal((yield* service.readHomeFile({ botId, kind: "soul" })).revision, soulRevBefore);
+
+      // 3. Source updates soul.md & task prompt, while user did not edit locally -> clean update in place
+      yield* fs.writeFileString(path.join(dir, "soul.md"), "Soul v2");
+      yield* fs.writeFileString(
+        path.join(dir, "schedules.json"),
+        JSON.stringify([
+          {
+            title: "Daily lint",
+            prompt: "Run lint v2",
+            schedule: { type: "interval", everyMs: 600_000 },
+          },
+        ]),
+      );
+      const updatePlan = yield* service.inspectImport({ path: dir, botId });
+      assert.equal(updatePlan.incremental?.hasConflicts, false);
+      assert.equal(
+        updatePlan.incremental?.files.find((f) => f.targetPath === "soul.md")?.action,
+        "update",
+      );
+      assert.equal(updatePlan.incremental?.tasks[0]?.action, "update");
+      assert.equal(updatePlan.incremental?.tasks[0]?.existingTaskId, importedTaskId);
+
+      const updateApply = yield* service.applyImport({
+        botId,
+        path: dir,
+        confirmed: true,
+        expectedPlanHash: updatePlan.planHash,
+      });
+      assert.deepEqual(updateApply.appliedFiles, ["soul.md"]);
+      assert.deepEqual(updateApply.updatedTaskIds, [importedTaskId]);
+      assert.lengthOf(updateApply.createdTaskIds, 0);
+      assert.equal(taskState.size, 1);
+      assert.equal(taskState.get(importedTaskId)?.prompt, "Run lint v2");
+      assert.equal((yield* service.readHomeFile({ botId, kind: "soul" })).content, "Soul v2");
+
+      // 4. User edits memory.md, skill, and enables/edits the task locally; source also changes all of them
+      yield* service.writeHomeFile({ botId, kind: "memory", content: "User custom memory" });
+      yield* service.writeSkill({
+        botId,
+        name: "lint",
+        content: "---\nname: lint\ndescription: User custom lint\n---\n\nCustom rules.\n",
+      });
+      taskState.set(importedTaskId, {
+        ...taskState.get(importedTaskId)!,
+        enabled: true,
+        prompt: "User custom lint prompt",
+      });
+
+      yield* fs.writeFileString(path.join(dir, "soul.md"), "Soul v3");
+      yield* fs.writeFileString(path.join(dir, "memory.md"), "Memory v3 from source");
+      yield* fs.writeFileString(
+        path.join(dir, "skills", "lint", "SKILL.md"),
+        "---\nname: lint\ndescription: Lint v3\n---\n\nCheck lint v3.\n",
+      );
+      yield* fs.writeFileString(
+        path.join(dir, "schedules.json"),
+        JSON.stringify([
+          {
+            title: "Daily lint",
+            prompt: "Run lint v3",
+            schedule: { type: "interval", everyMs: 600_000 },
+          },
+        ]),
+      );
+
+      const conflictPlan = yield* service.inspectImport({ path: dir, botId });
+      assert.equal(conflictPlan.incremental?.hasConflicts, true);
+      assert.equal(
+        conflictPlan.incremental?.files.find((f) => f.targetPath === "soul.md")?.action,
+        "update",
+      );
+      assert.equal(
+        conflictPlan.incremental?.files.find((f) => f.targetPath === "memory.md")?.action,
+        "conflict",
+      );
+      assert.equal(
+        conflictPlan.incremental?.files.find((f) => f.targetPath === "memory.md")?.userModified,
+        true,
+      );
+      assert.equal(
+        conflictPlan.incremental?.files.find((f) => f.targetPath === "skills/lint/SKILL.md")
+          ?.action,
+        "conflict",
+      );
+      assert.equal(conflictPlan.incremental?.tasks[0]?.action, "conflict");
+      assert.equal(conflictPlan.incremental?.tasks[0]?.userModified, true);
+
+      // Default strategy (keep_local) updates soul.md and preserves memory.md, skill, and task
+      const keepLocalApply = yield* service.applyImport({
+        botId,
+        path: dir,
+        confirmed: true,
+        expectedPlanHash: conflictPlan.planHash,
+      });
+      assert.deepEqual(keepLocalApply.appliedFiles, ["soul.md"]);
+      assert.deepEqual(keepLocalApply.preservedFiles?.toSorted(), [
+        "memory.md",
+        "skills/lint/SKILL.md",
+      ]);
+      assert.deepEqual(keepLocalApply.preservedTaskIds, [importedTaskId]);
+      assert.equal((yield* service.readHomeFile({ botId, kind: "soul" })).content, "Soul v3");
+      assert.equal(
+        (yield* service.readHomeFile({ botId, kind: "memory" })).content,
+        "User custom memory",
+      );
+      assert.include((yield* service.readSkill({ botId, name: "lint" })).content, "Custom rules.");
+      assert.equal(taskState.get(importedTaskId)?.prompt, "User custom lint prompt");
+      assert.equal(taskState.get(importedTaskId)?.enabled, true);
+
+      // 5. Selective overwrite via overwritePaths + overwriteTaskKeys
+      const taskKey = conflictPlan.incremental!.tasks[0]!.taskKey;
+      const selectiveApply = yield* service.applyImport({
+        botId,
+        path: dir,
+        confirmed: true,
+        expectedPlanHash: conflictPlan.planHash,
+        overwritePaths: ["memory.md"],
+        overwriteTaskKeys: [taskKey],
+      });
+      assert.deepEqual(selectiveApply.appliedFiles, ["memory.md"]);
+      assert.deepEqual(selectiveApply.preservedFiles, ["skills/lint/SKILL.md"]);
+      assert.deepEqual(selectiveApply.updatedTaskIds, [importedTaskId]);
+      assert.equal(
+        (yield* service.readHomeFile({ botId, kind: "memory" })).content,
+        "Memory v3 from source",
+      );
+      assert.include((yield* service.readSkill({ botId, name: "lint" })).content, "Custom rules.");
+      assert.equal(taskState.get(importedTaskId)?.prompt, "Run lint v3");
+      assert.equal(taskState.get(importedTaskId)?.enabled, false);
+
+      // 6. Full overwrite via conflictStrategy: "overwrite" overwrites remaining skill conflict
+      const fullOverwrite = yield* service.applyImport({
+        botId,
+        path: dir,
+        confirmed: true,
+        expectedPlanHash: conflictPlan.planHash,
+        conflictStrategy: "overwrite",
+      });
+      assert.deepEqual(fullOverwrite.appliedFiles, ["skills/lint/SKILL.md"]);
+      assert.lengthOf(fullOverwrite.preservedFiles ?? [], 0);
+      assert.include((yield* service.readSkill({ botId, name: "lint" })).content, "Check lint v3.");
+    }).pipe(Effect.provide(testLayer({ upserts, taskState })));
+  },
 );

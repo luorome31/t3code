@@ -6,6 +6,8 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  BotId,
+  type BotToolPolicy,
   DeviceId,
   DeviceOperationError,
   EnvironmentId,
@@ -50,6 +52,7 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import * as BotStore from "../bots/BotStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerHttp from "../http.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -2149,4 +2152,187 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       expect(yield* other.listed).toEqual(["delegate_task", "preview_open", "schedule_task"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.live(
+  "enforces caller bot toolPolicy across tools/list, tool_search, and invocation for built-in MCP tools",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const botId = BotId.make("bot-mcp-policy");
+        const botThreadId = ThreadId.make("thread-bot-policy");
+        const policy: BotToolPolicy = {
+          mode: "override",
+          readOnly: true,
+          allowedTools: ["t3_thread_*", "preview_status"],
+        };
+        const scopeFor = (
+          providerSessionId: string,
+        ): McpInvocationContext.McpThreadInvocationScope => ({
+          environmentId,
+          requestNamespace: providerSessionId,
+          thread: {
+            threadId: botThreadId,
+            providerSessionId,
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration", "preview"]),
+          issuedAt: 1,
+        });
+        const scopes = new Map([
+          ["botDeferred", scopeFor("botDeferred")],
+          ["botDirect", scopeFor("botDirect")],
+        ]);
+        const readTool = (name: string, description: string) =>
+          Tool.make(name, {
+            description,
+            success: Schema.Struct({ ok: Schema.Boolean }),
+            failure: OrchestratorMcpFailure,
+            failureMode: "return",
+          }).annotate(Tool.Readonly, true);
+        const writeTool = (name: string, description: string) =>
+          Tool.make(name, {
+            description,
+            success: Schema.Struct({ ok: Schema.Boolean }),
+            failure: OrchestratorMcpFailure,
+            failureMode: "return",
+          }).annotate(Tool.Readonly, false);
+        const PolicyToolkit = Toolkit.make(
+          readTool("t3_thread_list", "Lists threads."),
+          writeTool("t3_thread_send", "Sends a thread message."),
+          readTool("preview_status", "Checks browser preview status."),
+          writeTool("schedule_task", "Schedules a task."),
+        );
+        const ok = McpToolAccess.reads(() => Effect.succeed({ ok: true }));
+        const botStoreLayer = Layer.mock(BotStore.BotStore)({
+          findThreadAssociation: (id) =>
+            Effect.succeed(
+              id === botThreadId
+                ? {
+                    botId,
+                    threadId: botThreadId,
+                    kind: "home" as const,
+                    updatedAt: "2026-01-01T00:00:00.000Z",
+                  }
+                : null,
+            ),
+          getToolPolicy: (id) => Effect.succeed(id === botId ? policy : null),
+        });
+        const serverLayer = McpHttpServer.layerMcpTransport(
+          Layer.mergeAll(
+            McpHttpServer.toolkitRegistration(
+              PolicyToolkit,
+              McpToolAccess.toLayer(PolicyToolkit, {
+                t3_thread_list: ok,
+                t3_thread_send: ok,
+                preview_status: ok,
+                schedule_task: ok,
+              }),
+            ),
+            McpHttpServer.layerToolSearch,
+          ),
+        ).pipe(
+          Layer.provide(botStoreLayer),
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+          Layer.provide(
+            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+              resolve: (token) => Effect.succeed(scopes.get(token)),
+            }),
+          ),
+        );
+        yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.build,
+        );
+        const httpClient = yield* HttpClient.HttpClient;
+        const session = (token: string, deferred: boolean) =>
+          Effect.gen(function* () {
+            const headers = {
+              accept: "application/json, text/event-stream",
+              authorization: `Bearer ${token}`,
+              ...(deferred ? { "t3-tool-exposure": "deferred" } : {}),
+            };
+            const initialize = yield* httpClient.post("/mcp", {
+              headers,
+              body: HttpBody.text(
+                `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+                "application/json",
+              ),
+            });
+            const rpc = (method: string, params: object) =>
+              httpClient
+                .post("/mcp", {
+                  headers: {
+                    ...headers,
+                    "mcp-session-id": initialize.headers["mcp-session-id"]!,
+                    "mcp-protocol-version": "2025-06-18",
+                  },
+                  body: HttpBody.text(
+                    JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
+                    "application/json",
+                  ),
+                })
+                .pipe(
+                  Effect.flatMap((response) => response.text),
+                  Effect.map((text): unknown =>
+                    text
+                      .split("\n")
+                      .filter((line) => line.startsWith("data: ") || line.startsWith("{"))
+                      .map((line) => JSON.parse(line.replace(/^data: /u, "")) as { id?: number })
+                      .find((message) => message.id === 2),
+                  ),
+                );
+            return {
+              listed: rpc("tools/list", {}).pipe(
+                Effect.map((body) =>
+                  (body as { result: { tools: ReadonlyArray<{ name: string }> } }).result.tools
+                    .map((listed) => listed.name)
+                    .sort(),
+                ),
+              ),
+              call: (name: string, args: object) =>
+                rpc("tools/call", { name, arguments: args }).pipe(
+                  Effect.map(
+                    (body) =>
+                      (
+                        body as {
+                          result: {
+                            isError?: boolean;
+                            structuredContent?: unknown;
+                            content?: ReadonlyArray<{ type: string; text?: string }>;
+                          };
+                        }
+                      ).result,
+                  ),
+                ),
+            };
+          });
+
+        const direct = yield* session("botDirect", false);
+        const deferred = yield* session("botDeferred", true);
+
+        // tools/list hides write tools (readOnly) and tools outside allowedTools.
+        expect(yield* direct.listed).toEqual(["preview_status", "t3_thread_list"]);
+
+        // tool_search filters out denied tools before returning results.
+        expect(
+          (yield* deferred.call("tool_search", { query: "thread" })).structuredContent,
+        ).toEqual({
+          tools: [{ name: "t3_thread_list", description: "Lists threads." }],
+        });
+        expect(
+          (yield* deferred.call("tool_search", { query: "schedule" })).structuredContent,
+        ).toEqual({ tools: [] });
+
+        // Direct invocation enforces readOnly and allowedTools.
+        expect((yield* direct.call("t3_thread_list", {})).structuredContent).toEqual({ ok: true });
+        const deniedWrite = yield* direct.call("t3_thread_send", {});
+        expect(deniedWrite.isError).toBe(true);
+        expect(deniedWrite.content?.[0]?.text ?? "").toContain("capability_denied");
+        const deniedAllowList = yield* direct.call("schedule_task", {});
+        expect(deniedAllowList.isError).toBe(true);
+        expect(deniedAllowList.content?.[0]?.text ?? "").toContain("capability_denied");
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

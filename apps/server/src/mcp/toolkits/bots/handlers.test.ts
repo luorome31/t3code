@@ -271,13 +271,27 @@ it.effect("bot item tools and bot_mention stamp provenance and map failures", ()
     const upserted: Array<BotItemUpsertServiceInput> = [];
     const handedOff: Array<BotItemHandoffInput> = [];
     const handoffOptions: Array<BotService.BotSendOptions | undefined> = [];
+    const toolChecks: Array<{
+      readonly botId?: BotId;
+      readonly toolName?: string;
+      readonly capability?: string;
+      readonly write?: boolean;
+    }> = [];
     const mentioned: Array<BotMentionServiceInput> = [];
     const mentionOptions: Array<BotService.BotSendOptions | undefined> = [];
     const dependencies = Layer.mergeAll(
       Layer.succeed(McpInvocationContext.McpInvocationContext, clientScope),
       Layer.mock(ThreadManagementService.ThreadManagementService)({}),
       Layer.mock(BotService.BotService)({
-        assertToolAllowed: () => Effect.void,
+        assertToolAllowed: (check) => {
+          toolChecks.push({
+            ...(check.botId === undefined ? {} : { botId: check.botId }),
+            ...(check.toolName === undefined ? {} : { toolName: check.toolName }),
+            ...(check.capability === undefined ? {} : { capability: check.capability }),
+            ...(check.write === undefined ? {} : { write: check.write }),
+          });
+          return Effect.void;
+        },
         findItem: (id) => Effect.succeed(id === item.id ? item : null),
         listItems: (input) => {
           listed.push(input);
@@ -345,10 +359,36 @@ it.effect("bot item tools and bot_mention stamp provenance and map failures", ()
     expect(
       yield* call("bot_item_handoff", { itemId: item.id, to: "user", note: "Over to you" }),
     ).toEqual({ item, handoff });
-    expect(handedOff).toEqual([{ itemId: item.id, to: "user", note: "Over to you" }]);
+    const targetBotId = BotId.make("bot-target-handoff");
+    expect(
+      yield* call("bot_item_handoff", {
+        itemId: item.id,
+        to: "bot",
+        targetBotId,
+        note: "Take over CI triage",
+        clientRequestId: "handoff-cross-bot-1",
+      }),
+    ).toEqual({ item, handoff });
+    expect(handedOff).toEqual([
+      { itemId: item.id, to: "user", note: "Over to you" },
+      {
+        itemId: item.id,
+        to: "bot",
+        targetBotId,
+        note: "Take over CI triage",
+        clientRequestId: "handoff-cross-bot-1",
+      },
+    ]);
     expect(handoffOptions).toEqual([
       { modeCeiling: { runtimeMode: "auto-accept-edits", interactionMode: "default" } },
+      { modeCeiling: { runtimeMode: "auto-accept-edits", interactionMode: "default" } },
     ]);
+    expect(toolChecks).toContainEqual({
+      botId: targetBotId,
+      toolName: "bot_item_handoff",
+      capability: "messaging",
+      write: true,
+    });
 
     expect(
       yield* call("bot_mention", {
@@ -1690,4 +1730,220 @@ it.effect("bot threads can only manage their own bot's memory upkeep", () =>
     }
     expect(calls).toEqual(operations.map(([, prefix]) => `${prefix}:${otherBotId}`));
   }),
+);
+
+it.effect(
+  "resolves BotReference (bot, targetBot, members, mentions) and forwards incremental import options",
+  () =>
+    Effect.gen(function* () {
+      const targetBotId = BotId.make("bot-target-ref");
+      const targetBot: Bot = {
+        ...bot,
+        id: targetBotId,
+        name: "Triage",
+        slug: "triage-bot",
+      };
+      const resolvedRefs: Array<string> = [];
+      const inspected: Array<unknown> = [];
+      const applied: Array<unknown> = [];
+      const handedOff: Array<BotItemHandoffInput> = [];
+      const groupUpserts: Array<BotGroupUpsertServiceInput> = [];
+      const groupSends: Array<unknown> = [];
+      const groupId = BotGroupId.make("group-ref-test");
+      const roomId = BotGroupRoomId.make("room-ref-test");
+      const group: BotGroup = {
+        id: groupId,
+        name: "Ops",
+        homeProjectId: projectId,
+        memberBotIds: [botId, targetBotId],
+        settings: { mentionOnly: false, quietByDefault: true },
+        createdAt: "2026-11-01T00:00:00.000Z",
+        updatedAt: "2026-11-01T00:00:00.000Z",
+      };
+      const groupMessage: BotGroupMessage = {
+        id: BotGroupMessageId.make("msg-ref-1"),
+        groupId,
+        roomId,
+        senderKind: "user",
+        text: "Check status",
+        mentionBotIds: [targetBotId],
+        targetBotIds: [targetBotId],
+        chainDepth: 0,
+        createdAt: "2026-11-01T00:00:00.000Z",
+      };
+
+      const dependencies = Layer.mergeAll(
+        Layer.succeed(McpInvocationContext.McpInvocationContext, fullAccessClientScope),
+        Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+        Layer.mock(BotService.BotService)({
+          assertToolAllowed: () => Effect.void,
+          resolveBot: (reference) => {
+            resolvedRefs.push(reference);
+            if (reference === "operator" || reference === "Operator") return Effect.succeed(bot);
+            if (reference === "triage-bot" || reference === "Triage") {
+              return Effect.succeed(targetBot);
+            }
+            if (reference === "dup") {
+              return Effect.fail(new BotError({ reason: "ambiguous_bot" }));
+            }
+            return Effect.fail(new BotError({ reason: "not_found" }));
+          },
+          get: (id) =>
+            Effect.succeed({
+              bot: id === targetBotId ? targetBot : bot,
+              threads: [association],
+              soul: homeFile("soul", "Soul"),
+              memory: homeFile("memory", "Memory"),
+            }),
+          findItem: (id) => Effect.succeed(id === item.id ? item : null),
+          handoffItem: (input) => {
+            handedOff.push(input);
+            return Effect.succeed({ item, handoff });
+          },
+          inspectImport: (input) => {
+            inspected.push(input);
+            return Effect.succeed({
+              sourcePath: input.path,
+              layout: "orca",
+              files: [],
+              tasks: [],
+              skipped: [],
+              warnings: [],
+              planHash: "plan-hash-1",
+              untrusted: true,
+              requiresConfirmation: true,
+            } as never);
+          },
+          applyImport: (input) => {
+            applied.push(input);
+            return Effect.succeed({
+              botId: input.botId,
+              importId: "import-1",
+              plan: {
+                sourcePath: input.path,
+                layout: "orca",
+                files: [],
+                tasks: [],
+                skipped: [],
+                warnings: [],
+                planHash: "plan-hash-1",
+                untrusted: true,
+                requiresConfirmation: true,
+              },
+              appliedFiles: [],
+              preservedFiles: ["memory.md"],
+              unchangedFiles: [],
+              createdTaskIds: [],
+              updatedTaskIds: [],
+              preservedTaskIds: [],
+              skippedTaskIds: [],
+            } as never);
+          },
+        }),
+        Layer.mock(BotGroupService.BotGroupService)({
+          upsert: (input) => {
+            groupUpserts.push(input);
+            return Effect.succeed({ group });
+          },
+          sendMessage: (input) => {
+            groupSends.push(input);
+            return Effect.succeed({
+              message: groupMessage,
+              deliveries: [],
+            } satisfies BotGroupMessageSendResult);
+          },
+        }),
+      );
+      const toolkit = yield* BotsToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(Layer.provide(dependencies)),
+        ),
+      );
+      const call = (name: keyof typeof BotsToolkit.tools, params: unknown) =>
+        toolkit.handle(name, params as never).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.provide(dependencies),
+          Effect.map((results) => results.at(-1)?.result),
+        );
+
+      expect(yield* call("bot_get", { bot: "triage-bot" })).toMatchObject({
+        bot: { id: targetBotId },
+      });
+      expect(yield* call("bot_get", { bot: "dup" })).toMatchObject({
+        code: "invalid_request",
+        message: "Multiple bots matched that reference. Use the bot's slug or id.",
+      });
+      expect(yield* call("bot_get", { bot: "missing" })).toMatchObject({
+        code: "orchestration_error",
+        message: "Bot not found.",
+      });
+      expect(yield* call("bot_get", {})).toMatchObject({
+        code: "invalid_request",
+        message: "Provide botId or bot.",
+      });
+
+      expect(
+        yield* call("bot_item_handoff", {
+          itemId: item.id,
+          to: "bot",
+          targetBot: "triage-bot",
+        }),
+      ).toEqual({ item, handoff });
+      expect(handedOff[0]).toEqual({
+        itemId: item.id,
+        to: "bot",
+        targetBotId,
+      });
+
+      expect(
+        yield* call("bot_import_inspect", { path: "/tmp/source", bot: "operator" }),
+      ).toMatchObject({ planHash: "plan-hash-1" });
+      expect(inspected[0]).toEqual({ path: "/tmp/source", botId });
+
+      expect(
+        yield* call("bot_import_apply", {
+          bot: "operator",
+          path: "/tmp/source",
+          confirmed: true,
+          expectedPlanHash: "plan-hash-1",
+          conflictStrategy: "keep_local",
+          overwritePaths: ["soul.md"],
+          overwriteTaskKeys: ["daily lint"],
+        }),
+      ).toMatchObject({ botId, preservedFiles: ["memory.md"] });
+      expect(applied[0]).toEqual({
+        botId,
+        path: "/tmp/source",
+        confirmed: true,
+        expectedPlanHash: "plan-hash-1",
+        conflictStrategy: "keep_local",
+        overwritePaths: ["soul.md"],
+        overwriteTaskKeys: ["daily lint"],
+      });
+
+      expect(
+        yield* call("bot_group_create", {
+          name: "Ops",
+          homeProjectId: projectId,
+          members: ["operator", "triage-bot"],
+        }),
+      ).toEqual({ group });
+      expect(groupUpserts[0]?.memberBotIds).toEqual([botId, targetBotId]);
+
+      expect(
+        yield* call("bot_group_message_send", {
+          roomId,
+          text: "Check status",
+          mentions: ["triage-bot"],
+        }),
+      ).toMatchObject({ message: { id: groupMessage.id } });
+      expect(groupSends[0]).toEqual({
+        roomId,
+        text: "Check status",
+        mentionBotIds: [targetBotId],
+      });
+      expect(resolvedRefs).toContain("triage-bot");
+      expect(resolvedRefs).toContain("operator");
+    }),
 );

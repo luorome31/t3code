@@ -14,6 +14,7 @@ import {
   botItemValidationMessage,
   isBotError,
   type BotGroup,
+  type BotGroupDelivery,
   type BotGroupItem,
   type BotGroupItemAssignee,
   type BotGroupItemDeleteInput,
@@ -32,6 +33,7 @@ import {
   type BotGroupMessageListInput,
   type BotGroupMessageListResult,
   type BotGroupMessageSendResult,
+  type BotGroupMessageSourceKind,
   type BotGroupRoom,
   type BotGroupRoomDeleteInput,
   type BotGroupRoomListInput,
@@ -40,11 +42,20 @@ import {
   type BotGroupRoomUpsertInput,
   type BotGroupUpsertServiceInput,
   type BotId,
+  type BotItemRequestKind,
+  type BotItemRequestState,
   type BotItemStatus,
+  type BotRunId,
+  type BotRunStatus,
+  type MessageId,
+  OrchestrationV2UserInputQuestion,
   type ProjectId,
+  ProviderApprovalOption,
   type RuntimeRequestId,
+  type ScheduledTaskId,
   type ThreadId,
 } from "@t3tools/contracts";
+import type { BotItemRuntimeRequestMetadataInput } from "./BotStore.ts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -106,6 +117,12 @@ interface MessageRow {
 interface ItemRow {
   readonly runtime_request_id?: string | null;
   readonly runtime_request_thread_id?: string | null;
+  readonly request_kind?: string | null;
+  readonly request_state?: string | null;
+  readonly request_prompt?: string | null;
+  readonly approval_options_json?: string | null;
+  readonly approval_supports_feedback?: number | null;
+  readonly user_input_questions_json?: string | null;
   readonly item_id: string;
   readonly group_id: string;
   readonly room_id: string | null;
@@ -132,6 +149,31 @@ interface HandoffRow {
   readonly to_bot_id: string | null;
   readonly note: string | null;
   readonly created_at: string;
+}
+
+export const BOT_RUN_REPLY_CLIENT_REQUEST_PREFIX = "bot-run-reply:";
+
+interface RunProjectionRow {
+  readonly run_id: string;
+  readonly bot_id: string;
+  readonly source_kind: string;
+  readonly source_task_id: string | null;
+  readonly group_message_id: string | null;
+  readonly thread_id: string | null;
+  readonly status: string;
+  readonly error: string | null;
+}
+
+export interface BotGroupReplyBackfillCandidate {
+  readonly id: BotRunId;
+  readonly botId: BotId;
+  readonly groupId: BotGroupId;
+  readonly roomId: BotGroupRoomId;
+  readonly groupMessageId?: BotGroupMessageId;
+  readonly sourceKind: string;
+  readonly sourceTaskId?: ScheduledTaskId;
+  readonly sourceMessageId?: MessageId;
+  readonly threadId: ThreadId;
 }
 
 export interface BotGroupRemovalEffects {
@@ -215,6 +257,9 @@ export interface BotGroupStoreService {
   readonly listMessages: (
     input: BotGroupMessageListInput,
   ) => Effect.Effect<BotGroupMessageListResult, BotError>;
+  readonly listRunsMissingReplyBackfill: (
+    roomId?: BotGroupRoomId,
+  ) => Effect.Effect<ReadonlyArray<BotGroupReplyBackfillCandidate>, BotError>;
   readonly subscribeMessages: (
     input: BotGroupMessageListInput,
   ) => Stream.Stream<BotGroupMessageListResult, BotError>;
@@ -253,6 +298,11 @@ export interface BotGroupStoreService {
     } | null,
     BotError
   >;
+  /** Waiting items of one group raised from one source thread; more than one makes inference ambiguous. */
+  readonly countWaitingItemsForSourceThread: (input: {
+    readonly groupId: BotGroupItem["groupId"];
+    readonly threadId: ThreadId;
+  }) => Effect.Effect<number, BotError>;
   readonly listItemRequestAssociations: () => Effect.Effect<
     ReadonlyArray<{
       readonly item: BotGroupItem;
@@ -275,8 +325,14 @@ export interface BotGroupStoreService {
     readonly association: {
       readonly threadId: ThreadId;
       readonly requestId: RuntimeRequestId;
+      readonly metadata?: BotItemRuntimeRequestMetadataInput;
     } | null;
   }) => Effect.Effect<void, BotError>;
+  readonly markItemRuntimeRequestStale: (input: {
+    readonly itemId: BotGroupItemId;
+    readonly requestId: RuntimeRequestId;
+    readonly requestState: "stale" | "cancelled";
+  }) => Effect.Effect<BotGroupItem | null, BotError>;
   readonly reconcileItemRuntimeRequest: (input: {
     readonly itemId: BotGroupItemId;
     readonly requestId: RuntimeRequestId;
@@ -286,6 +342,7 @@ export interface BotGroupStoreService {
     readonly itemId: BotGroupItemId;
     readonly clientRequestId?: string;
     readonly text: string;
+    readonly allowInProgress?: boolean;
     readonly payload: {
       readonly assignee?: BotGroupItemAssignee;
       readonly message?: BotGroupMessageSendResult;
@@ -295,6 +352,7 @@ export interface BotGroupStoreService {
   readonly subscribeItems: (
     input: BotGroupItemListInput,
   ) => Stream.Stream<BotGroupItemListResult, BotError>;
+  readonly notifyItemsChanged: Effect.Effect<void>;
 }
 
 export class BotGroupStore extends Context.Service<BotGroupStore, BotGroupStoreService>()(
@@ -316,6 +374,18 @@ const decodeIdArray = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Array(Schema.String)),
 );
 const encodeIdArray = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
+const decodeApprovalOptionsJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Array(ProviderApprovalOption)),
+);
+const encodeApprovalOptionsJson = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Array(ProviderApprovalOption)),
+);
+const decodeUserInputQuestionsJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Array(OrchestrationV2UserInputQuestion)),
+);
+const encodeUserInputQuestionsJson = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Array(OrchestrationV2UserInputQuestion)),
+);
 const encodeGroupItemReplyResultJson = Schema.encodeEffect(
   Schema.fromJsonString(BotGroupItemReplyResult),
 );
@@ -328,9 +398,99 @@ const iso = (value: DateTime.DateTime) => DateTime.formatIso(DateTime.toUtc(valu
 const memberKey = (groupId: BotGroupId) => `group:${groupId}`;
 const roomKey = (roomId: BotGroupRoomId) => `room:${roomId}`;
 
-const toMessage = Effect.fnUntraced(function* (row: MessageRow) {
-  const mentionBotIds = yield* decodeIdArray(row.mention_bot_ids_json);
-  const targetBotIds = yield* decodeIdArray(row.target_bot_ids_json);
+const toDelivery = (run: RunProjectionRow): BotGroupDelivery => ({
+  botId: run.bot_id as BotId,
+  ...(run.thread_id === null ? {} : { threadId: run.thread_id as ThreadId }),
+  botRunId: run.run_id as BotRunId,
+  status: run.status as BotRunStatus,
+  ...(run.error === null ? {} : { error: run.error }),
+});
+
+const toMessage = Effect.fnUntraced(function* (
+  row: MessageRow,
+  context?: {
+    readonly runsByGroupMessageId: ReadonlyMap<string, ReadonlyArray<RunProjectionRow>>;
+    readonly runsById: ReadonlyMap<string, RunProjectionRow>;
+  },
+) {
+  const mentionBotIds = (yield* decodeIdArray(row.mention_bot_ids_json)) as ReadonlyArray<BotId>;
+  const targetBotIds = (yield* decodeIdArray(row.target_bot_ids_json)) as ReadonlyArray<BotId>;
+
+  let sourceKind: BotGroupMessageSourceKind | undefined;
+  let sourceBotRunId: BotRunId | undefined;
+  let sourceTaskId: ScheduledTaskId | undefined;
+  let sourceThreadId: ThreadId | undefined =
+    row.source_thread_id === null ? undefined : (row.source_thread_id as ThreadId);
+  let status: BotRunStatus | undefined;
+  let error: string | undefined;
+  let deliveries: ReadonlyArray<BotGroupDelivery> | undefined;
+
+  if (row.client_request_id?.startsWith(BOT_RUN_REPLY_CLIENT_REQUEST_PREFIX)) {
+    const replyRunId = row.client_request_id.slice(
+      BOT_RUN_REPLY_CLIENT_REQUEST_PREFIX.length,
+    ) as BotRunId;
+    const replyRun = context?.runsById.get(replyRunId);
+    sourceBotRunId = replyRunId;
+    if (replyRun?.source_task_id != null) {
+      sourceTaskId = replyRun.source_task_id as ScheduledTaskId;
+    }
+    sourceKind = replyRun?.source_kind === "automation" ? "automation" : "reply";
+    status = (replyRun?.status as BotRunStatus | undefined) ?? "succeeded";
+    if (replyRun?.error != null) error = replyRun.error;
+    if (sourceThreadId === undefined && replyRun?.thread_id != null) {
+      sourceThreadId = replyRun.thread_id as ThreadId;
+    }
+  } else {
+    const msgRuns = context?.runsByGroupMessageId.get(row.message_id) ?? [];
+    if (msgRuns.length > 0) {
+      const latestByBot = new Map<BotId, RunProjectionRow>();
+      for (const run of msgRuns) {
+        const botId = run.bot_id as BotId;
+        if (!latestByBot.has(botId)) latestByBot.set(botId, run);
+      }
+      const orderedRuns: Array<RunProjectionRow> = [];
+      const included = new Set<BotId>();
+      for (const botId of targetBotIds) {
+        const run = latestByBot.get(botId);
+        if (run !== undefined) {
+          orderedRuns.push(run);
+          included.add(botId);
+        }
+      }
+      for (const [botId, run] of latestByBot) {
+        if (!included.has(botId)) orderedRuns.push(run);
+      }
+      if (orderedRuns.length > 0) {
+        deliveries = orderedRuns.map(toDelivery);
+      }
+      if (row.sender_kind === "user") {
+        sourceKind = "user";
+      } else {
+        const automationRun = orderedRuns.find((run) => run.source_kind === "automation");
+        if (automationRun !== undefined) {
+          sourceKind = "automation";
+          sourceBotRunId = automationRun.run_id as BotRunId;
+          if (automationRun.source_task_id !== null) {
+            sourceTaskId = automationRun.source_task_id as ScheduledTaskId;
+          }
+          if (sourceThreadId === undefined && automationRun.thread_id !== null) {
+            sourceThreadId = automationRun.thread_id as ThreadId;
+          }
+          status = automationRun.status as BotRunStatus;
+          if (automationRun.error !== null) error = automationRun.error;
+        } else if (orderedRuns.some((run) => run.source_kind === "handoff")) {
+          sourceKind = "handoff";
+        } else {
+          sourceKind = "mention";
+        }
+      }
+    } else if (row.sender_kind === "user") {
+      sourceKind = "user";
+    } else if (targetBotIds.length > 0) {
+      sourceKind = "mention";
+    }
+  }
+
   return {
     id: row.message_id as BotGroupMessageId,
     groupId: row.group_id as BotGroupId,
@@ -338,8 +498,8 @@ const toMessage = Effect.fnUntraced(function* (row: MessageRow) {
     senderKind: row.sender_kind as BotGroupMessage["senderKind"],
     ...(row.sender_bot_id === null ? {} : { senderBotId: row.sender_bot_id as BotId }),
     text: row.text,
-    mentionBotIds: mentionBotIds as ReadonlyArray<BotId>,
-    targetBotIds: targetBotIds as ReadonlyArray<BotId>,
+    mentionBotIds,
+    targetBotIds,
     ...(row.client_request_id === null ? {} : { clientRequestId: row.client_request_id }),
     ...(row.reply_to_message_id === null
       ? {}
@@ -348,12 +508,16 @@ const toMessage = Effect.fnUntraced(function* (row: MessageRow) {
       ? {}
       : { rootMessageId: row.root_message_id as BotGroupMessageId }),
     chainDepth: row.chain_depth,
-    ...(row.source_thread_id === null
-      ? {}
-      : { sourceThreadId: row.source_thread_id as BotGroupMessage["sourceThreadId"] }),
+    ...(sourceThreadId === undefined ? {} : { sourceThreadId }),
     ...(row.source_run_id === null
       ? {}
       : { sourceRunId: row.source_run_id as BotGroupMessage["sourceRunId"] }),
+    ...(sourceKind === undefined ? {} : { sourceKind }),
+    ...(sourceBotRunId === undefined ? {} : { sourceBotRunId }),
+    ...(sourceTaskId === undefined ? {} : { sourceTaskId }),
+    ...(status === undefined ? {} : { status }),
+    ...(error === undefined ? {} : { error }),
+    ...(deliveries === undefined ? {} : { deliveries }),
     createdAt: row.created_at,
   } satisfies BotGroupMessage;
 });
@@ -373,6 +537,14 @@ const toHandoff = (row: HandoffRow): BotGroupItemHandoff => ({
 
 const toItem = Effect.fnUntraced(function* (row: ItemRow) {
   const suggestedReplies = yield* decodeIdArray(row.suggested_replies_json);
+  const approvalOptions =
+    row.approval_options_json == null
+      ? undefined
+      : yield* decodeApprovalOptionsJson(row.approval_options_json);
+  const userInputQuestions =
+    row.user_input_questions_json == null
+      ? undefined
+      : yield* decodeUserInputQuestionsJson(row.user_input_questions_json);
   return {
     id: row.item_id as BotGroupItemId,
     groupId: row.group_id as BotGroupId,
@@ -386,6 +558,22 @@ const toItem = Effect.fnUntraced(function* (row: ItemRow) {
     ...(row.source_thread_id === null
       ? {}
       : { sourceThreadId: row.source_thread_id as BotGroupItem["sourceThreadId"] }),
+    ...(row.runtime_request_id == null
+      ? {}
+      : { runtimeRequestId: row.runtime_request_id as RuntimeRequestId }),
+    ...(row.runtime_request_thread_id == null
+      ? {}
+      : { runtimeRequestThreadId: row.runtime_request_thread_id as ThreadId }),
+    ...(row.request_kind == null ? {} : { requestKind: row.request_kind as BotItemRequestKind }),
+    ...(row.request_state == null
+      ? {}
+      : { requestState: row.request_state as BotItemRequestState }),
+    ...(row.request_prompt == null ? {} : { requestPrompt: row.request_prompt }),
+    ...(approvalOptions === undefined ? {} : { approvalOptions }),
+    ...(row.approval_supports_feedback == null
+      ? {}
+      : { approvalSupportsFeedback: row.approval_supports_feedback === 1 }),
+    ...(userInputQuestions === undefined ? {} : { userInputQuestions }),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     ...(row.closed_at === null ? {} : { closedAt: row.closed_at }),
@@ -897,7 +1085,12 @@ const make = Effect.gen(function* () {
           }
           const existingSettings =
             existing === undefined ? {} : yield* decodeRoomSettingsJson(existing.settings_json);
-          const settings = input.settings ?? existingSettings;
+          const settings: BotGroupRoomSettings =
+            input.settings === undefined || input.settings.followUpPolicy === undefined
+              ? existingSettings
+              : input.settings.followUpPolicy === null
+                ? {}
+                : { followUpPolicy: input.settings.followUpPolicy };
           const settingsJson = yield* encodeRoomSettingsJson(settings).pipe(
             Effect.mapError(() => new BotError({ reason: "invalid_room" })),
           );
@@ -1043,6 +1236,39 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  const hydrateMessages = Effect.fnUntraced(function* (rows: ReadonlyArray<MessageRow>) {
+    if (rows.length === 0) return [] as ReadonlyArray<BotGroupMessage>;
+    const roomIds = [...new Set(rows.map((row) => row.room_id))];
+    const runRows: Array<RunProjectionRow> = [];
+    for (const roomId of roomIds) {
+      const roomRuns = yield* sql<RunProjectionRow>`
+        SELECT run_id, bot_id, source_kind, source_task_id, group_message_id, thread_id, status, error
+        FROM bot_runs
+        WHERE room_id = ${roomId}
+        ORDER BY started_at DESC, run_id DESC
+      `.pipe(NodeSqliteClient.readOnly);
+      runRows.push(...roomRuns);
+    }
+    const runsByGroupMessageId = new Map<string, Array<RunProjectionRow>>();
+    const runsById = new Map<string, RunProjectionRow>();
+    for (const run of runRows) {
+      runsById.set(run.run_id, run);
+      if (run.group_message_id !== null) {
+        const list = runsByGroupMessageId.get(run.group_message_id);
+        if (list === undefined) {
+          runsByGroupMessageId.set(run.group_message_id, [run]);
+        } else {
+          list.push(run);
+        }
+      }
+    }
+    return yield* Effect.forEach(
+      rows,
+      (row) => toMessage(row, { runsByGroupMessageId, runsById }),
+      { concurrency: 1 },
+    );
+  });
+
   const findMessage: BotGroupStoreService["findMessage"] = Effect.fn("BotGroupStore.findMessage")(
     function* (messageId) {
       const rows = yield* sql<MessageRow>`
@@ -1053,7 +1279,8 @@ const make = Effect.gen(function* () {
         FROM bot_group_messages WHERE message_id = ${messageId}
       `.pipe(NodeSqliteClient.readOnly);
       const row = rows[0];
-      return row === undefined ? null : yield* toMessage(row);
+      if (row === undefined) return null;
+      return (yield* hydrateMessages([row]))[0] ?? null;
     },
     (effect) => effect.pipe(Effect.mapError(mapBotError)),
   );
@@ -1070,7 +1297,8 @@ const make = Effect.gen(function* () {
           WHERE room_id = ${roomId} AND client_request_id = ${clientRequestId}
         `.pipe(NodeSqliteClient.readOnly);
         const row = rows[0];
-        return row === undefined ? null : yield* toMessage(row);
+        if (row === undefined) return null;
+        return (yield* hydrateMessages([row]))[0] ?? null;
       },
       (effect) => effect.pipe(Effect.mapError(mapBotError)),
     );
@@ -1171,11 +1399,64 @@ const make = Effect.gen(function* () {
       )
       ORDER BY created_at ASC, seq ASC
     `.pipe(NodeSqliteClient.readOnly);
-      const messages = yield* Effect.forEach(rows, toMessage, { concurrency: 1 });
+      const messages = yield* hydrateMessages(rows);
       return { messages } satisfies BotGroupMessageListResult;
     },
     (effect) => effect.pipe(Effect.mapError(mapBotError)),
   );
+
+  const listRunsMissingReplyBackfill: BotGroupStoreService["listRunsMissingReplyBackfill"] =
+    Effect.fn("BotGroupStore.listRunsMissingReplyBackfill")(
+      function* (roomId) {
+        const prefix = BOT_RUN_REPLY_CLIENT_REQUEST_PREFIX;
+        const rows = yield* sql<{
+          readonly run_id: string;
+          readonly bot_id: string;
+          readonly group_id: string;
+          readonly room_id: string;
+          readonly group_message_id: string | null;
+          readonly source_kind: string;
+          readonly source_task_id: string | null;
+          readonly source_message_id: string | null;
+          readonly thread_id: string;
+        }>`
+          SELECT r.run_id, r.bot_id, r.group_id, r.room_id, r.group_message_id,
+            r.source_kind, r.source_task_id, r.source_message_id, r.thread_id
+          FROM bot_runs r
+          JOIN bot_group_rooms rm ON rm.room_id = r.room_id
+          WHERE r.group_id IS NOT NULL
+            AND r.room_id IS NOT NULL
+            AND r.thread_id IS NOT NULL
+            AND r.status = 'succeeded'
+            ${roomId === undefined ? sql`` : sql`AND r.room_id = ${roomId}`}
+            AND NOT EXISTS (
+              SELECT 1 FROM bot_group_messages m
+              WHERE m.room_id = r.room_id
+                AND m.client_request_id = ${prefix} || r.run_id
+            )
+          ORDER BY COALESCE(r.finished_at, r.started_at) ASC, r.run_id ASC
+          LIMIT 50
+        `.pipe(NodeSqliteClient.readOnly);
+        return rows.map((row) => ({
+          id: row.run_id as BotRunId,
+          botId: row.bot_id as BotId,
+          groupId: row.group_id as BotGroupId,
+          roomId: row.room_id as BotGroupRoomId,
+          ...(row.group_message_id === null
+            ? {}
+            : { groupMessageId: row.group_message_id as BotGroupMessageId }),
+          sourceKind: row.source_kind,
+          ...(row.source_task_id === null
+            ? {}
+            : { sourceTaskId: row.source_task_id as ScheduledTaskId }),
+          ...(row.source_message_id === null
+            ? {}
+            : { sourceMessageId: row.source_message_id as MessageId }),
+          threadId: row.thread_id as ThreadId,
+        }));
+      },
+      (effect) => effect.pipe(Effect.mapError(mapBotError)),
+    );
 
   const subscribeMessages: BotGroupStoreService["subscribeMessages"] = (input) =>
     Stream.unwrap(
@@ -1195,9 +1476,11 @@ const make = Effect.gen(function* () {
     "BotGroupStore.countBotMessagesInChain",
   )(
     function* (rootMessageId) {
+      const replyLike = `${BOT_RUN_REPLY_CLIENT_REQUEST_PREFIX}%`;
       const rows = yield* sql<{ readonly count: number }>`
       SELECT COUNT(*) AS count FROM bot_group_messages
       WHERE root_message_id = ${rootMessageId} AND sender_kind = 'bot'
+        AND (client_request_id IS NULL OR client_request_id NOT LIKE ${replyLike})
     `.pipe(NodeSqliteClient.readOnly);
       return rows[0]?.count ?? 0;
     },
@@ -1208,10 +1491,12 @@ const make = Effect.gen(function* () {
     "BotGroupStore.chainSenderBotIds",
   )(
     function* (rootMessageId) {
+      const replyLike = `${BOT_RUN_REPLY_CLIENT_REQUEST_PREFIX}%`;
       const rows = yield* sql<{ readonly sender_bot_id: string | null }>`
       SELECT sender_bot_id FROM bot_group_messages
       WHERE root_message_id = ${rootMessageId} AND sender_kind = 'bot'
         AND sender_bot_id IS NOT NULL
+        AND (client_request_id IS NULL OR client_request_id NOT LIKE ${replyLike})
     `.pipe(NodeSqliteClient.readOnly);
       return rows.map((row) => row.sender_bot_id as BotId);
     },
@@ -1222,7 +1507,9 @@ const make = Effect.gen(function* () {
     sql<ItemRow>`
       SELECT item_id, group_id, room_id, title, body, status, waiting_reason,
         suggested_replies_json, assignee_kind, assignee_bot_id, source_thread_id,
-        created_at, updated_at, closed_at
+        runtime_request_id, runtime_request_thread_id, request_kind, request_state,
+        request_prompt, approval_options_json, approval_supports_feedback,
+        user_input_questions_json, created_at, updated_at, closed_at
       FROM bot_group_items WHERE item_id = ${itemId}
     `.pipe(NodeSqliteClient.readOnly);
 
@@ -1251,7 +1538,9 @@ const make = Effect.gen(function* () {
       const rows = yield* sql<ItemRow>`
         SELECT item_id, group_id, room_id, title, body, status, waiting_reason,
           suggested_replies_json, assignee_kind, assignee_bot_id, source_thread_id,
-          created_at, updated_at, closed_at
+          runtime_request_id, runtime_request_thread_id, request_kind, request_state,
+          request_prompt, approval_options_json, approval_supports_feedback,
+          user_input_questions_json, created_at, updated_at, closed_at
         FROM bot_group_items
         WHERE 1 = 1
         ${input.groupId === undefined ? sql`` : sql`AND group_id = ${input.groupId}`}
@@ -1303,8 +1592,49 @@ const make = Effect.gen(function* () {
           const closedAt = terminal ? (existing?.closedAt ?? now) : null;
           const body = input.body ?? existing?.body ?? "";
           const roomId = input.roomId ?? existing?.roomId;
-          const sourceThreadId = input.sourceThreadId ?? existing?.sourceThreadId;
+          const sourceThreadId =
+            input.sourceThreadId ??
+            existing?.sourceThreadId ??
+            (input.runtimeRequestId !== undefined ? input.runtimeRequestThreadId : undefined);
           const waiting = input.status === "waiting" || input.status === "needs_you";
+          const explicitRequestThreadId =
+            input.runtimeRequestId !== undefined
+              ? (input.runtimeRequestThreadId ?? sourceThreadId)
+              : undefined;
+          const validExplicitRequest =
+            waiting &&
+            input.runtimeRequestId !== undefined &&
+            explicitRequestThreadId !== undefined &&
+            explicitRequestThreadId === sourceThreadId;
+          const keepExistingRequest =
+            waiting &&
+            input.runtimeRequestId === undefined &&
+            existing?.runtimeRequestId !== undefined &&
+            existing.runtimeRequestThreadId !== undefined &&
+            existing.runtimeRequestThreadId === sourceThreadId;
+          const runtimeRequestId = validExplicitRequest
+            ? input.runtimeRequestId
+            : keepExistingRequest
+              ? existing.runtimeRequestId
+              : undefined;
+          const runtimeRequestThreadId = validExplicitRequest
+            ? explicitRequestThreadId
+            : keepExistingRequest
+              ? existing.runtimeRequestThreadId
+              : undefined;
+          const requestState: BotItemRequestState | undefined =
+            runtimeRequestId === undefined
+              ? undefined
+              : validExplicitRequest
+                ? "pending"
+                : existing?.requestState;
+          const requestKind = keepExistingRequest ? existing?.requestKind : undefined;
+          const requestPrompt = keepExistingRequest ? existing?.requestPrompt : undefined;
+          const approvalOptions = keepExistingRequest ? existing?.approvalOptions : undefined;
+          const approvalSupportsFeedback = keepExistingRequest
+            ? existing?.approvalSupportsFeedback
+            : undefined;
+          const userInputQuestions = keepExistingRequest ? existing?.userInputQuestions : undefined;
           const item: BotGroupItem = {
             id: input.id,
             groupId: input.groupId,
@@ -1317,22 +1647,44 @@ const make = Effect.gen(function* () {
               input.suggestedReplies ?? (waiting ? (existing?.suggestedReplies ?? []) : []),
             assignee,
             ...(sourceThreadId === undefined ? {} : { sourceThreadId }),
+            ...(runtimeRequestId === undefined ? {} : { runtimeRequestId }),
+            ...(runtimeRequestThreadId === undefined ? {} : { runtimeRequestThreadId }),
+            ...(requestKind === undefined ? {} : { requestKind }),
+            ...(requestState === undefined ? {} : { requestState }),
+            ...(requestPrompt === undefined ? {} : { requestPrompt }),
+            ...(approvalOptions === undefined ? {} : { approvalOptions }),
+            ...(approvalSupportsFeedback === undefined ? {} : { approvalSupportsFeedback }),
+            ...(userInputQuestions === undefined ? {} : { userInputQuestions }),
             createdAt: existing?.createdAt ?? now,
             updatedAt: now,
             ...(closedAt === null ? {} : { closedAt }),
           };
           const suggestedJson = yield* encodeIdArray(item.suggestedReplies);
+          const approvalOptionsJson =
+            approvalOptions === undefined
+              ? null
+              : yield* encodeApprovalOptionsJson(approvalOptions);
+          const userInputQuestionsJson =
+            userInputQuestions === undefined
+              ? null
+              : yield* encodeUserInputQuestionsJson(userInputQuestions);
           yield* sql`
             INSERT INTO bot_group_items (
               item_id, group_id, room_id, title, body, status, waiting_reason,
               suggested_replies_json, assignee_kind, assignee_bot_id, source_thread_id,
-              created_at, updated_at, closed_at
+              runtime_request_id, runtime_request_thread_id, request_kind, request_state,
+              request_prompt, approval_options_json, approval_supports_feedback,
+              user_input_questions_json, created_at, updated_at, closed_at
             )
             VALUES (
               ${item.id}, ${item.groupId}, ${item.roomId ?? null}, ${item.title}, ${item.body},
               ${item.status}, ${item.waitingReason ?? null}, ${suggestedJson},
               ${item.assignee.kind}, ${item.assignee.kind === "bot" ? item.assignee.botId : null},
-              ${item.sourceThreadId ?? null}, ${item.createdAt}, ${item.updatedAt},
+              ${item.sourceThreadId ?? null}, ${runtimeRequestId ?? null},
+              ${runtimeRequestThreadId ?? null}, ${requestKind ?? null}, ${requestState ?? null},
+              ${requestPrompt ?? null}, ${approvalOptionsJson},
+              ${approvalSupportsFeedback === undefined ? null : approvalSupportsFeedback ? 1 : 0},
+              ${userInputQuestionsJson}, ${item.createdAt}, ${item.updatedAt},
               ${item.closedAt ?? null}
             )
             ON CONFLICT (item_id) DO UPDATE SET
@@ -1345,20 +1697,14 @@ const make = Effect.gen(function* () {
               assignee_kind = excluded.assignee_kind,
               assignee_bot_id = excluded.assignee_bot_id,
               source_thread_id = excluded.source_thread_id,
-              runtime_request_id = CASE
-                WHEN excluded.status IN ('waiting', 'needs_you')
-                  AND excluded.source_thread_id IS NOT NULL
-                  AND bot_group_items.source_thread_id = excluded.source_thread_id
-                  THEN bot_group_items.runtime_request_id
-                ELSE NULL
-              END,
-              runtime_request_thread_id = CASE
-                WHEN excluded.status IN ('waiting', 'needs_you')
-                  AND excluded.source_thread_id IS NOT NULL
-                  AND bot_group_items.source_thread_id = excluded.source_thread_id
-                  THEN bot_group_items.runtime_request_thread_id
-                ELSE NULL
-              END,
+              runtime_request_id = excluded.runtime_request_id,
+              runtime_request_thread_id = excluded.runtime_request_thread_id,
+              request_kind = excluded.request_kind,
+              request_state = excluded.request_state,
+              request_prompt = excluded.request_prompt,
+              approval_options_json = excluded.approval_options_json,
+              approval_supports_feedback = excluded.approval_supports_feedback,
+              user_input_questions_json = excluded.user_input_questions_json,
               updated_at = excluded.updated_at,
               closed_at = excluded.closed_at
             WHERE bot_group_items.group_id = excluded.group_id
@@ -1465,7 +1811,18 @@ const make = Effect.gen(function* () {
             waitingReason = undefined;
             suggestedReplies = [];
           }
-          const { waitingReason: _previousWaitingReason, ...currentBase } = current;
+          const {
+            waitingReason: _previousWaitingReason,
+            runtimeRequestId: _runtimeRequestId,
+            runtimeRequestThreadId: _runtimeRequestThreadId,
+            requestKind: _requestKind,
+            requestState: _requestState,
+            requestPrompt: _requestPrompt,
+            approvalOptions: _approvalOptions,
+            approvalSupportsFeedback: _approvalSupportsFeedback,
+            userInputQuestions: _userInputQuestions,
+            ...currentBase
+          } = current;
           const item: BotGroupItem = {
             ...currentBase,
             status,
@@ -1496,6 +1853,12 @@ const make = Effect.gen(function* () {
                 assignee_bot_id = ${item.assignee.kind === "bot" ? item.assignee.botId : null},
                 runtime_request_id = NULL,
                 runtime_request_thread_id = NULL,
+                request_kind = NULL,
+                request_state = NULL,
+                request_prompt = NULL,
+                approval_options_json = NULL,
+                approval_supports_feedback = NULL,
+                user_input_questions_json = NULL,
                 updated_at = ${now},
                 closed_at = ${item.closedAt ?? null}
               WHERE item_id = ${item.id}
@@ -1589,13 +1952,29 @@ const make = Effect.gen(function* () {
     (effect) => effect.pipe(Effect.mapError(mapBotError)),
   );
 
+  const countWaitingItemsForSourceThread: BotGroupStoreService["countWaitingItemsForSourceThread"] =
+    Effect.fn("BotGroupStore.countWaitingItemsForSourceThread")(
+      function* (input) {
+        const rows = yield* sql<{ readonly n: number }>`
+          SELECT COUNT(*) AS n FROM bot_group_items
+          WHERE group_id = ${input.groupId}
+            AND source_thread_id = ${input.threadId}
+            AND status IN ('waiting', 'needs_you')
+        `.pipe(NodeSqliteClient.readOnly);
+        return rows[0]?.n ?? 0;
+      },
+      (effect) => effect.pipe(Effect.mapError(mapBotError)),
+    );
+
   const listItemRequestAssociations: BotGroupStoreService["listItemRequestAssociations"] =
     Effect.fn("BotGroupStore.listItemRequestAssociations")(
       function* () {
         const rows = yield* sql<ItemRow>`
           SELECT item_id, group_id, room_id, title, body, status, waiting_reason,
             suggested_replies_json, assignee_kind, assignee_bot_id, source_thread_id,
-            created_at, updated_at, closed_at, runtime_request_id, runtime_request_thread_id
+            runtime_request_id, runtime_request_thread_id, request_kind, request_state,
+            request_prompt, approval_options_json, approval_supports_feedback,
+            user_input_questions_json, created_at, updated_at, closed_at
           FROM bot_group_items
           WHERE runtime_request_id IS NOT NULL
             AND runtime_request_thread_id IS NOT NULL
@@ -1654,14 +2033,41 @@ const make = Effect.gen(function* () {
           UPDATE bot_group_items SET
             runtime_request_id = NULL,
             runtime_request_thread_id = NULL,
+            request_kind = NULL,
+            request_state = NULL,
+            request_prompt = NULL,
+            approval_options_json = NULL,
+            approval_supports_feedback = NULL,
+            user_input_questions_json = NULL,
             updated_at = ${now}
           WHERE item_id = ${input.itemId}
         `;
       } else {
+        const metadata = input.association.metadata;
+        const approvalOptionsJson =
+          metadata?.approvalOptions === undefined
+            ? null
+            : yield* encodeApprovalOptionsJson(metadata.approvalOptions);
+        const userInputQuestionsJson =
+          metadata?.userInputQuestions === undefined
+            ? null
+            : yield* encodeUserInputQuestionsJson(metadata.userInputQuestions);
         yield* sql`
           UPDATE bot_group_items SET
             runtime_request_id = ${input.association.requestId},
             runtime_request_thread_id = ${input.association.threadId},
+            request_kind = ${metadata?.requestKind ?? null},
+            request_state = ${metadata === undefined ? "pending" : metadata.requestState},
+            request_prompt = ${metadata?.requestPrompt ?? null},
+            approval_options_json = ${approvalOptionsJson},
+            approval_supports_feedback = ${
+              metadata?.approvalSupportsFeedback === undefined
+                ? null
+                : metadata.approvalSupportsFeedback
+                  ? 1
+                  : 0
+            },
+            user_input_questions_json = ${userInputQuestionsJson},
             updated_at = ${now}
           WHERE item_id = ${input.itemId}
             AND status IN ('waiting', 'needs_you')
@@ -1673,10 +2079,38 @@ const make = Effect.gen(function* () {
     (effect) => effect.pipe(Effect.mapError(mapBotError)),
   );
 
+  const markItemRuntimeRequestStale: BotGroupStoreService["markItemRuntimeRequestStale"] =
+    Effect.fn("BotGroupStore.markItemRuntimeRequestStale")(
+      function* (input) {
+        const now = yield* DateTime.now.pipe(Effect.map(iso));
+        const rows = yield* sql<{ readonly item_id: string }>`
+          UPDATE bot_group_items SET
+            status = 'needs_you',
+            suggested_replies_json = '[]',
+            approval_options_json = NULL,
+            user_input_questions_json = NULL,
+            request_state = ${input.requestState},
+            updated_at = ${now}
+          WHERE item_id = ${input.itemId}
+            AND runtime_request_id = ${input.requestId}
+            AND status IN ('waiting', 'needs_you')
+            AND (request_state IS NULL OR request_state = 'pending')
+          RETURNING item_id
+        `;
+        if (rows.length === 0) return null;
+        yield* notifyItemsChanged;
+        const updatedRows = yield* selectItemRows(input.itemId);
+        const updated = updatedRows[0];
+        return updated === undefined ? null : yield* toItem(updated);
+      },
+      (effect) => effect.pipe(Effect.mapError(mapBotError)),
+    );
+
   const reconcileItemRuntimeRequest: BotGroupStoreService["reconcileItemRuntimeRequest"] =
     Effect.fn("BotGroupStore.reconcileItemRuntimeRequest")(
       function* (input) {
         const now = yield* DateTime.now.pipe(Effect.map(iso));
+        const nextRequestState = input.status === "in_progress" ? "answered" : null;
         const rows = yield* sql<{ readonly item_id: string }>`
           UPDATE bot_group_items SET
             status = ${input.status},
@@ -1684,6 +2118,12 @@ const make = Effect.gen(function* () {
             suggested_replies_json = '[]',
             runtime_request_id = NULL,
             runtime_request_thread_id = NULL,
+            request_kind = NULL,
+            request_state = ${nextRequestState},
+            request_prompt = NULL,
+            approval_options_json = NULL,
+            approval_supports_feedback = NULL,
+            user_input_questions_json = NULL,
             updated_at = ${now}
           WHERE item_id = ${input.itemId}
             AND runtime_request_id = ${input.requestId}
@@ -1727,7 +2167,11 @@ const make = Effect.gen(function* () {
           if (row === undefined) return yield* new BotError({ reason: "group_item_not_found" });
           const current = yield* toItem(row);
           if (current.groupId !== groupId) return yield* new BotError({ reason: "item_conflict" });
-          if (current.status !== "waiting" && current.status !== "needs_you") {
+          if (
+            current.status !== "waiting" &&
+            current.status !== "needs_you" &&
+            !(input.allowInProgress === true && current.status === "in_progress")
+          ) {
             return yield* new BotError({ reason: "invalid_group_item" });
           }
           const now = yield* DateTime.now.pipe(Effect.map(iso));
@@ -1749,12 +2193,28 @@ const make = Effect.gen(function* () {
                 )).slice(0, 32)}`,
               )
             : null;
-          const { waitingReason: _waitingReason, ...currentBase } = current;
+          const {
+            waitingReason: _waitingReason,
+            runtimeRequestId: _runtimeRequestId,
+            runtimeRequestThreadId: _runtimeRequestThreadId,
+            requestKind: _requestKind,
+            requestState: _requestState,
+            requestPrompt: _requestPrompt,
+            approvalOptions: _approvalOptions,
+            approvalSupportsFeedback: _approvalSupportsFeedback,
+            userInputQuestions: _userInputQuestions,
+            ...currentBase
+          } = current;
+          const nextRequestState =
+            input.payload.resolvedRuntimeRequestId !== undefined
+              ? ("answered" as const)
+              : undefined;
           const item: BotGroupItem = {
             ...currentBase,
             status: "in_progress",
             suggestedReplies: [],
             assignee: nextAssignee,
+            ...(nextRequestState === undefined ? {} : { requestState: nextRequestState }),
             updatedAt: now,
           };
           const handoff: BotGroupItemHandoff | undefined =
@@ -1790,6 +2250,12 @@ const make = Effect.gen(function* () {
                   assignee_bot_id = ${item.assignee.kind === "bot" ? item.assignee.botId : null},
                   runtime_request_id = NULL,
                   runtime_request_thread_id = NULL,
+                  request_kind = NULL,
+                  request_state = ${nextRequestState ?? null},
+                  request_prompt = NULL,
+                  approval_options_json = NULL,
+                  approval_supports_feedback = NULL,
+                  user_input_questions_json = NULL,
                   updated_at = ${now}
                 WHERE item_id = ${item.id}
               `;
@@ -1859,6 +2325,7 @@ const make = Effect.gen(function* () {
     insertMessage,
     ensureAutomationMessage,
     listMessages,
+    listRunsMissingReplyBackfill,
     subscribeMessages,
     countBotMessagesInChain,
     chainSenderBotIds,
@@ -1871,12 +2338,15 @@ const make = Effect.gen(function* () {
     findItemHandoff,
     findItemReply,
     findItemRequest,
+    countWaitingItemsForSourceThread,
     listItemRequestAssociations,
     listRuntimeRequestClaims,
     setItemRequestAssociation,
+    markItemRuntimeRequestStale,
     reconcileItemRuntimeRequest,
     completeItemReply,
     subscribeItems,
+    notifyItemsChanged,
   });
 });
 

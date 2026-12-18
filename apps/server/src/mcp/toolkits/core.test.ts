@@ -1179,7 +1179,13 @@ it.effect("schedule_task updates forward group and room scope changes", () =>
           upsert: (input) =>
             Ref.update(upserted, (all) => [...all, input as Record<string, unknown>]).pipe(
               Effect.as({
-                task: { ...(scheduledTask(input.id ?? "task-auto", "auto") as object), ...input },
+                task: {
+                  ...(scheduledTask(input.id ?? "task-auto", "auto") as object),
+                  ...input,
+                  ...(input.missedRunGraceMinutes === null
+                    ? { missedRunGraceMinutes: undefined }
+                    : {}),
+                },
               } as never),
             ),
         }),
@@ -1196,16 +1202,36 @@ it.effect("schedule_task updates forward group and room scope changes", () =>
       const result = yield* server
         .callTool({
           name: "schedule_task",
-          arguments: { scheduledTaskId: "task-auto", groupId: null, roomId: null },
+          arguments: {
+            scheduledTaskId: "task-auto",
+            groupId: null,
+            roomId: null,
+            missedRunGraceMinutes: 45,
+          },
         })
         .pipe(
           Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
           Effect.provideService(McpSchema.McpServerClient, client),
         );
       expect(result.isError).toBe(false);
+      expect(result.structuredContent).toMatchObject({ missedRunGraceMinutes: 45 });
+      const cleared = yield* server
+        .callTool({
+          name: "schedule_task",
+          arguments: {
+            scheduledTaskId: "task-auto",
+            missedRunGraceMinutes: null,
+          },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      expect(cleared.isError).toBe(false);
       const inputs = yield* Ref.get(upserted);
-      expect(inputs).toHaveLength(1);
-      expect(inputs[0]).toMatchObject({ groupId: null, roomId: null });
+      expect(inputs).toHaveLength(2);
+      expect(inputs[0]).toMatchObject({ groupId: null, roomId: null, missedRunGraceMinutes: 45 });
+      expect(inputs[1]).toMatchObject({ missedRunGraceMinutes: null });
     }).pipe(Effect.provide(layer));
   }),
 );
@@ -1214,7 +1240,10 @@ it.effect("run_scheduled_task_now reports why a started run failed to dispatch",
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     const result = yield* server
-      .callTool({ name: "run_scheduled_task_now", arguments: { taskId: "task-full-access" } })
+      .callTool({
+        name: "run_scheduled_task_now",
+        arguments: { taskId: "task-full-access", skipPrecheck: true },
+      })
       .pipe(
         Effect.provideService(
           McpInvocationContext.McpInvocationContext,
@@ -1242,15 +1271,21 @@ it.effect("run_scheduled_task_now reports why a started run failed to dispatch",
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({
             list: () =>
               Effect.succeed({ tasks: [scheduledTask("task-full-access", "full-access")] }),
-            runNow: () =>
-              Effect.succeed({
+            runNow: (input) => {
+              expect(input).toEqual({
+                id: "task-full-access",
+                skipPrecheck: true,
+                capabilities: ["cron", "rrule", "precheck"],
+              });
+              return Effect.succeed({
                 threadId: null,
                 task: {
                   ...(scheduledTask("task-full-access", "full-access") as object),
                   lastRunStatus: "failed" as const,
                   lastRunError: "the provider is disabled",
                 },
-              } as never),
+              } as never);
+            },
           }),
         ),
       ),

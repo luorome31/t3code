@@ -20,6 +20,10 @@ export interface ListedTool {
   readonly description: string;
 }
 
+export interface SearchableTool extends ListedTool {
+  readonly readOnly?: boolean;
+}
+
 export class McpToolExposure extends Context.Service<
   McpToolExposure,
   {
@@ -27,6 +31,7 @@ export class McpToolExposure extends Context.Service<
     readonly search: (
       providerSessionId: string,
       query: string,
+      allow?: (tool: { readonly name: string; readonly readOnly: boolean }) => boolean,
     ) => Effect.Effect<ReadonlyArray<ListedTool>>;
     readonly isListed: (providerSessionId: string, tool: string) => boolean;
   }
@@ -45,7 +50,7 @@ const score = (tool: ListedTool, terms: ReadonlyArray<string>) => {
 };
 
 export const make = (
-  tools: () => ReadonlyArray<ListedTool>,
+  tools: () => ReadonlyArray<SearchableTool>,
   announceListChanged: () => Effect.Effect<void>,
 ) => {
   const loaded = new Map<string, Set<string>>();
@@ -60,18 +65,22 @@ export const make = (
     }
   };
   return McpToolExposure.of({
-    search: Effect.fn("McpToolExposure.search")(function* (providerSessionId, query) {
+    search: Effect.fn("McpToolExposure.search")(function* (providerSessionId, query, allow) {
       const terms = query
         .toLowerCase()
         .split(/[^a-z0-9_]+/u)
         .filter(Boolean);
       const found = tools()
-        .filter((tool) => tool.name !== TOOL_SEARCH)
+        .filter(
+          (tool) =>
+            tool.name !== TOOL_SEARCH &&
+            (allow === undefined || allow({ name: tool.name, readOnly: tool.readOnly === true })),
+        )
         .map((tool) => ({ tool, score: score(tool, terms) }))
         .filter((match) => match.score > 0)
         .sort((a, b) => b.score - a.score)
         .slice(0, MAX_RESULTS)
-        .map((match) => match.tool);
+        .map(({ tool }): ListedTool => ({ name: tool.name, description: tool.description }));
       if (found.length > 0) {
         load(
           providerSessionId,

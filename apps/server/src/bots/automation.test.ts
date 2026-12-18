@@ -190,7 +190,7 @@ it("resolves inherit and override tool policies under the environment ceiling", 
   );
 });
 
-it("rejects contradictory tool policies", () => {
+it("rejects contradictory tool policies and validates allowedTools patterns", () => {
   assert.isNotNull(
     botToolPolicyValidationMessage({
       mode: "override",
@@ -199,5 +199,30 @@ it("rejects contradictory tool policies", () => {
     }),
   );
   assert.isNotNull(botToolPolicyValidationMessage({ mode: "override", allowedCapabilities: [] }));
+  assert.isNotNull(
+    botToolPolicyValidationMessage({ mode: "override", allowedTools: ["bad tool"] }),
+  );
+  assert.isNotNull(
+    botToolPolicyValidationMessage({
+      mode: "override",
+      allowedTools: ["t3_thread_*", "t3_thread_*"],
+    }),
+  );
+  assert.isNotNull(
+    botToolPolicyValidationMessage({ mode: "override", allowedMcpServers: ["bad server"] }),
+  );
+  assert.isNull(
+    botToolPolicyValidationMessage({
+      mode: "override",
+      allowedTools: ["t3_thread_*", "preview_open"],
+    }),
+  );
   assert.isNull(botToolPolicyValidationMessage({ mode: "inherit" }));
+
+  const wildcard = resolveEffectiveToolPolicy({
+    mode: "override",
+    allowedTools: ["t3_thread_*"],
+  });
+  assert.isNull(botToolDeniedReason(wildcard, { toolName: "t3_thread_list", write: false }));
+  assert.isNotNull(botToolDeniedReason(wildcard, { toolName: "preview_open", write: true }));
 });

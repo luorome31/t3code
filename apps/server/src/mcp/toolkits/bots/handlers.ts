@@ -129,6 +129,57 @@ const assertUpkeepBotOwner = Effect.fn("botsMcp.assertUpkeepBotOwner")(function*
   }
 });
 
+const resolveOptionalBotId = Effect.fn("botsMcp.resolveOptionalBotId")(function* (input: {
+  readonly botId?: BotId | undefined;
+  readonly bot?: string | undefined;
+}) {
+  if (input.bot === undefined) return input.botId;
+  const bots = yield* BotService.BotService;
+  const resolved = yield* bots.resolveBot(input.bot).pipe(Effect.mapError(botFailure));
+  if (input.botId !== undefined && input.botId !== resolved.id) {
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: "botId and bot refer to different bots.",
+    });
+  }
+  return resolved.id;
+});
+
+const resolveRequiredBotId = Effect.fn("botsMcp.resolveRequiredBotId")(function* (
+  input: {
+    readonly botId?: BotId | undefined;
+    readonly bot?: string | undefined;
+  },
+  labels: { readonly id: string; readonly ref: string } = { id: "botId", ref: "bot" },
+) {
+  const resolved = yield* resolveOptionalBotId(input);
+  if (resolved === undefined) {
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `Provide ${labels.id} or ${labels.ref}.`,
+    });
+  }
+  return resolved;
+});
+
+const resolveBotIdList = Effect.fn("botsMcp.resolveBotIdList")(function* (input: {
+  readonly botIds?: ReadonlyArray<BotId> | undefined;
+  readonly refs?: ReadonlyArray<string> | undefined;
+}) {
+  if (input.refs === undefined) return input.botIds;
+  const bots = yield* BotService.BotService;
+  const resolved = yield* Effect.forEach(
+    input.refs,
+    (reference) =>
+      bots.resolveBot(reference).pipe(
+        Effect.map((bot) => bot.id),
+        Effect.mapError(botFailure),
+      ),
+    { concurrency: 1 },
+  );
+  return [...new Set([...(input.botIds ?? []), ...resolved])];
+});
+
 const scopedBotFilter = Effect.fn("botsMcp.scopedBotFilter")(function* (requested?: BotId) {
   const caller = yield* callerBotId();
   const botId = requested ?? caller ?? undefined;
@@ -210,20 +261,24 @@ const handlers = {
   ),
   bot_get: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
-      yield* assertBotTool({ botId: input.botId }, "bot_get", "threads", false);
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertBotTool({ botId }, "bot_get", "threads", false);
       const bots = yield* BotService.BotService;
-      return yield* bots.get(input.botId).pipe(Effect.mapError(botFailure));
+      return yield* bots.get(botId).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_send: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      yield* assertBotTool({ botId: input.botId }, "bot_send", "messaging", true);
+      const { bot: _bot, ...rest } = input;
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertBotTool({ botId }, "bot_send", "messaging", true);
       const caller = yield* readCaller();
       const bots = yield* BotService.BotService;
       return yield* bots
         .send(
           {
-            ...input,
+            ...rest,
+            botId,
             createdBy: "agent",
             creationSource: "mcp",
           },
@@ -234,13 +289,16 @@ const handlers = {
   ),
   bot_switch_agent: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      yield* assertBotTool({ botId: input.botId }, "bot_switch_agent", "messaging", true);
+      const { bot: _bot, ...rest } = input;
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertBotTool({ botId }, "bot_switch_agent", "messaging", true);
       const caller = yield* readCaller();
       const bots = yield* BotService.BotService;
       return yield* bots
         .switchAgent(
           {
-            ...input,
+            ...rest,
+            botId,
             createdBy: "agent",
             creationSource: "mcp",
           },
@@ -251,13 +309,14 @@ const handlers = {
   ),
   bot_run_list: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
-      const { callerBotId: caller, botId } = yield* scopedBotFilter(input.botId);
+      const { bot: _bot, ...rest } = input;
+      const requestedBotId = yield* resolveOptionalBotId(input);
+      const { callerBotId: caller, botId } = yield* scopedBotFilter(requestedBotId);
       yield* assertBotTool(botId === undefined ? {} : { botId }, "bot_run_list", "threads", false);
       const bots = yield* BotService.BotService;
+      const effectiveBotId = requestedBotId ?? (caller !== null ? caller : undefined);
       return yield* bots
-        .listRuns(
-          input.botId === undefined && caller !== null ? { ...input, botId: caller } : input,
-        )
+        .listRuns(effectiveBotId === undefined ? rest : { ...rest, botId: effectiveBotId })
         .pipe(Effect.mapError(botFailure));
     }),
   ),
@@ -306,6 +365,11 @@ const handlers = {
   ),
   bot_item_handoff: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
+      const { targetBot: _targetBot, ...rest } = input;
+      const targetBotId = yield* resolveOptionalBotId({
+        botId: input.targetBotId,
+        bot: input.targetBot,
+      });
       const bots = yield* BotService.BotService;
       const item = yield* bots.findItem(input.itemId).pipe(Effect.mapError(botFailure));
       yield* assertBotTool(
@@ -314,15 +378,25 @@ const handlers = {
         "items",
         true,
       );
+      if (targetBotId !== undefined && (item === null || targetBotId !== item.botId)) {
+        yield* assertBotTool({ botId: targetBotId }, "bot_item_handoff", "messaging", true);
+      }
       const caller = yield* readCaller();
       return yield* bots
-        .handoffItem(input, { modeCeiling: caller.limits })
+        .handoffItem(targetBotId === undefined ? rest : { ...rest, targetBotId }, {
+          modeCeiling: caller.limits,
+        })
         .pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_mention: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      yield* assertBotTool({ botId: input.targetBotId }, "bot_mention", "messaging", true);
+      const { targetBot: _targetBot, ...rest } = input;
+      const targetBotId = yield* resolveRequiredBotId(
+        { botId: input.targetBotId, bot: input.targetBot },
+        { id: "targetBotId", ref: "targetBot" },
+      );
+      yield* assertBotTool({ botId: targetBotId }, "bot_mention", "messaging", true);
       const caller = yield* readCaller();
       if (caller.caller !== undefined && caller.caller.id !== input.sourceThreadId) {
         return yield* new OrchestratorMcpFailure({
@@ -333,7 +407,7 @@ const handlers = {
       const bots = yield* BotService.BotService;
       return yield* bots
         .mention(
-          { ...input, createdBy: "agent", creationSource: "mcp" },
+          { ...rest, targetBotId, createdBy: "agent", creationSource: "mcp" },
           { modeCeiling: caller.limits },
         )
         .pipe(Effect.mapError(botFailure));
@@ -341,28 +415,35 @@ const handlers = {
   ),
   bot_look_around_get: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
-      yield* assertBotTool({ botId: input.botId }, "bot_look_around_get", "look_around", false);
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertBotTool({ botId }, "bot_look_around_get", "look_around", false);
       const bots = yield* BotService.BotService;
-      return yield* bots.getLookAround(input).pipe(Effect.mapError(botFailure));
+      return yield* bots.getLookAround({ botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_look_around_set: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      yield* assertBotTool({ botId: input.botId }, "bot_look_around_set", "look_around", true);
+      const { bot: _bot, ...rest } = input;
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertBotTool({ botId }, "bot_look_around_set", "look_around", true);
       const bots = yield* BotService.BotService;
-      return yield* bots.setLookAround(input).pipe(Effect.mapError(botFailure));
+      return yield* bots.setLookAround({ ...rest, botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_look_around_run: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      yield* assertBotTool({ botId: input.botId }, "bot_look_around_run", "look_around", true);
+      const { bot: _bot, ...rest } = input;
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertBotTool({ botId }, "bot_look_around_run", "look_around", true);
       const bots = yield* BotService.BotService;
-      return yield* bots.runLookAround(input).pipe(Effect.mapError(botFailure));
+      return yield* bots.runLookAround({ ...rest, botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_suggestion_list: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
-      const { callerBotId: caller, botId } = yield* scopedBotFilter(input.botId);
+      const { bot: _bot, ...rest } = input;
+      const requestedBotId = yield* resolveOptionalBotId(input);
+      const { callerBotId: caller, botId } = yield* scopedBotFilter(requestedBotId);
       yield* assertBotTool(
         botId === undefined ? {} : { botId },
         "bot_suggestion_list",
@@ -370,19 +451,20 @@ const handlers = {
         false,
       );
       const bots = yield* BotService.BotService;
+      const effectiveBotId = requestedBotId ?? (caller !== null ? caller : undefined);
       return yield* bots
-        .listSuggestions(
-          input.botId === undefined && caller !== null ? { ...input, botId: caller } : input,
-        )
+        .listSuggestions(effectiveBotId === undefined ? rest : { ...rest, botId: effectiveBotId })
         .pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_suggestion_create: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      yield* assertBotTool({ botId: input.botId }, "bot_suggestion_create", "suggestions", true);
+      const { bot: _bot, ...rest } = input;
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertBotTool({ botId }, "bot_suggestion_create", "suggestions", true);
       const bots = yield* BotService.BotService;
       return yield* bots
-        .createSuggestion({ ...input, source: input.source ?? "model" })
+        .createSuggestion({ ...rest, botId, source: input.source ?? "model" })
         .pipe(Effect.mapError(botFailure));
     }),
   ),
@@ -443,42 +525,51 @@ const handlers = {
   ),
   bot_upkeep_get: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
-      yield* assertUpkeepBotOwner(input.botId);
-      yield* assertBotTool({ botId: input.botId }, "bot_upkeep_get", "memory_upkeep", false);
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertUpkeepBotOwner(botId);
+      yield* assertBotTool({ botId }, "bot_upkeep_get", "memory_upkeep", false);
       const bots = yield* BotService.BotService;
-      return yield* bots.getUpkeep(input).pipe(Effect.mapError(botFailure));
+      return yield* bots.getUpkeep({ botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_upkeep_set: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      yield* assertUpkeepBotOwner(input.botId);
-      yield* assertBotTool({ botId: input.botId }, "bot_upkeep_set", "memory_upkeep", true);
+      const { bot: _bot, ...rest } = input;
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertUpkeepBotOwner(botId);
+      yield* assertBotTool({ botId }, "bot_upkeep_set", "memory_upkeep", true);
       const bots = yield* BotService.BotService;
-      return yield* bots.setUpkeep(input).pipe(Effect.mapError(botFailure));
+      return yield* bots.setUpkeep({ ...rest, botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_upkeep_run: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      yield* assertUpkeepBotOwner(input.botId);
-      yield* assertBotTool({ botId: input.botId }, "bot_upkeep_run", "memory_upkeep", true);
+      const { bot: _bot, ...rest } = input;
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertUpkeepBotOwner(botId);
+      yield* assertBotTool({ botId }, "bot_upkeep_run", "memory_upkeep", true);
       const bots = yield* BotService.BotService;
-      return yield* bots.runUpkeep(input).pipe(Effect.mapError(botFailure));
+      return yield* bots.runUpkeep({ ...rest, botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_upkeep_apply: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      yield* assertUpkeepBotOwner(input.botId);
-      yield* assertBotTool({ botId: input.botId }, "bot_upkeep_apply", "memory_upkeep", true);
+      const { bot: _bot, ...rest } = input;
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertUpkeepBotOwner(botId);
+      yield* assertBotTool({ botId }, "bot_upkeep_apply", "memory_upkeep", true);
       const bots = yield* BotService.BotService;
-      return yield* bots.applyUpkeepProposal(input).pipe(Effect.mapError(botFailure));
+      return yield* bots.applyUpkeepProposal({ ...rest, botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_upkeep_undo: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      yield* assertUpkeepBotOwner(input.botId);
-      yield* assertBotTool({ botId: input.botId }, "bot_upkeep_undo", "memory_upkeep", true);
+      const { bot: _bot, ...rest } = input;
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertUpkeepBotOwner(botId);
+      yield* assertBotTool({ botId }, "bot_upkeep_undo", "memory_upkeep", true);
       const bots = yield* BotService.BotService;
-      return yield* bots.undoUpkeep(input).pipe(Effect.mapError(botFailure));
+      return yield* bots.undoUpkeep({ ...rest, botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_template_list: McpToolAccess.reads(() =>
@@ -504,71 +595,92 @@ const handlers = {
   ),
   bot_import_inspect: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
+      const { bot: _bot, ...rest } = input;
       yield* assertHumanCaller("Inspecting a local bot folder");
       const caller = yield* readCaller();
       yield* assertFullAccess(
         caller,
         "Inspecting a local bot folder needs a full-access MCP client.",
       );
-      yield* assertBotTool({}, "bot_import_inspect", "templates", false);
+      const botId = yield* resolveOptionalBotId(input);
+      yield* assertBotTool(
+        botId === undefined ? {} : { botId },
+        "bot_import_inspect",
+        "templates",
+        false,
+      );
       const bots = yield* BotService.BotService;
-      return yield* bots.inspectImport(input).pipe(Effect.mapError(botFailure));
+      return yield* bots
+        .inspectImport(botId === undefined ? rest : { ...rest, botId })
+        .pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_import_apply: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
+      const { bot: _bot, ...rest } = input;
       yield* assertHumanCaller("Applying a bot folder import");
       const caller = yield* readCaller();
       yield* assertFullAccess(
         caller,
         "Applying a local bot folder import needs a full-access MCP client.",
       );
-      yield* assertBotTool({ botId: input.botId }, "bot_import_apply", "templates", true);
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertBotTool({ botId }, "bot_import_apply", "templates", true);
       const bots = yield* BotService.BotService;
-      return yield* bots.applyImport(input).pipe(Effect.mapError(botFailure));
+      return yield* bots.applyImport({ ...rest, botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_skill_list: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
-      yield* assertBotTool({ botId: input.botId }, "bot_skill_list", "skills", false);
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertBotTool({ botId }, "bot_skill_list", "skills", false);
       const bots = yield* BotService.BotService;
-      return yield* bots.listSkills(input).pipe(Effect.mapError(botFailure));
+      return yield* bots.listSkills({ botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_skill_read: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
-      yield* assertBotTool({ botId: input.botId }, "bot_skill_read", "skills", false);
+      const { bot: _bot, ...rest } = input;
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertBotTool({ botId }, "bot_skill_read", "skills", false);
       const bots = yield* BotService.BotService;
-      return yield* bots.readSkill(input).pipe(Effect.mapError(botFailure));
+      return yield* bots.readSkill({ ...rest, botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_skill_write: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      yield* assertBotTool({ botId: input.botId }, "bot_skill_write", "skills", true);
+      const { bot: _bot, ...rest } = input;
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertBotTool({ botId }, "bot_skill_write", "skills", true);
       const bots = yield* BotService.BotService;
-      return yield* bots.writeSkill(input).pipe(Effect.mapError(botFailure));
+      return yield* bots.writeSkill({ ...rest, botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_skill_delete: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      yield* assertBotTool({ botId: input.botId }, "bot_skill_delete", "skills", true);
+      const { bot: _bot, ...rest } = input;
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertBotTool({ botId }, "bot_skill_delete", "skills", true);
       const bots = yield* BotService.BotService;
-      return yield* bots.deleteSkill(input).pipe(Effect.mapError(botFailure));
+      return yield* bots.deleteSkill({ ...rest, botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_tool_policy_get: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
-      yield* assertBotTool({ botId: input.botId }, "bot_tool_policy_get", "tool_policy", false);
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertBotTool({ botId }, "bot_tool_policy_get", "tool_policy", false);
       const bots = yield* BotService.BotService;
-      return yield* bots.getToolPolicy(input).pipe(Effect.mapError(botFailure));
+      return yield* bots.getToolPolicy({ botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_tool_policy_set: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
+      const { bot: _bot, ...rest } = input;
       yield* assertHumanCaller("Changing a bot tool policy");
-      yield* assertBotTool({ botId: input.botId }, "bot_tool_policy_set", "tool_policy", true);
+      const botId = yield* resolveRequiredBotId(input);
+      yield* assertBotTool({ botId }, "bot_tool_policy_set", "tool_policy", true);
       const bots = yield* BotService.BotService;
-      return yield* bots.setToolPolicy(input).pipe(Effect.mapError(botFailure));
+      return yield* bots.setToolPolicy({ ...rest, botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_group_list: McpToolAccess.reads(() =>
@@ -592,21 +704,41 @@ const handlers = {
   ),
   bot_group_create: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
+      const { members: _members, ...rest } = input;
       yield* assertHumanCaller("Creating a bot group");
       yield* assertBotTool({}, "bot_group_create", "messaging", true);
+      const memberBotIds = yield* resolveBotIdList({
+        botIds: input.memberBotIds,
+        refs: input.members,
+      });
       const groups = yield* groupService();
       return yield* groups
-        .upsert({ ...input, createdBy: "agent", creationSource: "mcp" })
+        .upsert({
+          ...rest,
+          ...(memberBotIds === undefined ? {} : { memberBotIds }),
+          createdBy: "agent",
+          creationSource: "mcp",
+        })
         .pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_group_update: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
+      const { members: _members, ...rest } = input;
       yield* assertHumanCaller("Updating a bot group");
       yield* assertBotTool({}, "bot_group_update", "messaging", true);
+      const memberBotIds = yield* resolveBotIdList({
+        botIds: input.memberBotIds,
+        refs: input.members,
+      });
       const groups = yield* groupService();
       return yield* groups
-        .upsert({ ...input, createdBy: "agent", creationSource: "mcp" })
+        .upsert({
+          ...rest,
+          ...(memberBotIds === undefined ? {} : { memberBotIds }),
+          createdBy: "agent",
+          creationSource: "mcp",
+        })
         .pipe(Effect.mapError(botFailure));
     }),
   ),
@@ -620,18 +752,22 @@ const handlers = {
   ),
   bot_group_member_add: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
+      const { bot: _bot, ...rest } = input;
       yield* assertHumanCaller("Adding a bot group member");
       yield* assertBotTool({}, "bot_group_member_add", "messaging", true);
+      const botId = yield* resolveRequiredBotId(input);
       const groups = yield* groupService();
-      return yield* groups.addMember(input).pipe(Effect.mapError(botFailure));
+      return yield* groups.addMember({ ...rest, botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_group_member_remove: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
+      const { bot: _bot, ...rest } = input;
       yield* assertHumanCaller("Removing a bot group member");
       yield* assertBotTool({}, "bot_group_member_remove", "messaging", true);
+      const botId = yield* resolveRequiredBotId(input);
       const groups = yield* groupService();
-      return yield* groups.removeMember(input).pipe(Effect.mapError(botFailure));
+      return yield* groups.removeMember({ ...rest, botId }).pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_group_room_list: McpToolAccess.reads((input) =>
@@ -664,12 +800,19 @@ const handlers = {
   ),
   bot_group_message_send: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
+      const { mentions: _mentions, ...rest } = input;
       yield* assertHumanCaller("Sending a bot group room message");
       yield* assertBotTool({}, "bot_group_message_send", "messaging", true);
+      const mentionBotIds = yield* resolveBotIdList({
+        botIds: input.mentionBotIds,
+        refs: input.mentions,
+      });
       const caller = yield* readCaller();
       const groups = yield* groupService();
       return yield* groups
-        .sendMessage(input, { modeCeiling: caller.limits })
+        .sendMessage(mentionBotIds === undefined ? rest : { ...rest, mentionBotIds }, {
+          modeCeiling: caller.limits,
+        })
         .pipe(Effect.mapError(botFailure));
     }),
   ),
@@ -682,6 +825,7 @@ const handlers = {
   ),
   bot_group_mention: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
+      const { mentions: _mentions, ...rest } = input;
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const caller = yield* McpInvocationContext.requireThreadScope(scope, "bot_group_mention");
       yield* assertBotTool(
@@ -690,12 +834,24 @@ const handlers = {
         "messaging",
         true,
       );
+      const mentionBotIds =
+        (yield* resolveBotIdList({
+          botIds: input.mentionBotIds,
+          refs: input.mentions,
+        })) ?? [];
+      if (mentionBotIds.length === 0) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Provide at least one target in mentionBotIds or mentions.",
+        });
+      }
       const invocation = yield* readCaller();
       const groups = yield* groupService();
       return yield* groups
         .mentionFromBot(
           {
-            ...input,
+            ...rest,
+            mentionBotIds,
             callerThreadId: caller.thread.threadId,
             createdBy: "agent",
             creationSource: "mcp",

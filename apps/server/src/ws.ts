@@ -2081,17 +2081,41 @@ export const layerWsRpc = (
                 .enqueueCommand(
                   (command.type === "prepared-run.retry"
                     ? threadLaunch.retryPreparation(command)
-                    : ThreadMessageIntake.dispatchCommand(
-                        ThreadManagementService.withCreationProvenance(command, {
-                          createdBy: "user",
-                          creationSource:
-                            "creationSource" in command ? command.creationSource : "web",
-                        }),
-                        {
-                          managesProviders:
-                            currentSession.scopes.includes(AuthProvidersManageScope),
-                        },
-                      )
+                    : Effect.gen(function* () {
+                        const withProvenance = ThreadManagementService.withCreationProvenance(
+                          command,
+                          {
+                            createdBy: "user",
+                            creationSource:
+                              "creationSource" in command ? command.creationSource : "web",
+                          },
+                        );
+                        const prepared =
+                          withProvenance.type === "message.dispatch"
+                            ? yield* bots.prepareNativeThreadCommand(withProvenance)
+                            : { command: withProvenance, botContext: null };
+                        const result = yield* ThreadMessageIntake.dispatchCommand(
+                          prepared.command,
+                          {
+                            managesProviders:
+                              currentSession.scopes.includes(AuthProvidersManageScope),
+                          },
+                        );
+                        if (
+                          prepared.botContext !== null ||
+                          prepared.command.type === "thread.model-selection.set" ||
+                          prepared.command.type === "thread.runtime-mode.set" ||
+                          prepared.command.type === "thread.interaction-mode.set"
+                        ) {
+                          yield* bots.recordNativeThreadCommandOutcome({
+                            command: prepared.command,
+                            botContext: prepared.botContext,
+                            storedEvents: result.storedEvents,
+                            replayed: result.replayed === true,
+                          });
+                        }
+                        return result;
+                      })
                   ).pipe(Effect.provide(intakeContext)),
                 )
                 .pipe(

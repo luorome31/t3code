@@ -1,4 +1,6 @@
 import {
+  BOT_GROUP_MAX_MEMBERS,
+  BOT_GROUP_MAX_MENTION_TARGETS,
   BotAgentSwitchInput,
   BotAgentSwitchResult,
   BotGetInput,
@@ -34,6 +36,7 @@ import {
   BotGroupRoomMutationResult,
   BotGroupRoomUpsertInput,
   BotGroupUpdateInput,
+  BotId,
   BotImportApplyInput,
   BotImportApplyResult,
   BotImportInspectInput,
@@ -54,6 +57,7 @@ import {
   BotMemoryAppendResult,
   BotMentionInput,
   BotMentionResult,
+  BotReference,
   BotRunListInput,
   BotRunListResult,
   BotSendInput,
@@ -94,6 +98,7 @@ import {
   BotUpkeepView,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as BotService from "../../../bots/BotService.ts";
@@ -105,6 +110,65 @@ const dependencies = [
   ThreadManagementService.ThreadManagementService,
   BotService.BotService,
 ];
+
+const withBotIdOrRef = <Fields extends Schema.Struct.Fields>(schema: Schema.Struct<Fields>) =>
+  Schema.Struct({
+    ...schema.fields,
+    botId: Schema.optional(BotId),
+    bot: Schema.optional(BotReference),
+  });
+
+const withOptionalBotRef = <Fields extends Schema.Struct.Fields>(schema: Schema.Struct<Fields>) =>
+  Schema.Struct({
+    ...schema.fields,
+    bot: Schema.optional(BotReference),
+  });
+
+const BotReferenceMemberList = Schema.Array(BotReference).check(
+  Schema.isMaxLength(BOT_GROUP_MAX_MEMBERS),
+);
+
+const BotItemHandoffMcpInput = Schema.Struct({
+  ...BotItemHandoffInput.fields,
+  targetBot: Schema.optional(BotReference),
+}).check(
+  Schema.makeFilter((input) =>
+    input.to === "user" && (input.targetBotId !== undefined || input.targetBot !== undefined)
+      ? "targetBotId and targetBot are only allowed when handing off to a bot."
+      : true,
+  ),
+);
+
+const BotMentionMcpInput = Schema.Struct({
+  ...BotMentionInput.fields,
+  targetBotId: Schema.optional(BotId),
+  targetBot: Schema.optional(BotReference),
+});
+
+const BotGroupCreateMcpInput = Schema.Struct({
+  ...BotGroupCreateInput.fields,
+  members: Schema.optional(BotReferenceMemberList),
+});
+
+const BotGroupUpdateMcpInput = Schema.Struct({
+  ...BotGroupUpdateInput.fields,
+  members: Schema.optional(BotReferenceMemberList),
+});
+
+const BotGroupMessageSendMcpInput = Schema.Struct({
+  ...BotGroupMessageSendInput.fields,
+  mentions: Schema.optional(BotReferenceMemberList),
+});
+
+const BotGroupMentionMcpInput = Schema.Struct({
+  ...BotGroupMentionInput.fields,
+  mentionBotIds: Schema.optional(
+    Schema.Array(BotId).check(Schema.isMaxLength(BOT_GROUP_MAX_MENTION_TARGETS)),
+  ),
+  mentions: Schema.optional(
+    Schema.Array(BotReference).check(Schema.isMaxLength(BOT_GROUP_MAX_MENTION_TARGETS)),
+  ),
+});
 
 const BotListTool = Tool.make("bot_list", {
   description: "List local bots and the threads associated with them.",
@@ -123,8 +187,8 @@ const BotListTool = Tool.make("bot_list", {
 
 const BotGetTool = Tool.make("bot_get", {
   description:
-    "Read one local bot by `botId`: configuration, soul and memory files, and associated threads.",
-  parameters: BotGetInput,
+    "Read one local bot by `botId` or `bot` (id, slug, or unambiguous name): configuration, soul and memory files, and associated threads.",
+  parameters: withBotIdOrRef(BotGetInput),
   success: BotGetResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -137,8 +201,8 @@ const BotGetTool = Tool.make("bot_get", {
 
 const BotSendTool = Tool.make("bot_send", {
   description:
-    "Send a message to a local bot's home chat. Creates the home thread on first use. For a busy bot, `mode` defaults to the bot's follow-up policy: `queue` (the default) queues, while `steer` steers the running turn. An idle bot always starts. The bot's purpose, soul, and memory are injected as context. Runtime and interaction modes never exceed yours.",
-  parameters: BotSendInput,
+    "Send a message to a local bot's home chat (identify by `botId` or `bot` id/slug/name). Creates the home thread on first use. For a busy bot, `mode` defaults to the bot's follow-up policy (`steer` by default, or `queue`). An idle bot always starts. The bot's purpose, soul, and memory are injected as context. Runtime and interaction modes never exceed yours.",
+  parameters: withBotIdOrRef(BotSendInput),
   success: BotSendResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -150,8 +214,8 @@ const BotSendTool = Tool.make("bot_send", {
 
 const BotSwitchAgentTool = Tool.make("bot_switch_agent", {
   description:
-    "Switch a local bot's agent (model, runtime mode, interaction mode). Applies changed settings to the active Home Chat thread and updates the bot's defaults for new chats and automations. Runtime and interaction modes never exceed yours.",
-  parameters: BotAgentSwitchInput,
+    "Switch a local bot's agent (model, runtime mode, interaction mode). Identify by `botId` or `bot` (id, slug, or name). Applies changed settings to the active Home Chat thread and updates the bot's defaults for new chats and automations. Runtime and interaction modes never exceed yours.",
+  parameters: withBotIdOrRef(BotAgentSwitchInput),
   success: BotAgentSwitchResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -162,8 +226,8 @@ const BotSwitchAgentTool = Tool.make("bot_switch_agent", {
 
 const BotRunListTool = Tool.make("bot_run_list", {
   description:
-    "List recent local bot runs, newest first. Pass `botId` to narrow to one bot, and `limit` (1-200, default 100).",
-  parameters: BotRunListInput,
+    "List recent local bot runs, newest first. Pass `botId` or `bot` (id, slug, or name) to narrow to one bot, and `limit` (1-200, default 100).",
+  parameters: withOptionalBotRef(BotRunListInput),
   success: BotRunListResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -215,8 +279,8 @@ const BotItemUpsertTool = Tool.make("bot_item_upsert", {
 
 const BotItemHandoffTool = Tool.make("bot_item_handoff", {
   description:
-    "Hand an open local bot home item between the bot and the user. Handing to `user` marks the item `needs_you`; handing back to `bot` resumes a waiting item as `in_progress`. Terminal items (done/closed) cannot be handed off. Reuse `clientRequestId` to make retries idempotent.",
-  parameters: BotItemHandoffInput,
+    "Hand an open local bot home item between the bot and the user, or to another local bot in the same home project via `targetBotId` or `targetBot` (id, slug, or name). Handing to `user` marks the item `needs_you`; handing to `bot` resumes or transfers the item as `in_progress` (queueing if the current bot's run is still active). Terminal items (done/closed) and items with a live pending runtime request cannot be handed off. Reuse `clientRequestId` to make retries idempotent.",
+  parameters: BotItemHandoffMcpInput,
   success: BotItemHandoffResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -227,8 +291,8 @@ const BotItemHandoffTool = Tool.make("bot_item_handoff", {
 
 const BotMentionTool = Tool.make("bot_mention", {
   description:
-    "Mention a local bot from a thread: start a new worker thread in the bot's home project with the bot's purpose, soul, and memory plus your message. Does not reuse the bot's home chat.",
-  parameters: BotMentionInput,
+    "Mention a local bot from a thread (identify by `targetBotId` or `targetBot` id/slug/name): start a new worker thread in the bot's home project with the bot's purpose, soul, and memory plus your message. Does not reuse the bot's home chat.",
+  parameters: BotMentionMcpInput,
   success: BotMentionResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -240,8 +304,8 @@ const BotMentionTool = Tool.make("bot_mention", {
 
 const BotLookAroundGetTool = Tool.make("bot_look_around_get", {
   description:
-    "Read a bot's look-around schedule, last run status, and read-only guarantee. Look-around only reads local bot and thread metadata and never starts provider tools.",
-  parameters: BotLookAroundGetInput,
+    "Read a bot's look-around schedule, last run status, and read-only guarantee. Identify by `botId` or `bot`. Look-around only reads local bot and thread metadata and never starts provider tools.",
+  parameters: withBotIdOrRef(BotLookAroundGetInput),
   success: BotLookAroundView,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -254,8 +318,8 @@ const BotLookAroundGetTool = Tool.make("bot_look_around_get", {
 
 const BotLookAroundSetTool = Tool.make("bot_look_around_set", {
   description:
-    "Enable, disable, or change a bot's look-around cadence. Defaults to weekdays 08:00-20:00 every 4 hours.",
-  parameters: BotLookAroundSetInput,
+    "Enable, disable, or change a bot's look-around cadence (identify by `botId` or `bot`). Defaults to weekdays 08:00-20:00 every 4 hours.",
+  parameters: withBotIdOrRef(BotLookAroundSetInput),
   success: BotLookAroundView,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -266,8 +330,8 @@ const BotLookAroundSetTool = Tool.make("bot_look_around_set", {
 
 const BotLookAroundRunTool = Tool.make("bot_look_around_run", {
   description:
-    "Run look-around now for a bot: reads local items, runs, and recent threads and creates structured suggestions. Skips when the bot is busy or the schedule is disabled. Missed scheduled runs catch up at most once.",
-  parameters: BotLookAroundRunInput,
+    "Run look-around now for a bot (identify by `botId` or `bot`): reads local items, runs, git workspace, and recent threads and creates structured suggestions. Skips when the bot is busy or the schedule is disabled. Missed scheduled runs catch up at most once.",
+  parameters: withBotIdOrRef(BotLookAroundRunInput),
   success: BotLookAroundRunResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -278,8 +342,8 @@ const BotLookAroundRunTool = Tool.make("bot_look_around_run", {
 
 const BotSuggestionListTool = Tool.make("bot_suggestion_list", {
   description:
-    "List bot suggestions (title, summary, evidence, suggested action, status) newest first. Filter by botId and status.",
-  parameters: BotSuggestionListInput,
+    "List bot suggestions (title, summary, evidence, suggested action, status) newest first. Filter by `botId` or `bot` and `status`.",
+  parameters: withOptionalBotRef(BotSuggestionListInput),
   success: BotSuggestionListResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -292,8 +356,8 @@ const BotSuggestionListTool = Tool.make("bot_suggestion_list", {
 
 const BotSuggestionCreateTool = Tool.make("bot_suggestion_create", {
   description:
-    "Create or refresh a structured suggestion on a bot home. Active suggestions with the same title update in place. Include evidence links and a concrete suggested action.",
-  parameters: BotSuggestionCreateInput,
+    "Create or refresh a structured suggestion on a bot home (identify by `botId` or `bot`). Active suggestions with the same title update in place. Include evidence links and a concrete suggested action.",
+  parameters: withBotIdOrRef(BotSuggestionCreateInput),
   success: BotSuggestionCreateResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -339,8 +403,8 @@ const BotSuggestionConvertTool = Tool.make("bot_suggestion_convert", {
 
 const BotUpkeepGetTool = Tool.make("bot_upkeep_get", {
   description:
-    "Read a bot's memory upkeep schedule and last result. Upkeep only rewrites memory.md and never touches soul.md.",
-  parameters: BotUpkeepGetInput,
+    "Read a bot's memory upkeep schedule and last result (identify by `botId` or `bot`). Upkeep only rewrites memory.md and never touches soul.md.",
+  parameters: withBotIdOrRef(BotUpkeepGetInput),
   success: BotUpkeepView,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -352,8 +416,9 @@ const BotUpkeepGetTool = Tool.make("bot_upkeep_get", {
   .annotate(Tool.Idempotent, true);
 
 const BotUpkeepSetTool = Tool.make("bot_upkeep_set", {
-  description: "Enable, disable, or schedule a bot's memory upkeep (off, daily, or weekly).",
-  parameters: BotUpkeepSetInput,
+  description:
+    "Enable, disable, or schedule a bot's memory upkeep (off, daily, or weekly). Identify by `botId` or `bot`.",
+  parameters: withBotIdOrRef(BotUpkeepSetInput),
   success: BotUpkeepView,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -364,8 +429,8 @@ const BotUpkeepSetTool = Tool.make("bot_upkeep_set", {
 
 const BotUpkeepRunTool = Tool.make("bot_upkeep_run", {
   description:
-    "Trigger a bot memory upkeep run. Without content it checks for new conversations and reports what is missing. With content it validates and applies that proposal atomically, creating a memory revision. Skips while busy or disabled.",
-  parameters: BotUpkeepRunInput,
+    "Trigger a bot memory upkeep run (identify by `botId` or `bot`). Without content it checks for new conversations and reports what is missing. With content it validates and applies that proposal atomically, creating a memory revision. Skips while busy or disabled.",
+  parameters: withBotIdOrRef(BotUpkeepRunInput),
   success: BotUpkeepRunResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -376,8 +441,8 @@ const BotUpkeepRunTool = Tool.make("bot_upkeep_run", {
 
 const BotUpkeepApplyTool = Tool.make("bot_upkeep_apply", {
   description:
-    "Validate and atomically apply a proposed memory.md rewrite for a bot, creating a new revision. Large or empty proposals are rejected; soul.md is never modified. Skips while the bot is busy or upkeep is disabled.",
-  parameters: BotUpkeepApplyInput,
+    "Validate and atomically apply a proposed memory.md rewrite for a bot (identify by `botId` or `bot`), creating a new revision. Large or empty proposals are rejected; soul.md is never modified. Skips while the bot is busy or upkeep is disabled.",
+  parameters: withBotIdOrRef(BotUpkeepApplyInput),
   success: BotUpkeepRunResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -388,8 +453,8 @@ const BotUpkeepApplyTool = Tool.make("bot_upkeep_apply", {
 
 const BotUpkeepUndoTool = Tool.make("bot_upkeep_undo", {
   description:
-    "Restore a bot's previous memory.md revision as a new revision. Fails when there is no earlier revision or expectedRevision does not match.",
-  parameters: BotUpkeepUndoInput,
+    "Restore a bot's previous memory.md revision as a new revision (identify by `botId` or `bot`). Fails when there is no earlier revision or expectedRevision does not match.",
+  parameters: withBotIdOrRef(BotUpkeepUndoInput),
   success: BotUpkeepUndoResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -438,8 +503,8 @@ const BotTemplateCreateTool = Tool.make("bot_template_create", {
 
 const BotImportInspectTool = Tool.make("bot_import_inspect", {
   description:
-    "Inspect a local bot folder (Orca, OpenClaw, Hermes-like layouts) and return a diff plan for soul, memory, skills, and paused schedules. Skips credentials, logins, tokens, secrets, and symlinks. Available to user sessions only. Nothing is written.",
-  parameters: BotImportInspectInput,
+    "Inspect a local bot folder (Orca, OpenClaw, Hermes-like layouts) and return a diff plan for soul, memory, skills, and paused schedules. Pass `botId` or `bot` to include an incremental diff preview against an existing bot. Skips credentials, logins, tokens, secrets, and symlinks. Available to user sessions only. Nothing is written.",
+  parameters: withOptionalBotRef(BotImportInspectInput),
   success: BotImportPlan,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -452,8 +517,8 @@ const BotImportInspectTool = Tool.make("bot_import_inspect", {
 
 const BotImportApplyTool = Tool.make("bot_import_apply", {
   description:
-    "Apply an inspected bot folder import to a bot after explicit confirmation. Copies files rather than symlinks, creates paused schedules, and records untrusted provenance. Requires the previewed expectedPlanHash and fails when it is missing or no longer matches. Available to user sessions only.",
-  parameters: BotImportApplyInput,
+    "Apply an inspected bot folder import to a bot (`botId` or `bot`) after explicit confirmation. Copies files rather than symlinks, creates paused schedules, and preserves user-modified files and tasks by default (`conflictStrategy: keep_local`, or pass `overwrite`, `overwritePaths`, `overwriteTaskKeys`). Requires the previewed expectedPlanHash. Available to user sessions only.",
+  parameters: withBotIdOrRef(BotImportApplyInput),
   success: BotImportApplyResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -464,8 +529,8 @@ const BotImportApplyTool = Tool.make("bot_import_apply", {
 
 const BotSkillListTool = Tool.make("bot_skill_list", {
   description:
-    "List a bot's skills from its skills/ directory with the manifest revision and hash.",
-  parameters: BotSkillListInput,
+    "List a bot's skills from its skills/ directory with the manifest revision and hash. Identify by `botId` or `bot`.",
+  parameters: withBotIdOrRef(BotSkillListInput),
   success: BotSkillListResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -477,8 +542,9 @@ const BotSkillListTool = Tool.make("bot_skill_list", {
   .annotate(Tool.Idempotent, true);
 
 const BotSkillReadTool = Tool.make("bot_skill_read", {
-  description: "Read one bot skill's SKILL.md content and content hash.",
-  parameters: BotSkillReadInput,
+  description:
+    "Read one bot skill's SKILL.md content and content hash. Identify the bot by `botId` or `bot`.",
+  parameters: withBotIdOrRef(BotSkillReadInput),
   success: BotSkillReadResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -491,8 +557,8 @@ const BotSkillReadTool = Tool.make("bot_skill_read", {
 
 const BotSkillWriteTool = Tool.make("bot_skill_write", {
   description:
-    "Write a bot skill as skills/<name>/SKILL.md using the T3 skill frontmatter format. Skill names are path-safe slugs and content has a size cap.",
-  parameters: BotSkillWriteInput,
+    "Write a bot skill as skills/<name>/SKILL.md using the T3 skill frontmatter format. Identify the bot by `botId` or `bot`. Skill names are path-safe slugs and content has a size cap.",
+  parameters: withBotIdOrRef(BotSkillWriteInput),
   success: BotSkillWriteResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -502,8 +568,9 @@ const BotSkillWriteTool = Tool.make("bot_skill_write", {
   .annotate(Tool.Destructive, false);
 
 const BotSkillDeleteTool = Tool.make("bot_skill_delete", {
-  description: "Delete one bot skill and record a new skills manifest revision.",
-  parameters: BotSkillDeleteInput,
+  description:
+    "Delete one bot skill and record a new skills manifest revision. Identify the bot by `botId` or `bot`.",
+  parameters: withBotIdOrRef(BotSkillDeleteInput),
   success: BotSkillDeleteResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -514,8 +581,8 @@ const BotSkillDeleteTool = Tool.make("bot_skill_delete", {
 
 const BotToolPolicyGetTool = Tool.make("bot_tool_policy_get", {
   description:
-    "Read a bot's tool policy and the effective enforcement. Enforced: bot MCP toolkit checks and built-in read-only pipelines. Sandbox-dependent: provider shell/file tools and external MCP servers.",
-  parameters: BotToolPolicyGetInput,
+    "Read a bot's tool policy and the effective enforcement (identify by `botId` or `bot`). Enforced: bot MCP toolkit checks and built-in read-only pipelines. Sandbox-dependent: provider shell/file tools and external MCP servers.",
+  parameters: withBotIdOrRef(BotToolPolicyGetInput),
   success: BotToolPolicyResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -528,8 +595,8 @@ const BotToolPolicyGetTool = Tool.make("bot_tool_policy_get", {
 
 const BotToolPolicySetTool = Tool.make("bot_tool_policy_set", {
   description:
-    "Set a bot's tool policy: inherit or override defaults, readOnly, allowed tool names, allowed MCP servers, and allowed or denied capabilities. Available to user sessions only, so bots cannot weaken their own policy. Provider-native tools remain sandbox-dependent.",
-  parameters: BotToolPolicySetInput,
+    "Set a bot's tool policy (identify by `botId` or `bot`): inherit or override defaults, readOnly, allowed tool names, allowed MCP servers, and allowed or denied capabilities. Available to user sessions only, so bots cannot weaken their own policy. Provider-native tools remain sandbox-dependent.",
+  parameters: withBotIdOrRef(BotToolPolicySetInput),
   success: BotToolPolicyResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -566,8 +633,8 @@ const BotGroupGetTool = Tool.make("bot_group_get", {
 
 const BotGroupCreateTool = Tool.make("bot_group_create", {
   description:
-    "Create a local bot group. Member bot names must be unique (case-insensitive, trimmed) and every bot and project must exist.",
-  parameters: BotGroupCreateInput,
+    "Create a local bot group. Pass `memberBotIds` or `members` (id, slug, or unambiguous name). Member bot names must be unique (case-insensitive, trimmed) and every bot and project must exist.",
+  parameters: BotGroupCreateMcpInput,
   success: BotGroupMutationResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -578,8 +645,8 @@ const BotGroupCreateTool = Tool.make("bot_group_create", {
 
 const BotGroupUpdateTool = Tool.make("bot_group_update", {
   description:
-    "Update a bot group's name, home project, settings, or member list. Removing a member cancels its unfinished group runs, returns its open items to the user, and disables its group automations.",
-  parameters: BotGroupUpdateInput,
+    "Update a bot group's name, home project, settings, or member list (`memberBotIds` or `members`). Removing a member cancels its unfinished group runs, returns its open items to the user, and disables its group automations.",
+  parameters: BotGroupUpdateMcpInput,
   success: BotGroupMutationResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -600,8 +667,9 @@ const BotGroupDeleteTool = Tool.make("bot_group_delete", {
   .annotate(Tool.Destructive, true);
 
 const BotGroupMemberAddTool = Tool.make("bot_group_member_add", {
-  description: "Add a local bot to a bot group. Member names must be unique in the group.",
-  parameters: BotGroupMemberAddInput,
+  description:
+    "Add a local bot (`botId` or `bot` id/slug/name) to a bot group. Member names must be unique in the group.",
+  parameters: withBotIdOrRef(BotGroupMemberAddInput),
   success: BotGroupMemberMutationResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -612,8 +680,8 @@ const BotGroupMemberAddTool = Tool.make("bot_group_member_add", {
 
 const BotGroupMemberRemoveTool = Tool.make("bot_group_member_remove", {
   description:
-    "Remove a bot from a bot group. Cancels unfinished group runs, moves open items back to the user, and disables group automations run by that bot.",
-  parameters: BotGroupMemberRemoveInput,
+    "Remove a bot (`botId` or `bot` id/slug/name) from a bot group. Cancels unfinished group runs, moves open items back to the user, and disables group automations run by that bot.",
+  parameters: withBotIdOrRef(BotGroupMemberRemoveInput),
   success: BotGroupMemberMutationResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -661,8 +729,8 @@ const BotGroupRoomDeleteTool = Tool.make("bot_group_room_delete", {
 
 const BotGroupMessageSendTool = Tool.make("bot_group_message_send", {
   description:
-    "Send a message to a bot group room. Mention members with @name or mentionBotIds to trigger them; when the group is not mention-only, an unaddressed message fans out to members up to the cap.",
-  parameters: BotGroupMessageSendInput,
+    "Send a message to a bot group room. Mention members with @name, `mentionBotIds`, or `mentions` (id, slug, or name) to trigger them; when the group is not mention-only, an unaddressed message fans out to members up to the cap.",
+  parameters: BotGroupMessageSendMcpInput,
   success: BotGroupMessageSendResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -687,8 +755,8 @@ const BotGroupMessagesTool = Tool.make("bot_group_messages", {
 
 const BotGroupMentionTool = Tool.make("bot_group_mention", {
   description:
-    "Mention another member of the calling bot's room. Only usable by a bot in a group room context. The server enforces membership, depth and turn budgets, loop detection, and an explicit target list.",
-  parameters: BotGroupMentionInput,
+    "Mention another member of the calling bot's room via `mentionBotIds` or `mentions` (id, slug, or name). Only usable by a bot in a group room context. The server enforces membership, depth and turn budgets, loop detection, and an explicit target list.",
+  parameters: BotGroupMentionMcpInput,
   success: BotGroupMentionResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",

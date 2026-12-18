@@ -1100,3 +1100,287 @@ it.effect(
       assert.equal(task?.inherits_bot_defaults, 0);
     }).pipe(Effect.provide(layerStore)),
 );
+
+it.effect(
+  "persists bot slug and avatar in settings without polluting public settings and resolves bots unambiguously",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* BotStore.BotStore;
+      const firstId = BotId.make("bot-identity-1");
+      const secondId = BotId.make("bot-identity-2");
+      const thirdId = BotId.make("bot-identity-3");
+
+      const first = (yield* store.upsert({
+        ...botInput,
+        id: firstId,
+        name: "Code Reviewer",
+        avatar: "🔍",
+        settings: { theme: "slate" },
+      })).bot;
+      assert.equal(first.slug, "code-reviewer");
+      assert.equal(first.avatar, "🔍");
+      assert.deepEqual(first.settings, { theme: "slate" });
+
+      const second = (yield* store.upsert({
+        ...botInput,
+        id: secondId,
+        name: "Code Reviewer",
+      })).bot;
+      assert.equal(second.slug, "code-reviewer-2");
+      assert.isUndefined(second.avatar);
+
+      yield* expectBotError(
+        store.upsert({
+          ...botInput,
+          id: thirdId,
+          name: "Custom",
+          slug: "code-reviewer",
+        }),
+        "slug_conflict",
+      );
+
+      const third = (yield* store.upsert({
+        ...botInput,
+        id: thirdId,
+        name: "Env Doctor",
+        slug: "env-doc",
+        avatar: "/api/assets/env-doc.png",
+      })).bot;
+      assert.equal(third.slug, "env-doc");
+      assert.equal(third.avatar, "/api/assets/env-doc.png");
+
+      // Preserves slug and avatar when omitted; clears avatar on null and re-derives slug on null.
+      const preserved = (yield* store.upsert({
+        ...botInput,
+        id: thirdId,
+        name: "Env Doctor Renamed",
+      })).bot;
+      assert.equal(preserved.slug, "env-doc");
+      assert.equal(preserved.avatar, "/api/assets/env-doc.png");
+
+      const reset = (yield* store.upsert({
+        ...botInput,
+        id: thirdId,
+        name: "Env Doctor Renamed",
+        slug: null,
+        avatar: null,
+      })).bot;
+      assert.equal(reset.slug, "env-doctor-renamed");
+      assert.isUndefined(reset.avatar);
+
+      // Unambiguous resolution: id > exact slug > unique name > case-insensitive slug.
+      assert.equal((yield* store.resolveBot(firstId)).id, firstId);
+      assert.equal((yield* store.resolveBot("code-reviewer")).id, firstId);
+      assert.equal((yield* store.resolveBot("code-reviewer-2")).id, secondId);
+      assert.equal((yield* store.resolveBot("Env Doctor Renamed")).id, thirdId);
+      assert.equal((yield* store.resolveBot("ENV-DOCTOR-RENAMED")).id, thirdId);
+      yield* expectBotError(store.resolveBot("Code Reviewer"), "ambiguous_bot");
+      yield* expectBotError(store.resolveBot("does-not-exist"), "not_found");
+    }).pipe(Effect.provide(layerStore)),
+);
+
+it.effect(
+  "pauses unlinked personal automations by default on delete and migration unless keep_running is set",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* BotStore.BotStore;
+      const sql = yield* SqlClient.SqlClient;
+      const insertTask = (input: {
+        readonly taskId: string;
+        readonly botId: BotId;
+        readonly projectId: ProjectId;
+        readonly groupId?: string;
+      }) =>
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO scheduled_tasks ${sql.insert({
+            task_id: input.taskId,
+            title: input.taskId,
+            prompt: "Run",
+            enabled: 1,
+            schedule_json: '{"type":"interval","everyMs":60000}',
+            project_id: input.projectId,
+            bot_id: input.botId,
+            inherits_bot_defaults: 1,
+            group_id: input.groupId ?? null,
+            thread_id: null,
+            workspace_strategy_json: '{"type":"root"}',
+            model_selection_json: '{"instanceId":"codex","model":"gpt-5"}',
+            runtime_mode: "auto",
+            interaction_mode: "default",
+            created_by: "user",
+            creation_source: "web",
+            last_run_at: null,
+            last_run_status: "never",
+            last_run_error: null,
+            run_count: 0,
+            next_run_at: "2026-01-02T00:00:00.000Z",
+            created_at: "2026-01-01T00:00:00.000Z",
+            updated_at: "2026-01-01T00:00:00.000Z",
+          })}`;
+          yield* sql`INSERT INTO scheduled_task_webhook_pending ${sql.insert({
+            delivery_id: `del-${input.taskId}`,
+            task_id: input.taskId,
+            coalesce_key: "default",
+            due_at: 1_700_000_000_000,
+            state: "pending",
+            task_json: "{}",
+            request_json: "{}",
+            delivery_ids_json: "[]",
+          })}`;
+        });
+
+      const readTask = (taskId: string) =>
+        sql<{
+          readonly bot_id: string | null;
+          readonly inherits_bot_defaults: number;
+          readonly enabled: number;
+          readonly next_run_at: string | null;
+        }>`
+        SELECT bot_id, inherits_bot_defaults, enabled, next_run_at
+        FROM scheduled_tasks WHERE task_id = ${taskId}
+      `;
+      const pendingCount = (taskId: string) =>
+        sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM scheduled_task_webhook_pending WHERE task_id = ${taskId}
+      `.pipe(Effect.map((rows) => rows[0]?.count ?? 0));
+
+      const projectId = botInput.homeProjectId;
+      // 1. Delete with default ("pause"): personal task paused & unlinked, group task deleted.
+      const deletePauseId = BotId.make("bot-del-pause");
+      yield* store.upsert({ ...botInput, id: deletePauseId, name: "Del Pause" });
+      yield* insertTask({ taskId: "task-del-personal-pause", botId: deletePauseId, projectId });
+      yield* insertTask({
+        taskId: "task-del-group-pause",
+        botId: deletePauseId,
+        projectId,
+        groupId: "group-1",
+      });
+      yield* store.delete({ botId: deletePauseId });
+      assert.deepEqual(yield* readTask("task-del-personal-pause"), [
+        { bot_id: null, inherits_bot_defaults: 0, enabled: 0, next_run_at: null },
+      ]);
+      assert.equal(yield* pendingCount("task-del-personal-pause"), 0);
+      assert.lengthOf(yield* readTask("task-del-group-pause"), 0);
+      assert.equal(yield* pendingCount("task-del-group-pause"), 0);
+
+      // 2. Delete with "keep_running": personal task unlinked & stays enabled, group task deleted.
+      const deleteKeepId = BotId.make("bot-del-keep");
+      yield* store.upsert({ ...botInput, id: deleteKeepId, name: "Del Keep" });
+      yield* insertTask({ taskId: "task-del-personal-keep", botId: deleteKeepId, projectId });
+      yield* insertTask({
+        taskId: "task-del-group-keep",
+        botId: deleteKeepId,
+        projectId,
+        groupId: "group-2",
+      });
+      yield* store.delete({ botId: deleteKeepId, unlinkedAutomations: "keep_running" });
+      assert.deepEqual(yield* readTask("task-del-personal-keep"), [
+        {
+          bot_id: null,
+          inherits_bot_defaults: 0,
+          enabled: 1,
+          next_run_at: "2026-01-02T00:00:00.000Z",
+        },
+      ]);
+      assert.lengthOf(yield* readTask("task-del-group-keep"), 0);
+
+      // 3. Project migration: deletes group tasks, removes old-project group membership, reassigns
+      // active group items to user/needs_you; default pauses personal tasks, keep_running keeps them.
+      const otherProjectId = ProjectId.make("project-other");
+      const migratePauseId = BotId.make("bot-mig-pause");
+      yield* store.upsert({ ...botInput, id: migratePauseId, name: "Mig Pause" });
+      yield* sql`
+      INSERT INTO bot_groups (group_id, name, home_project_id, settings_json, created_at, updated_at)
+      VALUES ('group-3', 'Group 3', ${projectId}, '{}', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')
+    `;
+      yield* sql`
+      INSERT INTO bot_group_members (group_id, bot_id, member_name, sort_order, created_at)
+      VALUES ('group-3', ${migratePauseId}, 'Mig Pause', 0, '2026-01-01T00:00:00.000Z')
+    `;
+      yield* sql`
+      INSERT INTO bot_group_items (
+        item_id, group_id, title, body, status, suggested_replies_json, assignee_kind,
+        assignee_bot_id, created_at, updated_at
+      )
+      VALUES
+        ('group-item-mig-active', 'group-3', 'Active work', '', 'in_progress', '[]', 'bot',
+         ${migratePauseId}, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+        ('group-item-mig-done', 'group-3', 'Done work', '', 'done', '[]', 'bot',
+         ${migratePauseId}, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')
+    `;
+      yield* insertTask({ taskId: "task-mig-personal-pause", botId: migratePauseId, projectId });
+      yield* insertTask({
+        taskId: "task-mig-group-pause",
+        botId: migratePauseId,
+        projectId,
+        groupId: "group-3",
+      });
+      yield* store.upsert({
+        ...botInput,
+        id: migratePauseId,
+        name: "Mig Pause",
+        homeProjectId: otherProjectId,
+      });
+      assert.deepEqual(yield* readTask("task-mig-personal-pause"), [
+        { bot_id: null, inherits_bot_defaults: 0, enabled: 0, next_run_at: null },
+      ]);
+      assert.equal(yield* pendingCount("task-mig-personal-pause"), 0);
+      assert.lengthOf(yield* readTask("task-mig-group-pause"), 0);
+      assert.equal(yield* pendingCount("task-mig-group-pause"), 0);
+      assert.lengthOf(
+        yield* sql`SELECT bot_id FROM bot_group_members WHERE bot_id = ${migratePauseId}`,
+        0,
+      );
+      const migratedGroupItems = yield* sql<{
+        readonly item_id: string;
+        readonly status: string;
+        readonly assignee_kind: string;
+        readonly assignee_bot_id: string | null;
+      }>`
+      SELECT item_id, status, assignee_kind, assignee_bot_id
+      FROM bot_group_items
+      WHERE item_id IN ('group-item-mig-active', 'group-item-mig-done')
+      ORDER BY item_id ASC
+    `;
+      assert.deepEqual(migratedGroupItems, [
+        {
+          item_id: "group-item-mig-active",
+          status: "needs_you",
+          assignee_kind: "user",
+          assignee_bot_id: null,
+        },
+        {
+          item_id: "group-item-mig-done",
+          status: "done",
+          assignee_kind: "user",
+          assignee_bot_id: null,
+        },
+      ]);
+
+      const migrateKeepId = BotId.make("bot-mig-keep");
+      yield* store.upsert({ ...botInput, id: migrateKeepId, name: "Mig Keep" });
+      yield* insertTask({ taskId: "task-mig-personal-keep", botId: migrateKeepId, projectId });
+      yield* insertTask({
+        taskId: "task-mig-group-keep",
+        botId: migrateKeepId,
+        projectId,
+        groupId: "group-4",
+      });
+      yield* store.upsert({
+        ...botInput,
+        id: migrateKeepId,
+        name: "Mig Keep",
+        homeProjectId: otherProjectId,
+        unlinkedAutomations: "keep_running",
+      });
+      assert.deepEqual(yield* readTask("task-mig-personal-keep"), [
+        {
+          bot_id: null,
+          inherits_bot_defaults: 0,
+          enabled: 1,
+          next_run_at: "2026-01-02T00:00:00.000Z",
+        },
+      ]);
+      assert.lengthOf(yield* readTask("task-mig-group-keep"), 0);
+    }).pipe(Effect.provide(layerStore)),
+);

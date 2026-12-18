@@ -90,7 +90,7 @@ const handlers = {
     (input) => input.scheduledTaskId === undefined,
     McpToolAccess.startsThreads(
       () => ({}),
-      ({ prompt, schedule, groupId, roomId, ...input }) =>
+      ({ prompt, schedule, groupId, roomId, missedRunGraceMinutes, ...input }) =>
         Effect.gen(function* () {
           if (prompt === undefined || schedule === undefined) {
             return yield* new OrchestratorMcpFailure({
@@ -104,6 +104,7 @@ const handlers = {
             ...input,
             ...(groupId == null ? {} : { groupId }),
             ...(roomId == null ? {} : { roomId }),
+            ...(missedRunGraceMinutes == null ? {} : { missedRunGraceMinutes }),
             prompt,
             schedule,
             precheck: input.precheck ?? undefined,
@@ -124,6 +125,7 @@ const handlers = {
         groupId,
         roomId,
         precheck,
+        missedRunGraceMinutes,
       }) =>
         Effect.gen(function* () {
           if (scheduledTaskId === undefined) return yield* Effect.die("unreachable");
@@ -140,6 +142,7 @@ const handlers = {
             groupId,
             roomId,
             precheck,
+            missedRunGraceMinutes,
           });
         }),
     ),

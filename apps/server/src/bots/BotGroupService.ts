@@ -3,6 +3,7 @@ import {
   BOT_GROUP_MAX_CHAIN_DEPTH,
   BOT_GROUP_MAX_FANOUT,
   BOT_GROUP_MAX_MENTION_TARGETS,
+  BOT_GROUP_MESSAGE_MAX_CHARS,
   BotError,
   BotGroupId,
   BotGroupItemId,
@@ -52,7 +53,10 @@ import {
   type BotGroupRoomView,
   type BotGroupUpsertServiceInput,
   type BotId,
+  type BotRunId,
+  type MessageId,
   type OrchestrationV2ThreadProjection,
+  type RunId,
   type ScheduledTask,
   type ScheduledTaskListResult,
   type ThreadId,
@@ -76,9 +80,11 @@ import * as BotService from "./BotService.ts";
 import * as BotStore from "./BotStore.ts";
 import * as BotGroupStore from "./BotGroupStore.ts";
 import {
-  answerablePendingRuntimeRequest,
+  extractPendingRuntimeRequestMetadata,
+  findExplicitPendingRuntimeRequest,
   mapItemReplyToRuntimeResponse,
   unownedAnswerablePendingRuntimeRequest,
+  type PendingItemRuntimeRequest,
 } from "./itemReplyRuntime.ts";
 import {
   formatBotGroupRoomPrompt,
@@ -187,6 +193,8 @@ const make = Effect.gen(function* () {
   const itemHandoffLocks = yield* KeyedLock.make<BotGroupItemId>();
   const itemReplyLocks = yield* KeyedLock.make<BotGroupItemId>();
   const itemRequestReconcileLocks = yield* KeyedLock.make<"item-request-associations">();
+  const replyBackfillLocks = yield* KeyedLock.make<string>();
+  const emptyReplyRunIds = new Set<BotRunId>();
   const scheduledTasks = yield* Effect.serviceOption(ScheduledTaskService.ScheduledTaskService);
   const serviceScope = yield* Effect.scope;
 
@@ -244,6 +252,133 @@ const make = Effect.gen(function* () {
   const isWaitingGroupItem = (item: Pick<BotGroupItem, "status">) =>
     item.status === "waiting" || item.status === "needs_you";
 
+  type GroupThreadProjectionRead = Pick<
+    OrchestrationV2ThreadProjection,
+    "runtimeRequests" | "turnItems"
+  >;
+
+  const runtimeRequestMetadata = (
+    pending: PendingItemRuntimeRequest,
+  ): {
+    readonly metadata: BotStore.BotItemRuntimeRequestMetadataInput;
+  } => {
+    const extracted = extractPendingRuntimeRequestMetadata(pending);
+    return {
+      metadata: {
+        requestKind: extracted.requestKind,
+        requestState: "pending",
+        requestPrompt: extracted.requestPrompt,
+        approvalOptions: extracted.approvalOptions,
+        approvalSupportsFeedback: extracted.approvalSupportsFeedback,
+        userInputQuestions: extracted.userInputQuestions,
+      },
+    };
+  };
+
+  const sameRequestMetadata = (
+    item: BotGroupItem,
+    metadata: BotStore.BotItemRuntimeRequestMetadataInput,
+  ): boolean =>
+    item.requestKind === metadata.requestKind &&
+    item.requestState === metadata.requestState &&
+    item.requestPrompt === metadata.requestPrompt &&
+    item.approvalSupportsFeedback === metadata.approvalSupportsFeedback &&
+    Equal.equals(item.approvalOptions, metadata.approvalOptions) &&
+    Equal.equals(item.userInputQuestions, metadata.userInputQuestions);
+
+  /** Only a thread recorded as a bot thread of this group may have its requests claimed by a group item. */
+  const isGroupBotThread = Effect.fn("BotGroupService.isGroupBotThread")(function* (
+    threadId: ThreadId,
+    groupId: BotGroupItem["groupId"],
+  ) {
+    const association = yield* bots.findThreadAssociation(threadId);
+    return association !== null && association.groupId === groupId;
+  });
+
+  /**
+   * Only an active group bot run on this thread owns unassociated runtime requests for the group.
+   * Manual waiting items on a thread without an active group run must never claim unrelated requests.
+   */
+  const hasActiveGroupRunOnThread = Effect.fn("BotGroupService.hasActiveGroupRunOnThread")(
+    function* (threadId: ThreadId, groupId: BotGroupItem["groupId"]) {
+      const owner = yield* bots.latestRunOwnerForThread(threadId);
+      return (
+        owner !== null &&
+        owner.groupId === groupId &&
+        owner.status !== null &&
+        activeStatuses.has(owner.status)
+      );
+    },
+  );
+
+  /**
+   * A request is inferred onto an item only when that item is the sole waiting item raised from
+   * the thread. With several, the earliest must not win by accident: they need an explicit
+   * runtimeRequestId/runtimeRequestThreadId binding.
+   */
+  const isSoleWaitingItemForThread = Effect.fn("BotGroupService.isSoleWaitingItemForThread")(
+    function* (item: BotGroupItem) {
+      if (item.sourceThreadId === undefined) return false;
+      return (
+        (yield* groups.countWaitingItemsForSourceThread({
+          groupId: item.groupId,
+          threadId: item.sourceThreadId,
+        })) === 1
+      );
+    },
+  );
+
+  const reconcileBoundGroupRequest = Effect.fn("BotGroupService.reconcileBoundGroupRequest")(
+    function* (item: BotGroupItem, projection: GroupThreadProjectionRead | null) {
+      const requestId = item.runtimeRequestId;
+      const requestThreadId = item.runtimeRequestThreadId;
+      if (
+        requestId === undefined ||
+        requestThreadId === undefined ||
+        !isWaitingGroupItem(item) ||
+        (item.requestState !== undefined && item.requestState !== "pending")
+      ) {
+        return item;
+      }
+      const lookup =
+        projection === null
+          ? ({ status: "missing" } as const)
+          : findExplicitPendingRuntimeRequest(projection, requestId);
+      if (lookup.status === "pending" && lookup.pending !== null) {
+        const next = runtimeRequestMetadata(lookup.pending);
+        if (!sameRequestMetadata(item, next.metadata)) {
+          yield* groups
+            .setItemRequestAssociation({
+              itemId: item.id,
+              association: { threadId: requestThreadId, requestId, metadata: next.metadata },
+            })
+            .pipe(Effect.ignore);
+          return (yield* groups.findItem(item.id)) ?? item;
+        }
+        return item;
+      }
+      if (lookup.status === "resolved") {
+        const updated = yield* groups.reconcileItemRuntimeRequest({
+          itemId: item.id,
+          requestId,
+          status: "in_progress",
+        });
+        if (updated !== null) {
+          yield* bots
+            .updateActiveRunStatusForThread({ threadId: requestThreadId, status: "running" })
+            .pipe(Effect.ignore);
+        }
+        return updated ?? item;
+      }
+      const updated = yield* groups.markItemRuntimeRequestStale({
+        itemId: item.id,
+        requestId,
+        requestState: lookup.status === "cancelled" ? "cancelled" : "stale",
+      });
+      return updated ?? item;
+    },
+  );
+
   const syncGroupItemRequestAssociation = Effect.fn(
     "BotGroupService.syncGroupItemRequestAssociation",
   )(function* (item: BotGroupItem) {
@@ -260,27 +395,41 @@ const make = Effect.gen(function* () {
         }
         const existingAssociation = yield* groups.findItemRequest(current.id);
         if (existingAssociation !== null) {
-          if (existingAssociation.threadId === current.sourceThreadId) return;
+          if (existingAssociation.threadId === current.sourceThreadId) {
+            const projection = yield* readThreadProjection(existingAssociation.threadId);
+            yield* reconcileBoundGroupRequest(current, projection);
+            return;
+          }
           yield* groups
             .setItemRequestAssociation({ itemId: current.id, association: null })
             .pipe(Effect.ignore);
         }
+        if (current.requestState !== undefined) return;
+        if (!(yield* isGroupBotThread(current.sourceThreadId, current.groupId))) return;
+        if (!(yield* hasActiveGroupRunOnThread(current.sourceThreadId, current.groupId))) return;
+        if (!(yield* isSoleWaitingItemForThread(current))) return;
         const projection = yield* readThreadProjection(current.sourceThreadId);
         if (projection === null) return;
         const claims = yield* groups.listRuntimeRequestClaims();
         const claimed = new Set(
           claims
-            .filter((claim) => !(claim.ownerKind === "group" && claim.ownerId === current.id))
-            .map((claim) => claim.requestId),
+            .filter(
+              (claim) =>
+                claim.threadId === current.sourceThreadId &&
+                !(claim.ownerKind === "group" && claim.ownerId === current.id),
+            )
+            .map((claim) => claim.requestId as string),
         );
         const pending = unownedAnswerablePendingRuntimeRequest(projection, claimed);
         if (pending === null) return;
+        const next = runtimeRequestMetadata(pending);
         yield* groups
           .setItemRequestAssociation({
             itemId: current.id,
             association: {
               threadId: current.sourceThreadId,
               requestId: pending.request.id,
+              metadata: next.metadata,
             },
           })
           .pipe(Effect.ignore);
@@ -393,24 +542,16 @@ const make = Effect.gen(function* () {
                   return;
                 }
                 const loaded = yield* loadProjection(association.threadId);
-                if (!loaded.loaded || loaded.projection === null) return;
-                const request = loaded.projection.runtimeRequests.find(
-                  (candidate) => candidate.id === association.requestId,
-                );
-                if (request === undefined || request.status === "pending") return;
-                yield* groups
-                  .reconcileItemRuntimeRequest({
-                    itemId: currentItem.id,
-                    requestId: association.requestId,
-                    status: request.status === "resolved" ? "in_progress" : "open",
-                  })
-                  .pipe(Effect.ignore);
+                if (!loaded.loaded) return;
+                yield* reconcileBoundGroupRequest(currentItem, loaded.projection);
               }),
             )
             .pipe(Effect.ignore);
         }
         const freshClaims = yield* groups.listRuntimeRequestClaims();
-        const claimed = new Set(freshClaims.map((claim) => claim.requestId));
+        const claimedKeys = new Set(
+          freshClaims.map((claim) => `${claim.threadId}\u0000${claim.requestId}`),
+        );
         const items = (yield* groups.listItems({})).items;
         for (const item of items) {
           if (!isWaitingGroupItem(item)) continue;
@@ -422,22 +563,38 @@ const make = Effect.gen(function* () {
                 if (
                   current === null ||
                   !isWaitingGroupItem(current) ||
-                  current.sourceThreadId === undefined
+                  current.sourceThreadId === undefined ||
+                  current.requestState !== undefined
                 ) {
                   return;
                 }
                 if ((yield* groups.findItemRequest(current.id)) !== null) return;
+                if (!(yield* isGroupBotThread(current.sourceThreadId, current.groupId))) return;
+                if (!(yield* hasActiveGroupRunOnThread(current.sourceThreadId, current.groupId))) {
+                  return;
+                }
+                if (!(yield* isSoleWaitingItemForThread(current))) return;
                 const loaded = yield* loadProjection(current.sourceThreadId);
                 if (!loaded.loaded || loaded.projection === null) return;
-                const pending = unownedAnswerablePendingRuntimeRequest(loaded.projection, claimed);
+                const claimedForThread = new Set(
+                  [...claimedKeys]
+                    .filter((entry) => entry.startsWith(`${current.sourceThreadId}\u0000`))
+                    .map((entry) => entry.slice(current.sourceThreadId!.length + 1)),
+                );
+                const pending = unownedAnswerablePendingRuntimeRequest(
+                  loaded.projection,
+                  claimedForThread,
+                );
                 if (pending === null) return;
-                claimed.add(pending.request.id);
+                claimedKeys.add(`${current.sourceThreadId}\u0000${pending.request.id}`);
+                const next = runtimeRequestMetadata(pending);
                 yield* groups
                   .setItemRequestAssociation({
                     itemId: current.id,
                     association: {
                       threadId: current.sourceThreadId,
                       requestId: pending.request.id,
+                      metadata: next.metadata,
                     },
                   })
                   .pipe(Effect.ignore);
@@ -639,7 +796,9 @@ const make = Effect.gen(function* () {
             ? existing?.settings.followUpPolicy === undefined
               ? {}
               : { followUpPolicy: existing.settings.followUpPolicy }
-            : { followUpPolicy: input.settings.followUpPolicy }),
+            : input.settings.followUpPolicy === null
+              ? {}
+              : { followUpPolicy: input.settings.followUpPolicy }),
         };
         const memberBotIds = input.memberBotIds ?? existing?.memberBotIds ?? [];
         const result = yield* groups.upsertGroup({
@@ -943,11 +1102,172 @@ const make = Effect.gen(function* () {
           ...(run.threadId === undefined ? {} : { threadId: run.threadId }),
           botRunId: run.id,
           status: run.status,
+          ...(run.error === undefined ? {} : { error: run.error }),
         },
       ];
     });
-    return { message, deliveries } satisfies BotGroupMessageSendResult;
+    const hydrated =
+      deliveries.length === 0 ? message : ({ ...message, deliveries } satisfies BotGroupMessage);
+    return { message: hydrated, deliveries } satisfies BotGroupMessageSendResult;
   });
+
+  const extractRunFinalAnswer = (
+    projection: OrchestrationV2ThreadProjection,
+    sourceMessageId: MessageId | undefined,
+  ): { readonly text: string; readonly sourceRunId?: RunId } | null => {
+    const runs = projection.runs ?? [];
+    const messages = projection.messages ?? [];
+    const turnItems = projection.turnItems ?? [];
+    const sourceMessage =
+      sourceMessageId === undefined
+        ? undefined
+        : messages.find((candidate) => candidate.id === sourceMessageId);
+    const matchedRun =
+      sourceMessageId === undefined
+        ? runs.toSorted((left, right) => right.ordinal - left.ordinal)[0]
+        : (runs.findLast((candidate) => candidate.userMessageId === sourceMessageId) ??
+          (sourceMessage?.runId == null
+            ? undefined
+            : runs.find((candidate) => candidate.id === sourceMessage.runId)));
+    const sourceRunId = matchedRun?.id;
+    let rawText: string | undefined;
+    for (let index = turnItems.length - 1; index >= 0; index -= 1) {
+      const item = turnItems[index];
+      if (item === undefined || item.type !== "assistant_message") continue;
+      if (sourceRunId !== undefined && item.runId !== sourceRunId) continue;
+      const trimmed = item.text?.trim();
+      if (trimmed !== undefined && trimmed.length > 0) {
+        rawText = trimmed;
+        break;
+      }
+    }
+    if (rawText === undefined) {
+      for (let index = messages.length - 1; index >= 0; index -= 1) {
+        const message = messages[index];
+        if (message === undefined || message.role !== "assistant") continue;
+        if (sourceRunId !== undefined && message.runId !== sourceRunId) continue;
+        const trimmed = message.text.trim();
+        if (trimmed.length > 0) {
+          rawText = trimmed;
+          break;
+        }
+      }
+    }
+    if (rawText === undefined) return null;
+    const text =
+      rawText.length > BOT_GROUP_MESSAGE_MAX_CHARS
+        ? rawText.slice(0, BOT_GROUP_MESSAGE_MAX_CHARS)
+        : rawText;
+    return { text, ...(sourceRunId === undefined ? {} : { sourceRunId }) };
+  };
+
+  const reconcileGroupRunReplies = Effect.fn("BotGroupService.reconcileGroupRunReplies")(function* (
+    roomId?: BotGroupRoomId,
+  ) {
+    yield* replyBackfillLocks.withLock(
+      roomId ?? "all",
+      Effect.gen(function* () {
+        const candidates = yield* groups.listRunsMissingReplyBackfill(roomId);
+        for (const candidate of candidates) {
+          if (emptyReplyRunIds.has(candidate.id)) continue;
+          const projection = yield* readThreadProjection(candidate.threadId);
+          if (projection === null) continue;
+          const answer = extractRunFinalAnswer(projection, candidate.sourceMessageId);
+          if (answer === null) {
+            if (emptyReplyRunIds.size >= 500) {
+              const oldest = emptyReplyRunIds.values().next().value;
+              if (oldest !== undefined) emptyReplyRunIds.delete(oldest);
+            }
+            emptyReplyRunIds.add(candidate.id);
+            continue;
+          }
+          const parent =
+            candidate.groupMessageId === undefined
+              ? null
+              : yield* groups
+                  .findMessage(candidate.groupMessageId)
+                  .pipe(Effect.orElseSucceed(() => null));
+          const replyToMessageId = parent?.id ?? candidate.groupMessageId;
+          const rootMessageId = parent?.rootMessageId ?? parent?.id ?? candidate.groupMessageId;
+          const chainDepth = parent === null ? 0 : parent.chainDepth;
+          const clientRequestId = `${BotGroupStore.BOT_RUN_REPLY_CLIENT_REQUEST_PREFIX}${candidate.id}`;
+          const messageId = BotGroupMessageId.make(
+            `bot-group-reply-${(yield* hashKey(clientRequestId)).slice(0, 32)}`,
+          );
+          yield* groups
+            .insertMessage({
+              id: messageId,
+              groupId: candidate.groupId,
+              roomId: candidate.roomId,
+              senderKind: "bot",
+              senderBotId: candidate.botId,
+              text: answer.text,
+              mentionBotIds: [],
+              targetBotIds: [],
+              clientRequestId,
+              ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
+              ...(rootMessageId === undefined ? {} : { rootMessageId }),
+              chainDepth,
+              sourceThreadId: candidate.threadId,
+              ...(answer.sourceRunId === undefined ? {} : { sourceRunId: answer.sourceRunId }),
+            })
+            .pipe(
+              Effect.catchCause((cause) =>
+                Effect.logDebug("Could not backfill a bot group reply message.", {
+                  botRunId: candidate.id,
+                  roomId: candidate.roomId,
+                  cause,
+                }),
+              ),
+            );
+        }
+      }),
+    );
+  });
+
+  const messagesList = Effect.fn("BotGroupService.messagesList")(function* (
+    input: BotGroupMessageListInput,
+  ) {
+    yield* reconcileGroupRunReplies(input.roomId).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logDebug("Could not reconcile completed bot group replies.", {
+          roomId: input.roomId,
+          cause,
+        }),
+      ),
+    );
+    return yield* groups.listMessages(input);
+  });
+
+  const messagesSubscribe = (
+    input: BotGroupMessageListInput,
+  ): Stream.Stream<BotGroupMessageListResult, BotError> =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const room = yield* groups.findRoom(input.roomId);
+        const messageChanges = groups.subscribeMessages(input).pipe(
+          Stream.drop(1),
+          Stream.map(() => undefined),
+        );
+        const runChanges = bots
+          .subscribeRuns({
+            ...(room === null ? {} : { groupId: room.groupId }),
+            limit: 1,
+          })
+          .pipe(
+            Stream.drop(1),
+            Stream.map(() => undefined),
+          );
+        return Stream.concat(
+          Stream.fromEffect(messagesList(input)),
+          Stream.merge(messageChanges, runChanges).pipe(
+            Stream.mapEffect(() => messagesList(input)),
+          ),
+        ).pipe(
+          Stream.changesWith((left: BotGroupMessageListResult, right) => Equal.equals(left, right)),
+        );
+      }),
+    );
 
   const dispatchTargets = Effect.fn("BotGroupService.dispatchTargets")(function* (
     input: {
@@ -1145,7 +1465,9 @@ const make = Effect.gen(function* () {
             creationSource: options?.creationSource ?? "web",
           },
         );
-        return { message: inserted.message, deliveries } satisfies BotGroupMessageSendResult;
+        const message: BotGroupMessage =
+          deliveries.length === 0 ? inserted.message : { ...inserted.message, deliveries };
+        return { message, deliveries } satisfies BotGroupMessageSendResult;
       }),
     );
   });
@@ -1352,6 +1674,18 @@ const make = Effect.gen(function* () {
           ? BotGroupItemId.make(`bot-group-item-${yield* random.uuidV4()}`)
           : BotGroupItemId.make(`bot-group-item-${(yield* hashKey(key)).slice(0, 32)}`);
     }
+    if (input.status === "in_progress" || input.status === "open") {
+      const existing = yield* groups.findItem(itemId);
+      if (
+        existing !== null &&
+        existing.runtimeRequestId !== undefined &&
+        existing.requestState === "pending" &&
+        isWaitingGroupItem(existing)
+      ) {
+        // A live native request must be answered (or go stale); a status flip cannot skip it.
+        return yield* new BotError({ reason: "invalid_group_item" });
+      }
+    }
     const result = yield* groups.upsertItem({
       ...input,
       id: itemId,
@@ -1359,7 +1693,8 @@ const make = Effect.gen(function* () {
       creationSource: input.creationSource ?? "web",
     });
     yield* syncGroupItemRequestAssociation(result.item).pipe(Effect.ignore);
-    return result;
+    const refreshed = yield* groups.findItem(result.item.id);
+    return { item: refreshed ?? result.item } satisfies BotGroupItemUpsertResult;
   });
 
   const itemHandoffPrompt = (item: BotGroupItem, note: string | undefined): string =>
@@ -1460,12 +1795,14 @@ const make = Effect.gen(function* () {
         if (item.status !== "waiting" && item.status !== "needs_you") {
           return yield* new BotError({ reason: "invalid_group_item" });
         }
-        const text = input.text.trim();
+        const text = input.text?.trim() ?? "";
+        const structured = input.decision !== undefined || input.answers !== undefined;
         const claims = yield* groups.listRuntimeRequestClaims();
         const storedAssociation = yield* groups.findItemRequest(item.id);
         const association =
           storedAssociation !== null &&
           storedAssociation.threadId === item.sourceThreadId &&
+          (item.requestState === undefined || item.requestState === "pending") &&
           !claims.some(
             (claim) =>
               claim.threadId === storedAssociation.threadId &&
@@ -1474,31 +1811,46 @@ const make = Effect.gen(function* () {
           )
             ? storedAssociation
             : null;
-        let pending = null as ReturnType<typeof answerablePendingRuntimeRequest>;
+        let pending: PendingItemRuntimeRequest | null = null;
         let requestThreadId: ThreadId | undefined;
-        let associatedStatus: string | null = null;
+        let resumeAfterResolved = false;
         if (association !== null) {
           const read = yield* readThreadProjectionForReply(association.threadId);
           if (read._tag === "failed") {
             return yield* new BotError({ reason: "reply_failed", cause: read.cause });
           }
-          const projection = read.projection;
-          const request = projection?.runtimeRequests.find(
-            (candidate) => candidate.id === association.requestId,
-          );
-          if (request === undefined) {
-            associatedStatus = "missing";
-          } else if (request.status === "pending") {
-            associatedStatus = "pending";
-            pending = answerablePendingRuntimeRequest({
-              runtimeRequests: [request],
-              turnItems: projection?.turnItems ?? [],
+          const lookup =
+            read.projection === null || read.projection === undefined
+              ? ({ status: "missing" } as const)
+              : findExplicitPendingRuntimeRequest(read.projection, association.requestId);
+          if (lookup.status === "pending" && lookup.pending !== null) {
+            pending = lookup.pending;
+            requestThreadId = association.threadId;
+          } else if (lookup.status === "resolved") {
+            if (structured) return yield* new BotError({ reason: "invalid_reply" });
+            yield* groups.reconcileItemRuntimeRequest({
+              itemId: item.id,
+              requestId: association.requestId,
+              status: "in_progress",
             });
-            if (pending !== null) requestThreadId = association.threadId;
+            yield* bots
+              .updateActiveRunStatusForThread({ threadId: association.threadId, status: "running" })
+              .pipe(Effect.ignore);
+            resumeAfterResolved = true;
           } else {
-            associatedStatus = request.status;
+            yield* groups.markItemRuntimeRequestStale({
+              itemId: item.id,
+              requestId: association.requestId,
+              requestState: lookup.status === "cancelled" ? "cancelled" : "stale",
+            });
           }
-        } else if (item.sourceThreadId !== undefined) {
+        } else if (
+          item.requestState === undefined &&
+          item.sourceThreadId !== undefined &&
+          (yield* isGroupBotThread(item.sourceThreadId, item.groupId)) &&
+          (yield* hasActiveGroupRunOnThread(item.sourceThreadId, item.groupId)) &&
+          (yield* isSoleWaitingItemForThread(item))
+        ) {
           const read = yield* readThreadProjectionForReply(item.sourceThreadId);
           if (read._tag === "failed") {
             return yield* new BotError({ reason: "reply_failed", cause: read.cause });
@@ -1507,18 +1859,25 @@ const make = Effect.gen(function* () {
           if (projection !== null) {
             const claimed = new Set(
               claims
-                .filter((claim) => !(claim.ownerKind === "group" && claim.ownerId === item.id))
-                .map((claim) => claim.requestId),
+                .filter(
+                  (claim) =>
+                    claim.threadId === item.sourceThreadId &&
+                    !(claim.ownerKind === "group" && claim.ownerId === item.id),
+                )
+                .map((claim) => claim.requestId as string),
             );
             pending = unownedAnswerablePendingRuntimeRequest(projection, claimed);
             if (pending !== null) requestThreadId = item.sourceThreadId;
           }
         }
-        if (association !== null && pending === null && associatedStatus === "pending") {
-          return yield* new BotError({ reason: "invalid_reply" });
-        }
         if (pending !== null && requestThreadId !== undefined) {
-          const mapped = mapItemReplyToRuntimeResponse(pending, text);
+          // A live request is bound: resume or ambiguous text must never skip or answer it.
+          if (input.resume === true) return yield* new BotError({ reason: "invalid_reply" });
+          const mapped = mapItemReplyToRuntimeResponse(pending, {
+            text: text.length === 0 ? undefined : text,
+            decision: input.decision,
+            answers: input.answers,
+          });
           if (mapped === null) return yield* new BotError({ reason: "invalid_reply" });
           const stableKey =
             input.clientRequestId === undefined
@@ -1557,24 +1916,31 @@ const make = Effect.gen(function* () {
               nextAssignee = { kind: "bot", botId: threadAssociation.botId };
             }
           }
-          return yield* groups.completeItemReply({
+          const completed = yield* groups.completeItemReply({
             itemId: item.id,
             ...(input.clientRequestId === undefined
               ? {}
               : { clientRequestId: input.clientRequestId }),
-            text,
+            text: text.length === 0 ? (input.decision ?? "answer") : text,
             payload: {
               ...(nextAssignee === undefined ? {} : { assignee: nextAssignee }),
               resolvedRuntimeRequestId: pending.request.id,
             },
           });
+          yield* bots
+            .updateActiveRunStatusForThread({ threadId: requestThreadId, status: "running" })
+            .pipe(Effect.ignore);
+          return completed;
         }
-        if (item.roomId === undefined) {
+        if (item.roomId === undefined || structured) {
+          return yield* new BotError({ reason: "invalid_reply" });
+        }
+        if (text.length === 0 && input.resume !== true) {
           return yield* new BotError({ reason: "invalid_reply" });
         }
         const sent = yield* sendMessage({
           roomId: item.roomId,
-          text,
+          text: text.length === 0 ? `Please resume "${item.title}" (${item.id}).` : text,
           ...(item.assignee.kind === "bot" ? { mentionBotIds: [item.assignee.botId] } : {}),
           ...(input.clientRequestId === undefined
             ? {}
@@ -1585,7 +1951,8 @@ const make = Effect.gen(function* () {
           ...(input.clientRequestId === undefined
             ? {}
             : { clientRequestId: input.clientRequestId }),
-          text,
+          text: text.length === 0 ? "Resume" : text,
+          allowInProgress: resumeAfterResolved,
           payload: { message: sent },
         });
       }),
@@ -1628,6 +1995,40 @@ const make = Effect.gen(function* () {
     serviceScope,
   );
 
+  yield* reconcileGroupRunReplies().pipe(
+    Effect.catchCause((cause) =>
+      Effect.logDebug("Could not reconcile completed bot group replies on startup.", { cause }),
+    ),
+    Effect.asVoid,
+  );
+  yield* Effect.forkIn(
+    bots.subscribeRuns({ limit: 1 }).pipe(
+      Stream.drop(1),
+      Stream.runForEach(() =>
+        reconcileGroupRunReplies().pipe(
+          Effect.catchCause((cause) =>
+            Effect.logDebug("Could not reconcile completed bot group replies.", { cause }),
+          ),
+        ),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logDebug("Bot group reply backfill stream stopped.", { cause }),
+      ),
+    ),
+    serviceScope,
+  );
+  yield* Effect.forkIn(
+    bots.subscribe().pipe(
+      Stream.drop(1),
+      Stream.runForEach(() => groups.notifyItemsChanged),
+      Effect.catchCause((cause) =>
+        Effect.logDebug("Bot group item bot-change stream stopped.", { cause }),
+      ),
+    ),
+    serviceScope,
+    { startImmediately: true },
+  );
+
   return BotGroupService.of({
     list: groups.listGroups,
     get,
@@ -1640,8 +2041,8 @@ const make = Effect.gen(function* () {
     roomsSubscribe,
     roomUpsert,
     roomDelete,
-    messagesSubscribe: groups.subscribeMessages,
-    messagesList: groups.listMessages,
+    messagesSubscribe,
+    messagesList,
     sendMessage,
     mentionFromBot,
     itemsList,

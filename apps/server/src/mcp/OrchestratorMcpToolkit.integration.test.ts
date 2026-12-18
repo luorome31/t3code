@@ -17,6 +17,8 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderOptionDescriptor,
+  type ScheduledTask,
+  ScheduledTaskId,
   type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
@@ -24,6 +26,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
@@ -33,6 +36,8 @@ import { CodexOrchestratorReplayHarness } from "../orchestration-v2/Adapters/Cod
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -209,6 +214,7 @@ const layerUnusedScheduledTaskStub = Layer.succeed(
     deleteGroupTasks: () => Effect.void,
     deleteRoomTasks: () => Effect.void,
     clearBotTasks: () => Effect.void,
+    notifyChanged: Effect.void,
   }),
 );
 
@@ -819,5 +825,185 @@ describe("orchestrator MCP toolkit", () => {
         ).toEqual([delegated.childThreadId]);
       }).pipe(Effect.provide(layerTest));
     }),
+  );
+
+  it.effect(
+    "forwards missedRunGraceMinutes on schedule_task and skipPrecheck on run_scheduled_task_now",
+    () =>
+      Effect.gen(function* () {
+        const upserted = yield* Ref.make<ReadonlyArray<Record<string, unknown>>>([]);
+        const runNowCalls = yield* Ref.make<ReadonlyArray<Record<string, unknown>>>([]);
+        const storedTask = yield* Ref.make<ScheduledTask>({
+          id: ScheduledTaskId.make("scheduled-task:grace-test"),
+          title: "Daily check",
+          prompt: "Check repo health",
+          enabled: true,
+          projectId,
+          threadId: null,
+          threadMode: "new_thread",
+          schedule: { type: "cron", expression: "0 9 * * *" },
+          workspaceStrategy: { type: "root" },
+          modelSelection: codexSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          createdBy: "agent",
+          creationSource: "mcp",
+          createdAt: "2026-06-17T00:00:00.000Z",
+          updatedAt: "2026-06-17T00:00:00.000Z",
+          nextRunAt: "2026-06-18T09:00:00.000Z",
+          lastRunAt: null,
+          lastRunStatus: "never",
+          lastRunError: null,
+          runCount: 0,
+        });
+        const providerSnapshot = makeProviderSnapshot({
+          instanceId: codexInstanceId,
+          driver: ProviderDriverKind.make("codex"),
+          model: codexModel,
+        });
+        const layerScheduledTasks = Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+          list: () => Ref.get(storedTask).pipe(Effect.map((task) => ({ tasks: [task] }))),
+          upsert: (input) =>
+            Effect.gen(function* () {
+              yield* Ref.update(upserted, (all) => [...all, input as Record<string, unknown>]);
+              const current = yield* Ref.get(storedTask);
+              const nextGrace =
+                input.missedRunGraceMinutes === undefined
+                  ? current.missedRunGraceMinutes
+                  : input.missedRunGraceMinutes === null
+                    ? undefined
+                    : input.missedRunGraceMinutes;
+              const { missedRunGraceMinutes: _prev, ...rest } = current;
+              const next: ScheduledTask = {
+                ...rest,
+                ...(nextGrace === undefined ? {} : { missedRunGraceMinutes: nextGrace }),
+              };
+              yield* Ref.set(storedTask, next);
+              return { task: next };
+            }),
+          runNow: (input) =>
+            Effect.gen(function* () {
+              yield* Ref.update(runNowCalls, (all) => [...all, input as Record<string, unknown>]);
+              const task = yield* Ref.get(storedTask);
+              return { task, threadId: null };
+            }),
+        });
+        const layerCommon = Layer.mergeAll(
+          NodeCrypto.layer,
+          ServerSettings.layerTest(),
+          ProviderRegistryMock.layer([providerSnapshot]),
+          Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+          Layer.mock(ThreadSearch.ThreadSearch)({}),
+          Layer.mock(ProjectService.ProjectService)({
+            getById: (id) =>
+              Effect.succeed(
+                id === projectId
+                  ? Option.some({
+                      id: projectId,
+                      title: "MCP Project",
+                      workspaceRoot: "/tmp/mcp-project",
+                      defaultModelSelection: codexSelection,
+                      scripts: [],
+                      createdAt: "2026-06-17T00:00:00.000Z",
+                      updatedAt: "2026-06-17T00:00:00.000Z",
+                      deletedAt: null,
+                    } as never)
+                  : Option.none(),
+              ),
+          }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(PeerForwarding.PeerForwarding)({}),
+          Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
+          Layer.mock(PeerLinks.PeerLinks)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          layerScheduledTasks,
+        );
+        const layerServer = Layer.mergeAll(
+          McpHttpServer.layerOrchestratorToolkit.pipe(
+            Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
+            Layer.provide(
+              Layer.mock(GitVcsDriver.GitVcsDriver)({
+                resolvePrimaryRemoteName: () => Effect.succeed("origin"),
+                resolveDefaultBranchName: () => Effect.succeed("main"),
+                resolveCommit: () =>
+                  Effect.succeed({ commitSha: "1111111111111111111111111111111111111111" }),
+              }),
+            ),
+            Layer.provide(
+              Layer.mock(BotService.BotService)({
+                recordWorkerThreadFromParent: () => Effect.void,
+              }),
+            ),
+          ),
+          McpHttpServer.layerThreadToolkit,
+        ).pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(layerCommon),
+        );
+        const scope: McpInvocationContext.McpInvocationScope = {
+          environmentId: EnvironmentId.make("env:mcp-test"),
+          requestNamespace: "client:session-grace",
+          thread: undefined,
+          client: {
+            sessionId: "session-grace",
+            label: "test-client",
+            access: "full-access",
+          },
+          issuedAt: 0,
+          capabilities: new Set(["orchestration", "worktree", "pull-requests", "issues"]),
+        };
+        yield* Effect.gen(function* () {
+          const server = yield* McpServer.McpServer;
+          const call = (name: string, args: Record<string, unknown>) =>
+            server
+              .callTool({ name, arguments: args })
+              .pipe(
+                Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+                Effect.provideService(McpSchema.McpServerClient, client),
+              );
+
+          const created = yield* call("schedule_task", {
+            projectId,
+            prompt: "Check repo health",
+            schedule: { type: "cron", expression: "0 9 * * *" },
+            missedRunGraceMinutes: 30,
+          });
+          expect(created.isError).toBe(false);
+          expect(created.structuredContent).toMatchObject({ missedRunGraceMinutes: 30 });
+
+          const listed = yield* call("list_scheduled_tasks", { projectId });
+          expect(listed.isError).toBe(false);
+          expect(listed.structuredContent).toMatchObject({
+            tasks: [{ scheduledTaskId: "scheduled-task:grace-test", missedRunGraceMinutes: 30 }],
+          });
+
+          const cleared = yield* call("schedule_task", {
+            scheduledTaskId: "scheduled-task:grace-test",
+            missedRunGraceMinutes: null,
+          });
+          expect(cleared.isError).toBe(false);
+          expect(
+            (cleared.structuredContent as Record<string, unknown>).missedRunGraceMinutes,
+          ).toBeUndefined();
+
+          const ran = yield* call("run_scheduled_task_now", {
+            taskId: "scheduled-task:grace-test",
+            skipPrecheck: true,
+          });
+          expect(ran.isError).toBe(false);
+          expect(yield* Ref.get(upserted)).toMatchObject([
+            { missedRunGraceMinutes: 30 },
+            { missedRunGraceMinutes: null },
+          ]);
+          expect(yield* Ref.get(runNowCalls)).toEqual([
+            {
+              id: "scheduled-task:grace-test",
+              skipPrecheck: true,
+              capabilities: ["cron", "rrule", "precheck"],
+            },
+          ]);
+        }).pipe(Effect.provide(layerServer));
+      }),
   );
 });

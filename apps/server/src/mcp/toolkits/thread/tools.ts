@@ -226,6 +226,11 @@ const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     taskId: ScheduledTaskId,
+    skipPrecheck: Schema.optional(
+      Schema.Boolean.annotate({
+        description: "Skip the task's precheck command for this manual run only. Default false.",
+      }),
+    ),
   }),
   success: Schema.Struct({
     taskId: ScheduledTaskId,

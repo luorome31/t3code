@@ -297,6 +297,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
       expect(second.capabilities.serverResolvedCommandContext).toBe(true);
       expect(second.capabilities.projectProviderInstanceOverrides).toBe(true);
       expect(second.capabilities.scheduledTaskPrecheck).toBe(true);
+      expect(second.capabilities.scheduledTaskMissedRunGrace).toBe(true);
+      expect(second.capabilities.scheduledTaskSkipPrecheck).toBe(true);
       expect(second.capabilities.agentActivityPublishing).toBe(false);
     }),
   );

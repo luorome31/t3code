@@ -9,6 +9,7 @@ import {
   BOT_SOUL_MAX_CHARS,
   BotError,
   BotTemplateTaskSchedule,
+  type BotImportEntryAction,
   type BotImportFileKind,
   type BotImportLayout,
   type BotImportPlan,
@@ -655,5 +656,75 @@ const inspectBotImportPlan = Effect.fn("BotImport.inspect")(function* (inputPath
     requiresConfirmation: true,
   } satisfies BotImportPlan;
 });
+
+export const normalizeImportTaskTitle = (title: string): string => {
+  const normalized = title.trim().toLowerCase().replace(/\s+/g, " ");
+  return normalized.length > 0 ? normalized : "task";
+};
+
+export const assignImportTaskKeys = (
+  tasks: ReadonlyArray<BotImportPlannedTask>,
+): ReadonlyArray<{ readonly taskKey: string; readonly task: BotImportPlannedTask }> => {
+  const counts = new Map<string, number>();
+  return tasks.map((task) => {
+    const base = normalizeImportTaskTitle(task.title);
+    const seen = (counts.get(base) ?? 0) + 1;
+    counts.set(base, seen);
+    return {
+      taskKey: seen === 1 ? base : `${base}#${seen}`,
+      task,
+    };
+  });
+};
+
+const canonicalImportSchedule = (schedule: unknown): unknown => {
+  if (schedule === null || typeof schedule !== "object" || Array.isArray(schedule)) {
+    return schedule;
+  }
+  const record = schedule as Record<string, unknown>;
+  if (record.type === "interval") {
+    return { type: "interval", everyMs: record.everyMs };
+  }
+  if (record.type === "fixed_time") {
+    return {
+      type: "fixed_time",
+      timeOfDay: record.timeOfDay,
+      weekdays: Array.isArray(record.weekdays)
+        ? [...record.weekdays].toSorted((left, right) => Number(left) - Number(right))
+        : null,
+    };
+  }
+  return schedule;
+};
+
+export const canonicalImportTaskPayload = (task: {
+  readonly title: string;
+  readonly prompt: string;
+  readonly schedule: unknown;
+  readonly enabled: boolean;
+}): string =>
+  JSON.stringify({
+    title: task.title.trim(),
+    prompt: task.prompt.trim(),
+    enabled: task.enabled,
+    schedule: canonicalImportSchedule(task.schedule),
+  });
+
+export const classifyImportEntry = (input: {
+  readonly incomingHash: string;
+  readonly existingHash?: string;
+  readonly lastImportedHash?: string;
+}): { readonly action: BotImportEntryAction; readonly userModified: boolean } => {
+  if (input.existingHash === undefined) {
+    return { action: "add", userModified: false };
+  }
+  if (input.existingHash === input.incomingHash) {
+    return { action: "unchanged", userModified: false };
+  }
+  if (input.lastImportedHash !== undefined && input.existingHash === input.lastImportedHash) {
+    return { action: "update", userModified: false };
+  }
+  return { action: "conflict", userModified: true };
+};
 
 export const inspectBotImport = inspectBotImportPlan;

@@ -2,6 +2,15 @@ import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   BotError,
+  BotGroupId,
+  BotGroupItemId,
+  BotId,
+  BotItemId,
+  type Bot,
+  type BotGroup,
+  type BotGroupItem,
+  type BotItem,
+  type ServerSettings,
   EnvironmentId,
   EventId,
   MessageId,
@@ -32,7 +41,9 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as EnvironmentKeys from "../cloud/environmentKeys.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as BotGroupStore from "../bots/BotGroupStore.ts";
 import * as BotStore from "../bots/BotStore.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import {
   PUBLISH_AGENT_ACTIVITY_SECRET,
   RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
@@ -45,10 +56,13 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";
+import { botAttentionKey } from "./botAttention.ts";
 
 const THREAD_ID = ThreadId.make("relay-thread");
 const SECOND_THREAD_ID = ThreadId.make("relay-thread-2");
 const PROJECT_ID = ProjectId.make("relay-project");
+const BOT_ID = BotId.make("relay-bot");
+const GROUP_ID = BotGroupId.make("relay-group");
 const NOW = "2026-09-04T12:00:00.000Z";
 
 function shell(overrides: Partial<OrchestrationV2ThreadShell> = {}): OrchestrationV2ThreadShell {
@@ -213,6 +227,9 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
     readonly quietThreadIds?: ReadonlySet<ThreadId>;
     readonly failQuietRead?: boolean;
+    readonly botItems?: Ref.Ref<ReadonlyArray<BotItem>>;
+    readonly groupItems?: Ref.Ref<ReadonlyArray<BotGroupItem>>;
+    readonly botsEnabled?: Ref.Ref<boolean>;
   } = {},
 ) {
   const values = new Map<string, Uint8Array>(
@@ -376,7 +393,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     }),
     Effect.provideService(FetchHttpClient.Fetch, fetch),
     Effect.provide(
-      Layer.merge(
+      Layer.mergeAll(
         NodeCrypto.layer,
         Layer.mock(BotStore.BotStore)({
           isThreadQuiet: (threadId) =>
@@ -388,6 +405,33 @@ const makeTestRelay = Effect.fnUntraced(function* (
               ? Effect.fail(new BotError({ reason: "storage" }))
               : Effect.succeed([...(options.quietThreadIds ?? [])]),
           findThreadAssociation: () => Effect.succeed(null),
+          list: () =>
+            Effect.succeed({
+              bots: [{ id: BOT_ID, name: "Ops Bot" } as Bot],
+              threads: [],
+            }),
+          listItems: () =>
+            (options.botItems === undefined ? Effect.succeed([]) : Ref.get(options.botItems)).pipe(
+              Effect.map((items) => ({ items: [...items], handoffs: [] })),
+            ),
+          subscribeItems: () => Stream.empty,
+        }),
+        Layer.mock(BotGroupStore.BotGroupStore)({
+          listGroups: () =>
+            Effect.succeed({ groups: [{ id: GROUP_ID, name: "Ops Group" } as BotGroup] }),
+          listItems: () =>
+            (options.groupItems === undefined
+              ? Effect.succeed([])
+              : Ref.get(options.groupItems)
+            ).pipe(Effect.map((items) => ({ items: [...items], handoffs: [] }))),
+          subscribeItems: () => Stream.empty,
+        }),
+        Layer.mock(ServerSettingsService)({
+          getSettings: (options.botsEnabled === undefined
+            ? Effect.succeed(true)
+            : Ref.get(options.botsEnabled)
+          ).pipe(Effect.map((botsEnabled) => ({ botsEnabled }) as ServerSettings)),
+          streamChanges: Stream.empty,
         }),
       ),
     ),
@@ -1386,6 +1430,98 @@ it.effect("publishes a null tombstone when a quieted thread had a live state", (
     assert.deepEqual(
       publications.map((publication) => publication.state?.phase ?? null),
       ["running", null],
+    );
+  }),
+);
+
+const personalItem = (overrides: Partial<BotItem> = {}) =>
+  ({
+    id: BotItemId.make("relay-item"),
+    botId: BOT_ID,
+    title: "Private title",
+    body: "Private body",
+    status: "needs_you",
+    suggestedReplies: [],
+    assignee: "user",
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...overrides,
+  }) as BotItem;
+
+it.effect("publishes threadless needs_you Bot items once, then clears them when resolved", () =>
+  Effect.gen(function* () {
+    const botItems = yield* Ref.make<ReadonlyArray<BotItem>>([
+      personalItem(),
+      personalItem({
+        id: BotItemId.make("native-item"),
+        runtimeRequestId: RuntimeRequestId.make("native-request"),
+        requestState: "pending",
+      }),
+    ]);
+    const groupItems = yield* Ref.make<ReadonlyArray<BotGroupItem>>([
+      {
+        id: BotGroupItemId.make("relay-group-item"),
+        groupId: GROUP_ID,
+        title: "Group private",
+        body: "",
+        status: "needs_you",
+        suggestedReplies: [],
+        assignee: { kind: "user" },
+        createdAt: NOW,
+        updatedAt: NOW,
+      } as BotGroupItem,
+    ]);
+    const botsEnabled = yield* Ref.make(true);
+    const { relay, secrets, publications } = yield* makeTestRelay({
+      botItems,
+      groupItems,
+      botsEnabled,
+    });
+    yield* relay.start();
+    yield* TestClock.adjust("1 second");
+    yield* relay.drain;
+    assert.deepStrictEqual(
+      publications.map((publication) => publication.state?.threadId).toSorted(),
+      [botAttentionKey("group", "relay-group-item"), botAttentionKey("personal", "relay-item")],
+    );
+    assert.deepStrictEqual(
+      publications.map((publication) => publication.state?.deepLink).toSorted(),
+      [
+        `/settings/bot-groups/relay-environment/${GROUP_ID}?itemId=relay-group-item`,
+        `/settings/bots/relay-environment/${BOT_ID}?itemId=relay-item`,
+      ],
+    );
+    assert.notInclude(JSON.stringify(publications), "Private");
+
+    // A replayed snapshot does not alert again.
+    yield* relay.requestCatchUp();
+    yield* TestClock.adjust("1 second");
+    yield* relay.drain;
+    assert.lengthOf(publications, 2);
+
+    // Relinking with fresh credentials republishes under the new credential.
+    yield* secrets.set(
+      RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
+      new TextEncoder().encode("credential-2"),
+    );
+    yield* relay.requestCatchUp();
+    yield* TestClock.adjust("1 second");
+    yield* relay.drain;
+    assert.lengthOf(publications, 4);
+    assert.deepStrictEqual(
+      publications.slice(2).map((publication) => publication.authorization),
+      ["Bearer credential-2", "Bearer credential-2"],
+    );
+
+    // Resolving, or turning Bots off, tombstones what was published.
+    yield* Ref.set(botItems, []);
+    yield* Ref.set(botsEnabled, false);
+    yield* relay.requestCatchUp();
+    yield* TestClock.adjust("1 second");
+    yield* relay.drain;
+    assert.deepStrictEqual(
+      publications.slice(4).map((publication) => publication.state),
+      [null, null],
     );
   }),
 );
