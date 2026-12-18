@@ -51,6 +51,8 @@ import {
   type RuntimeRequestId,
   type ThreadId,
 } from "@t3tools/contracts";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 export { botCoversProject };
 
@@ -1322,4 +1324,347 @@ export function buildBotDecisionTimeline(input: {
     const created = right.createdAt.localeCompare(left.createdAt);
     return created !== 0 ? created : right.id.localeCompare(left.id);
   });
+}
+
+export type BotItemActivityKind =
+  | "created"
+  | "worker_started"
+  | "worker_completed"
+  | "worker_failed"
+  | "handoff"
+  | "request_waiting"
+  | "decision";
+
+export interface BotItemActivityEntry {
+  readonly id: string;
+  readonly kind: BotItemActivityKind;
+  readonly timestamp: string;
+  readonly actorLabel?: string | undefined;
+  readonly summary: string;
+  readonly detail?: string | undefined;
+  readonly threadId?: ThreadId | undefined;
+  readonly runId?: BotRunId | undefined;
+}
+
+const BOT_ITEM_ACTIVITY_KIND_ORDER: Readonly<Record<BotItemActivityKind, number>> = {
+  created: 0,
+  worker_started: 1,
+  handoff: 2,
+  worker_completed: 3,
+  worker_failed: 3,
+  decision: 4,
+  request_waiting: 5,
+};
+
+function resolveActivityActorLabel(
+  assignee: BotItemAssignee,
+  botId: BotId | undefined,
+  ownerBotId: BotId,
+  resolve: MFunctionType,
+  botName?: string,
+  botNamesById?: ReadonlyMap<BotId, string>,
+): string {
+  if (assignee === "user") return resolve(msg("You", { $context: "bot activity actor" }));
+  if (botId !== undefined) {
+    return (
+      botNamesById?.get(botId) ??
+      (botId === ownerBotId && botName !== undefined ? botName : undefined) ??
+      botId
+    );
+  }
+  return botName ?? resolve(msg("Bot", { $context: "bot activity actor" }));
+}
+
+/**
+ * Produces a chronological (oldest-first) activity & decisions timeline for a single BotItem,
+ * combining creation, linked worker runs, handoffs, waiting requests, and user decision replies.
+ */
+export function buildBotItemActivityTimeline(input: {
+  readonly item: BotItem;
+  readonly replies?: ReadonlyArray<BotItemReplyRecord> | undefined;
+  readonly handoffs?: ReadonlyArray<BotHandoff> | undefined;
+  readonly runs?: ReadonlyArray<BotRun> | undefined;
+  readonly botName?: string | undefined;
+  readonly botNamesById?: ReadonlyMap<BotId, string> | undefined;
+  readonly resolve?: MFunctionType | undefined;
+}): ReadonlyArray<BotItemActivityEntry> {
+  const { item } = input;
+  const resolve = input.resolve ?? mFallback;
+  const ownerLabel = input.botName ?? input.botNamesById?.get(item.botId);
+  const entries: BotItemActivityEntry[] = [
+    {
+      id: `created:${item.id}`,
+      kind: "created",
+      timestamp: item.createdAt,
+      ...(ownerLabel === undefined ? {} : { actorLabel: ownerLabel }),
+      summary: resolve(msg("Created item")),
+      ...(item.sourceThreadId === undefined ? {} : { threadId: item.sourceThreadId }),
+    },
+  ];
+
+  for (const run of input.runs ?? []) {
+    const matchesItem =
+      run.itemId === item.id ||
+      (run.itemId === undefined &&
+        item.workerThreadId !== undefined &&
+        run.threadId === item.workerThreadId &&
+        run.botId === item.botId);
+    if (!matchesItem) continue;
+
+    const runActor = input.botNamesById?.get(run.botId) ?? ownerLabel;
+    entries.push({
+      id: `run-started:${run.id}`,
+      kind: "worker_started",
+      timestamp: run.startedAt,
+      ...(runActor === undefined ? {} : { actorLabel: runActor }),
+      summary: resolve(msg("Started worker")),
+      ...(run.threadId === undefined ? {} : { threadId: run.threadId }),
+      runId: run.id,
+    });
+
+    if (run.status === "succeeded") {
+      entries.push({
+        id: `run-completed:${run.id}`,
+        kind: "worker_completed",
+        timestamp: run.finishedAt ?? run.startedAt,
+        ...(runActor === undefined ? {} : { actorLabel: runActor }),
+        summary: resolve(msg("Worker finished")),
+        ...(run.threadId === undefined ? {} : { threadId: run.threadId }),
+        runId: run.id,
+      });
+    } else if (run.status === "failed" || run.status === "cancelled") {
+      const errorDetail = run.error?.trim();
+      entries.push({
+        id: `run-failed:${run.id}`,
+        kind: "worker_failed",
+        timestamp: run.finishedAt ?? run.startedAt,
+        ...(runActor === undefined ? {} : { actorLabel: runActor }),
+        summary:
+          run.status === "cancelled"
+            ? resolve(msg("Worker cancelled"))
+            : resolve(msg("Worker failed")),
+        ...(errorDetail !== undefined && errorDetail.length > 0 ? { detail: errorDetail } : {}),
+        ...(run.threadId === undefined ? {} : { threadId: run.threadId }),
+        runId: run.id,
+      });
+    }
+  }
+
+  for (const handoff of input.handoffs ?? []) {
+    if (handoff.itemId !== item.id) continue;
+    const fromBotId = handoff.from === "bot" ? (handoff.fromBotId ?? handoff.botId) : undefined;
+    const toBotId = handoff.to === "bot" ? (handoff.targetBotId ?? handoff.botId) : undefined;
+    const fromLabel = resolveActivityActorLabel(
+      handoff.from,
+      fromBotId,
+      item.botId,
+      resolve,
+      input.botName,
+      input.botNamesById,
+    );
+    const toLabel = resolveActivityActorLabel(
+      handoff.to,
+      toBotId,
+      item.botId,
+      resolve,
+      input.botName,
+      input.botNamesById,
+    );
+    entries.push({
+      id: `handoff:${handoff.id}`,
+      kind: "handoff",
+      timestamp: handoff.createdAt,
+      actorLabel: fromLabel,
+      summary: resolve(msg("Handed off to {target}", { target: toLabel })),
+      ...(handoff.note === undefined ? {} : { detail: handoff.note }),
+      ...(handoff.targetThreadId === undefined ? {} : { threadId: handoff.targetThreadId }),
+    });
+  }
+
+  const itemThreadId = botItemTargetThreadId(item) ?? undefined;
+  for (const reply of input.replies ?? []) {
+    if (reply.itemId !== item.id) continue;
+    const replyText = reply.text.trim();
+    entries.push({
+      id: `decision:${reply.id}`,
+      kind: "decision",
+      timestamp: reply.createdAt,
+      actorLabel: resolve(msg("You", { $context: "bot activity actor" })),
+      summary:
+        reply.resolvedRuntimeRequestId !== undefined
+          ? resolve(msg("Approved / Answered"))
+          : resolve(msg("Decision reply")),
+      ...(replyText.length > 0 ? { detail: replyText } : {}),
+      ...(itemThreadId === undefined ? {} : { threadId: itemThreadId }),
+    });
+  }
+
+  if (item.status === "needs_you" || item.status === "waiting") {
+    const waitingDetail = item.requestPrompt ?? item.waitingReason;
+    const waitingThreadId = item.runtimeRequestThreadId ?? item.workerThreadId;
+    entries.push({
+      id: `request-waiting:${item.id}`,
+      kind: "request_waiting",
+      timestamp: item.updatedAt,
+      ...(ownerLabel === undefined ? {} : { actorLabel: ownerLabel }),
+      summary:
+        item.status === "needs_you"
+          ? item.requestKind === "approval"
+            ? resolve(msg("Waiting for approval"))
+            : resolve(msg("Waiting for your input"))
+          : resolve(msg("Waiting", { $context: "bot item status" })),
+      ...(waitingDetail === undefined ? {} : { detail: waitingDetail }),
+      ...(waitingThreadId === undefined ? {} : { threadId: waitingThreadId }),
+    });
+  }
+
+  return [...entries].sort((left, right) => {
+    const timeOrder = left.timestamp.localeCompare(right.timestamp);
+    if (timeOrder !== 0) return timeOrder;
+    const kindOrder =
+      BOT_ITEM_ACTIVITY_KIND_ORDER[left.kind] - BOT_ITEM_ACTIVITY_KIND_ORDER[right.kind];
+    return kindOrder !== 0 ? kindOrder : left.id.localeCompare(right.id);
+  });
+}
+
+export type BotFolderEntryId = "soul" | "memory" | `skill:${string}` | "decisions" | "config";
+export type BotFolderEntryKind = "soul" | "memory" | "skill" | "decisions" | "config";
+
+export interface BotFolderEntry {
+  readonly id: BotFolderEntryId;
+  readonly kind: BotFolderEntryKind;
+  readonly path: string;
+  readonly title: string;
+  readonly revision?: number | undefined;
+  readonly byteLength?: number | undefined;
+  readonly skillName?: string | undefined;
+  readonly count?: number | undefined;
+}
+
+export function isBotFolderEntryId(value: string): value is BotFolderEntryId {
+  return (
+    value === "soul" ||
+    value === "memory" ||
+    value === "decisions" ||
+    value === "config" ||
+    (value.startsWith("skill:") && value.length > "skill:".length)
+  );
+}
+
+/**
+ * Produces the ordered virtual folder entries shown in a Bot's Files inspector:
+ * SOUL.md, MEMORY.md, sorted skills/<name>/SKILL.md, Decisions & activity log, and Bot configuration.
+ */
+export function buildBotFolderEntries(input: {
+  readonly soul?: { readonly content: string; readonly revision: number } | null | undefined;
+  readonly memory?: { readonly content: string; readonly revision: number } | null | undefined;
+  readonly skills?:
+    | ReadonlyArray<{
+        readonly name: string;
+        readonly sizeBytes?: number | undefined;
+        readonly updatedAt?: string | undefined;
+      }>
+    | undefined;
+  readonly decisionCount?: number | undefined;
+  readonly resolve?: MFunctionType | undefined;
+}): ReadonlyArray<BotFolderEntry> {
+  const resolve = input.resolve ?? mFallback;
+  const entries: BotFolderEntry[] = [
+    {
+      id: "soul",
+      kind: "soul",
+      path: "SOUL.md",
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- virtual filename
+      title: "SOUL.md",
+      ...(input.soul != null
+        ? { revision: input.soul.revision, byteLength: utf8ByteLength(input.soul.content) }
+        : {}),
+    },
+    {
+      id: "memory",
+      kind: "memory",
+      path: "MEMORY.md",
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- virtual filename
+      title: "MEMORY.md",
+      ...(input.memory != null
+        ? { revision: input.memory.revision, byteLength: utf8ByteLength(input.memory.content) }
+        : {}),
+    },
+  ];
+
+  const sortedSkills = [...(input.skills ?? [])].sort((left, right) =>
+    left.name.localeCompare(right.name),
+  );
+  for (const skill of sortedSkills) {
+    entries.push({
+      id: `skill:${skill.name}`,
+      kind: "skill",
+      path: `skills/${skill.name}/SKILL.md`,
+      title: skill.name,
+      skillName: skill.name,
+      ...(skill.sizeBytes === undefined ? {} : { byteLength: skill.sizeBytes }),
+    });
+  }
+
+  entries.push(
+    {
+      id: "decisions",
+      kind: "decisions",
+      path: "decisions-log",
+      title: resolve(msg("Decisions & activity log")),
+      ...(input.decisionCount === undefined ? {} : { count: input.decisionCount }),
+    },
+    {
+      id: "config",
+      kind: "config",
+      path: "bot-config",
+      title: resolve(msg("Bot configuration")),
+    },
+  );
+
+  return entries;
+}
+
+export interface BotThreadOwnership {
+  readonly bot: Bot;
+  readonly association: BotThreadAssociation;
+  readonly item: BotItem | null;
+}
+
+/**
+ * Resolves the owning Bot, thread association, and linked BotItem (if any) for a given threadId
+ * so thread views can show a bridge back to the owning Bot when inspecting a worker thread.
+ */
+export function findBotThreadOwnership(input: {
+  readonly threadId: ThreadId;
+  readonly bots: ReadonlyArray<Bot>;
+  readonly associations: ReadonlyArray<BotThreadAssociation>;
+  readonly items?: ReadonlyArray<BotItem> | undefined;
+}): BotThreadOwnership | null {
+  const association = input.associations.find((candidate) => candidate.threadId === input.threadId);
+  if (association === undefined) return null;
+
+  const bot = input.bots.find((candidate) => candidate.id === association.botId);
+  if (bot === undefined) return null;
+
+  const matchingItems = (input.items ?? []).filter(
+    (candidate) =>
+      candidate.botId === bot.id &&
+      (candidate.workerThreadId === input.threadId ||
+        candidate.runtimeRequestThreadId === input.threadId),
+  );
+
+  let item: BotItem | null = null;
+  if (matchingItems.length === 1) {
+    item = matchingItems[0]!;
+  } else if (matchingItems.length > 1) {
+    item =
+      [...matchingItems].sort((left, right) => {
+        const terminalOrder = Number(botItemIsTerminal(left)) - Number(botItemIsTerminal(right));
+        if (terminalOrder !== 0) return terminalOrder;
+        return compareBotItems(left, right);
+      })[0] ?? null;
+  }
+
+  return { bot, association, item };
 }

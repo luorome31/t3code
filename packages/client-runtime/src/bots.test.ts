@@ -38,6 +38,10 @@ import {
   botCoversProject,
   botForThread,
   buildBotDecisionTimeline,
+  buildBotFolderEntries,
+  buildBotItemActivityTimeline,
+  findBotThreadOwnership,
+  isBotFolderEntryId,
   botGroupItemsAssignedToBot,
   botGroupItemsForGroup,
   botGroupItemsForRoom,
@@ -1054,4 +1058,275 @@ it("returns every bot-owned thread id, supports multi-project bot targets, and b
     note: "Please verify P2",
     status: "delivered",
   });
+});
+
+it("builds a chronological oldest-first per-item activity & decisions timeline", () => {
+  const workerThread = ThreadId.make("thread-worker-1");
+  const sourceThread = ThreadId.make("thread-source-1");
+  const otherItemId = BotItemId.make("item-other");
+  const targetItem = item({
+    id: BotItemId.make("item-timeline"),
+    botId: bot,
+    title: "Investigate flaky CI",
+    status: "needs_you",
+    waitingReason: "Approve retry",
+    requestKind: "approval",
+    requestPrompt: "Run retry script?",
+    sourceThreadId: sourceThread,
+    workerThreadId: workerThread,
+    createdAt: "2026-01-02T09:02:00.000Z",
+    updatedAt: "2026-01-02T09:10:00.000Z",
+  });
+
+  const makeRun = (overrides: Partial<Omit<BotRun, "id">> & { id: string }): BotRun => ({
+    botId: bot,
+    sourceKind: "manual",
+    commandId: CommandId.make(`cmd-${overrides.id}`),
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+    status: "succeeded",
+    startedAt: "2026-01-02T09:03:00.000Z",
+    ...overrides,
+    id: BotRunId.make(overrides.id),
+  });
+
+  const timeline = buildBotItemActivityTimeline({
+    item: targetItem,
+    botName: "Scout",
+    botNamesById: new Map([
+      [bot, "Scout"],
+      [otherBot, "Reviewer"],
+    ]),
+    runs: [
+      makeRun({
+        id: "run-direct",
+        itemId: targetItem.id,
+        threadId: workerThread,
+        status: "succeeded",
+        startedAt: "2026-01-02T09:03:00.000Z",
+        finishedAt: "2026-01-02T09:06:00.000Z",
+      }),
+      // Fallback match by workerThreadId when run.itemId is undefined.
+      makeRun({
+        id: "run-thread-fallback",
+        threadId: workerThread,
+        status: "failed",
+        startedAt: "2026-01-02T09:07:00.000Z",
+        finishedAt: "2026-01-02T09:08:00.000Z",
+        error: "Exit code 1",
+      }),
+      // Unrelated run for another item should be filtered out.
+      makeRun({
+        id: "run-other",
+        itemId: otherItemId,
+        threadId: workerThread,
+        startedAt: "2026-01-02T09:04:00.000Z",
+      }),
+    ],
+    handoffs: [
+      {
+        id: BotHandoffId.make("handoff-1"),
+        itemId: targetItem.id,
+        botId: bot,
+        fromBotId: bot,
+        targetBotId: otherBot,
+        from: "bot",
+        to: "bot",
+        note: "Check test logs",
+        createdAt: "2026-01-02T09:05:00.000Z",
+      },
+      {
+        id: BotHandoffId.make("handoff-other"),
+        itemId: otherItemId,
+        botId: bot,
+        from: "bot",
+        to: "user",
+        createdAt: "2026-01-02T09:05:30.000Z",
+      },
+    ],
+    replies: [
+      {
+        id: "reply-1",
+        itemId: targetItem.id,
+        botId: bot,
+        text: "Approved, go ahead",
+        resolvedRuntimeRequestId: RuntimeRequestId.make("req-1"),
+        createdAt: "2026-01-02T09:09:00.000Z",
+      },
+      {
+        id: "reply-other",
+        itemId: otherItemId,
+        botId: bot,
+        text: "Ignored",
+        createdAt: "2026-01-02T09:09:30.000Z",
+      },
+    ],
+  });
+
+  expect(timeline.map((entry) => entry.kind)).toEqual([
+    "created",
+    "worker_started",
+    "handoff",
+    "worker_completed",
+    "worker_started",
+    "worker_failed",
+    "decision",
+    "request_waiting",
+  ]);
+  expect(timeline[0]).toMatchObject({
+    kind: "created",
+    actorLabel: "Scout",
+    summary: "Created item",
+    threadId: sourceThread,
+  });
+  expect(timeline[2]).toMatchObject({
+    kind: "handoff",
+    actorLabel: "Scout",
+    summary: "Handed off to Reviewer",
+    detail: "Check test logs",
+  });
+  expect(timeline[5]).toMatchObject({
+    kind: "worker_failed",
+    summary: "Worker failed",
+    detail: "Exit code 1",
+    runId: BotRunId.make("run-thread-fallback"),
+  });
+  expect(timeline[6]).toMatchObject({
+    kind: "decision",
+    actorLabel: "You",
+    summary: "Approved / Answered",
+    detail: "Approved, go ahead",
+  });
+  expect(timeline[7]).toMatchObject({
+    kind: "request_waiting",
+    actorLabel: "Scout",
+    summary: "Waiting for approval",
+    detail: "Run retry script?",
+    threadId: workerThread,
+  });
+});
+
+it("builds the ordered virtual bot folder entries with sorted skills", () => {
+  const entries = buildBotFolderEntries({
+    soul: { content: "Be direct 🚀", revision: 3 },
+    memory: { content: "Notes", revision: 7 },
+    skills: [
+      { name: "z-deploy", sizeBytes: 420 },
+      { name: "a-triage", sizeBytes: 128 },
+    ],
+    decisionCount: 5,
+  });
+
+  expect(entries.map((entry) => [entry.id, entry.path, entry.kind])).toEqual([
+    ["soul", "SOUL.md", "soul"],
+    ["memory", "MEMORY.md", "memory"],
+    ["skill:a-triage", "skills/a-triage/SKILL.md", "skill"],
+    ["skill:z-deploy", "skills/z-deploy/SKILL.md", "skill"],
+    ["decisions", "decisions-log", "decisions"],
+    ["config", "bot-config", "config"],
+  ]);
+  expect(entries[0]).toMatchObject({ revision: 3, byteLength: 14 });
+  expect(entries[1]).toMatchObject({ revision: 7, byteLength: 5 });
+  expect(entries[2]).toMatchObject({ skillName: "a-triage", byteLength: 128 });
+  expect(entries[4]).toMatchObject({ count: 5 });
+
+  expect(isBotFolderEntryId("soul")).toBe(true);
+  expect(isBotFolderEntryId("skill:triage")).toBe(true);
+  expect(isBotFolderEntryId("skill:")).toBe(false);
+  expect(isBotFolderEntryId("unknown")).toBe(false);
+});
+
+it("resolves worker-to-bot ownership and linked item for a thread", () => {
+  const homeThread = ThreadId.make("thread-home-own");
+  const workerThread = ThreadId.make("thread-worker-own");
+  const requestThread = ThreadId.make("thread-request-own");
+  const unownedThread = ThreadId.make("thread-unowned");
+
+  const ownerBot: Bot = {
+    id: bot,
+    name: "Scout",
+    purpose: "Watch repo",
+    homeProjectId: ProjectId.make("project-1"),
+    homeThreadId: homeThread,
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+    runtimeMode: "approval-required",
+    interactionMode: "default",
+    workspaceStrategy: { type: "root" },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+
+  const associations: ReadonlyArray<BotThreadAssociation> = [
+    association(bot, homeThread, "home", "2026-01-01T00:00:00.000Z"),
+    association(bot, workerThread, "worker", "2026-01-02T00:00:00.000Z"),
+    association(bot, requestThread, "worker", "2026-01-03T00:00:00.000Z"),
+  ];
+
+  const doneWorkerItem = item({
+    id: BotItemId.make("item-done"),
+    botId: bot,
+    status: "done",
+    workerThreadId: workerThread,
+    updatedAt: "2026-01-04T00:00:00.000Z",
+  });
+  const activeWorkerItem = item({
+    id: BotItemId.make("item-active"),
+    botId: bot,
+    status: "in_progress",
+    workerThreadId: workerThread,
+    updatedAt: "2026-01-03T00:00:00.000Z",
+  });
+  const requestItem = item({
+    id: BotItemId.make("item-request"),
+    botId: bot,
+    status: "needs_you",
+    waitingReason: "Confirm",
+    runtimeRequestThreadId: requestThread,
+  });
+
+  // Prefers active (non-terminal) item when multiple items share a worker thread.
+  expect(
+    findBotThreadOwnership({
+      threadId: workerThread,
+      bots: [ownerBot],
+      associations,
+      items: [doneWorkerItem, activeWorkerItem],
+    }),
+  ).toEqual({
+    bot: ownerBot,
+    association: associations[1],
+    item: activeWorkerItem,
+  });
+
+  // Matches runtimeRequestThreadId as well.
+  expect(
+    findBotThreadOwnership({
+      threadId: requestThread,
+      bots: [ownerBot],
+      associations,
+      items: [requestItem],
+    })?.item?.id,
+  ).toBe(requestItem.id);
+
+  // Home thread has no linked item.
+  expect(
+    findBotThreadOwnership({
+      threadId: homeThread,
+      bots: [ownerBot],
+      associations,
+      items: [activeWorkerItem],
+    }),
+  ).toEqual({
+    bot: ownerBot,
+    association: associations[0],
+    item: null,
+  });
+
+  expect(
+    findBotThreadOwnership({
+      threadId: unownedThread,
+      bots: [ownerBot],
+      associations,
+      items: [activeWorkerItem],
+    }),
+  ).toBeNull();
 });
