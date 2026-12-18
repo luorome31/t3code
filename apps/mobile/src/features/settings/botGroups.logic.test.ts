@@ -180,7 +180,7 @@ describe("bot group drafts", () => {
       name: "Launch",
       homeProjectId: projectId,
       memberBotIds: [botId("ada"), botId("grace")],
-      settings: { mentionOnly: true, quietByDefault: false },
+      settings: { mentionOnly: true, quietByDefault: false, followUpPolicy: null },
     });
   });
 
@@ -248,15 +248,16 @@ describe("bot group drafts", () => {
 
     expect(
       botGroupDraftIssues({ ...botGroupToDraft(group), followUpPolicy: "inherit" }, bots),
-    ).toEqual(["follow_up_required"]);
+    ).toEqual([]);
     expect(botGroupFollowUpPolicyOptions({ savedFollowUpPolicy: "queue" })).toEqual([
-      "queue",
+      "inherit",
       "steer",
+      "queue",
     ]);
     expect(botGroupFollowUpPolicyOptions({ savedFollowUpPolicy: undefined })).toEqual([
       "inherit",
-      "queue",
       "steer",
+      "queue",
     ]);
     expect(botGroupDraftToUpsertInput(base)).toBeNull();
     expect(botGroupDraftToUpsertInput({ ...base, name: "Ops" })).toBeNull();
@@ -284,7 +285,7 @@ describe("bot group room drafts", () => {
       id: roomId,
       groupId,
       name: "Launch room",
-      settings: {},
+      settings: { followUpPolicy: null },
     });
     expect(
       botGroupRoomDraftToUpsertInput(

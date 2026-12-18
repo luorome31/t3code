@@ -13,6 +13,8 @@ import {
   BOT_ITEM_SUGGESTED_REPLY_MAX_CHARS,
   BOT_ITEM_TITLE_MAX_CHARS,
   BOT_ITEM_WAITING_REASON_MAX_CHARS,
+  SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES,
+  SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES,
   isValidIanaTimeZone,
   parseCronExpression,
   parseRruleExpression,
@@ -89,13 +91,10 @@ export function botGroupToDraft(group: BotGroup): BotGroupDraftState {
   };
 }
 
-/** The server keeps a stored group follow-up policy when the field is omitted. */
 export function botGroupFollowUpPolicyOptions(
-  draft: Pick<BotGroupDraftState, "savedFollowUpPolicy">,
+  _draft?: Pick<BotGroupDraftState, "savedFollowUpPolicy">,
 ): ReadonlyArray<BotGroupFollowUpChoice> {
-  return draft.savedFollowUpPolicy === undefined
-    ? ["inherit", "queue", "steer"]
-    : ["queue", "steer"];
+  return ["inherit", "steer", "queue"];
 }
 
 export type BotGroupDraftIssue =
@@ -139,13 +138,6 @@ export function botGroupDraftIssues(
   }
   if (unknown) issues.push("unknown_member");
   if (collision) issues.push("duplicate_member_names");
-  if (
-    draft.editingId !== null &&
-    draft.savedFollowUpPolicy !== undefined &&
-    draft.followUpPolicy === "inherit"
-  ) {
-    issues.push("follow_up_required");
-  }
   return issues;
 }
 
@@ -158,7 +150,7 @@ export function botGroupDraftToUpsertInput(
   const settings: BotGroupSettingsInput = {
     mentionOnly: draft.mentionOnly,
     quietByDefault: draft.quietByDefault,
-    ...(draft.followUpPolicy === "inherit" ? {} : { followUpPolicy: draft.followUpPolicy }),
+    followUpPolicy: draft.followUpPolicy === "inherit" ? null : draft.followUpPolicy,
   };
   return {
     ...(draft.editingId !== null
@@ -217,8 +209,10 @@ export function botGroupRoomDraftToUpsertInput(
         : { clientRequestId }),
     groupId,
     name: draft.name.trim(),
-    // Sending an empty object clears a stored room override.
-    settings: draft.followUpPolicy === "inherit" ? {} : { followUpPolicy: draft.followUpPolicy },
+    // Sending null resets a stored room override back to inherit.
+    settings: {
+      followUpPolicy: draft.followUpPolicy === "inherit" ? null : draft.followUpPolicy,
+    },
   };
 }
 
@@ -490,6 +484,7 @@ export interface BotGroupAutomationDraftState {
   readonly memberBotId: string;
   readonly roomId: string;
   readonly schedule: ScheduleDraft;
+  readonly missedRunGraceMinutes: string;
 }
 
 export function emptyBotGroupAutomationDraft(
@@ -504,6 +499,7 @@ export function emptyBotGroupAutomationDraft(
     memberBotId,
     roomId,
     schedule: { ...DEFAULT_SCHEDULE, mode: "interval", intervalMinutes: "60" },
+    missedRunGraceMinutes: "",
   };
 }
 
@@ -516,6 +512,8 @@ export function botGroupAutomationToDraft(task: ScheduledTask): BotGroupAutomati
     memberBotId: task.botId ?? "",
     roomId: task.roomId ?? "",
     schedule: scheduleDraftForTask(task),
+    missedRunGraceMinutes:
+      task.missedRunGraceMinutes === undefined ? "" : String(task.missedRunGraceMinutes),
   };
 }
 
@@ -535,7 +533,8 @@ export type BotGroupAutomationDraftIssue =
   | "precheck_command_required"
   | "precheck_command_too_long"
   | "precheck_timeout_invalid"
-  | "precheck_max_output_invalid";
+  | "precheck_max_output_invalid"
+  | "missed_run_grace_invalid";
 
 export function botGroupAutomationDraftIssues(
   draft: BotGroupAutomationDraftState,
@@ -593,6 +592,24 @@ export function botGroupAutomationDraftIssues(
         break;
     }
   }
+  const graceText = draft.missedRunGraceMinutes.trim();
+  if (
+    graceText.length > 0 &&
+    (schedule.mode === "fixed_time" ||
+      schedule.mode === "cron" ||
+      schedule.mode === "rrule" ||
+      schedule.mode === "once")
+  ) {
+    const minutes = Number(graceText);
+    if (
+      !/^\d+$/.test(graceText) ||
+      !Number.isInteger(minutes) ||
+      minutes < SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES ||
+      minutes > SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES
+    ) {
+      issues.push("missed_run_grace_invalid");
+    }
+  }
   return issues;
 }
 
@@ -615,6 +632,29 @@ export function botGroupAutomationDraftToUpsertInput(
   if (schedule === null) return null;
   const precheckPatch = precheckInputPatch(draft.schedule);
   if (precheckPatch === null) return null;
+  const isCalendarSchedule =
+    draft.schedule.mode === "fixed_time" ||
+    draft.schedule.mode === "cron" ||
+    draft.schedule.mode === "rrule" ||
+    draft.schedule.mode === "once";
+  const graceText = draft.missedRunGraceMinutes.trim();
+  let missedRunGracePatch: { readonly missedRunGraceMinutes?: number | null } = {};
+  if (isCalendarSchedule) {
+    if (graceText.length > 0) {
+      const minutes = Number(graceText);
+      if (
+        !/^\d+$/.test(graceText) ||
+        !Number.isInteger(minutes) ||
+        minutes < SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES ||
+        minutes > SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES
+      ) {
+        return null;
+      }
+      missedRunGracePatch = { missedRunGraceMinutes: minutes };
+    } else if (draft.task?.missedRunGraceMinutes !== undefined) {
+      missedRunGracePatch = { missedRunGraceMinutes: null };
+    }
+  }
   return {
     ...(draft.task === null ? {} : { id: draft.task.id, requireExisting: true }),
     title,
@@ -625,6 +665,7 @@ export function botGroupAutomationDraftToUpsertInput(
     groupId,
     roomId: draft.roomId.length > 0 ? (draft.roomId as BotGroupRoomId) : null,
     ...precheckPatch,
+    ...missedRunGracePatch,
     capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
     creationSource: "mobile",
   };

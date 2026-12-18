@@ -129,6 +129,20 @@ vi.mock("../../components/ui/Notice", () => ({
   Notice: ({ message }: { readonly message: string }) => <div role="alert">{message}</div>,
 }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
+vi.mock("../../components/ui/SegmentedControl", () => ({
+  SegmentedControl: ({
+    options,
+    onSelect,
+  }: {
+    readonly options: readonly { readonly value: string; readonly label: string }[];
+    readonly onSelect: (value: string) => void;
+  }) =>
+    options.map(({ value, label }) => (
+      <button key={value} type="button" onClick={() => onSelect(value)}>
+        {label}
+      </button>
+    )),
+}));
 vi.mock("./components/SettingsScreen", () => ({ SettingsScreen: Children }));
 vi.mock("./components/SettingsSection", () => ({
   SettingsSection: ({

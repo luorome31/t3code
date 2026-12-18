@@ -1,11 +1,13 @@
-import type { NotificationResponse } from "expo-notifications";
+import type { Notification, NotificationResponse } from "expo-notifications";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { foregroundNotificationBehavior } from "./foregroundNotificationBehavior";
 import { consumeLastAgentNotificationResponse } from "./notificationResponseConsumer";
 
 import {
   extractAgentNotificationDeepLink,
   routeAgentNotificationResponseOnce,
+  threadDeepLinkOnScreen,
 } from "./notificationPayload";
 
 function responseWithData(data: Record<string, unknown>, identifier = "notification-1") {
@@ -100,7 +102,97 @@ describe("extractAgentNotificationDeepLink", () => {
     expect(
       extractAgentNotificationDeepLink(responseWithData({ deepLink: "/threads/env/thread?x=1" })),
     ).toBeNull();
+    expect(
+      extractAgentNotificationDeepLink(
+        responseWithData({ deepLink: "/settings/bots/env/bot?other=1" }),
+      ),
+    ).toBeNull();
     expect(extractAgentNotificationDeepLink({})).toBeNull();
+  });
+
+  it("normalizes personal and group bot item deep links with optional itemId", () => {
+    expect(
+      extractAgentNotificationDeepLink(
+        responseWithData({
+          deepLink: "/settings/bots/env 1/bot 1?itemId=item/1",
+          environmentId: "env 1",
+          threadId: "bot-item:item/1",
+        }),
+      ),
+    ).toBe("/settings/bots/env%201/bot%201?itemId=item%2F1");
+    expect(
+      extractAgentNotificationDeepLink(
+        responseWithData({
+          deepLink: "/settings/bot-groups/env-1/group-1?itemId=g-item-1",
+          environmentId: "env-1",
+          threadId: "bot-group-item:g-item-1",
+        }),
+      ),
+    ).toBe("/settings/bot-groups/env-1/group-1?itemId=g-item-1");
+    expect(
+      extractAgentNotificationDeepLink(
+        responseWithData({
+          deepLink: "/settings/bots/env-1/bot-1",
+        }),
+      ),
+    ).toBe("/settings/bots/env-1/bot-1");
+  });
+
+  it("never falls back to /threads for synthetic bot attention keys", () => {
+    expect(
+      extractAgentNotificationDeepLink(
+        responseWithData({
+          deepLink: "/inbox/env-1/personal/item-1",
+          environmentId: "env-1",
+          threadId: "bot-item:item-1",
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      extractAgentNotificationDeepLink(
+        responseWithData({
+          environmentId: "env-1",
+          threadId: "bot-group-item:item-2",
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      extractAgentNotificationDeepLink(
+        responseWithData({
+          deepLink: "/threads/env-1/bot-item:item-1",
+        }),
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("foregroundNotificationBehavior for bot attention screens", () => {
+  it("suppresses foreground banners when the target bot or group screen is on screen", () => {
+    const botScreen = threadDeepLinkOnScreen("/settings/bots/env-1/bot-1?itemId=other");
+    expect(botScreen).toBe("/settings/bots/env-1/bot-1");
+
+    const matching = responseWithData({
+      deepLink: "/settings/bots/env-1/bot-1?itemId=item-1",
+      environmentId: "env-1",
+      threadId: "bot-item:item-1",
+    }).notification as Notification;
+    const otherBot = responseWithData({
+      deepLink: "/settings/bots/env-1/bot-2?itemId=item-2",
+      environmentId: "env-1",
+      threadId: "bot-item:item-2",
+    }).notification as Notification;
+
+    expect(foregroundNotificationBehavior(matching, botScreen).shouldShowBanner).toBe(false);
+    expect(foregroundNotificationBehavior(otherBot, botScreen).shouldShowBanner).toBe(true);
+
+    const groupScreen = threadDeepLinkOnScreen("/settings/bot-groups/env-1/group-1");
+    expect(groupScreen).toBe("/settings/bot-groups/env-1/group-1");
+    const matchingGroup = responseWithData({
+      deepLink: "/settings/bot-groups/env-1/group-1?itemId=g-1",
+      environmentId: "env-1",
+      threadId: "bot-group-item:g-1",
+    }).notification as Notification;
+    expect(foregroundNotificationBehavior(matchingGroup, groupScreen).shouldShowBanner).toBe(false);
   });
 });
 

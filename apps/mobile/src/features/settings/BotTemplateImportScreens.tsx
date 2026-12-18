@@ -6,6 +6,8 @@ import {
   isBotError,
   AuthOrchestrationOperateScope,
   type BotImportApplyResult,
+  type BotImportConflictStrategy,
+  type BotImportEntryAction,
   type EnvironmentId,
   type ModelSelection,
   type ProjectId,
@@ -38,6 +40,7 @@ import { botProjectIdsForGroup, filterBotsByProject } from "./botsSettings.logic
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { scheduledTaskDefaultModel } from "./scheduledTaskDraft";
 import { formatScheduledTaskInterval } from "./scheduledTaskPresentation";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
@@ -63,6 +66,21 @@ const IMPORT_FILE_KIND_LABELS = {
   memory: msg("Memory", { $context: "bot import file kind" }),
   skill: msg("Skill", { $context: "bot import file kind" }),
 } as const;
+
+const IMPORT_ENTRY_ACTION_LABELS: Record<BotImportEntryAction, string> = {
+  add: msg("Add", { $context: "bot import entry action" }),
+  update: msg("Update", { $context: "bot import entry action" }),
+  unchanged: msg("Unchanged", { $context: "bot import entry action" }),
+  conflict: msg("Conflict", { $context: "bot import entry action" }),
+};
+
+const TEMPLATE_CATEGORY_LABELS: Readonly<Record<string, string>> = {
+  review: msg("Review", { $context: "bot template category" }),
+  release: msg("Release", { $context: "bot template category" }),
+  triage: msg("Triage", { $context: "bot template category" }),
+  development: msg("Development", { $context: "bot template category" }),
+  maintenance: msg("Maintenance", { $context: "bot template category" }),
+};
 
 const IMPORT_SKIP_REASON_LABELS: Readonly<Record<string, string>> = {
   credential_file_skipped: msg("Credentials skipped", { $context: "bot import skip reason" }),
@@ -211,6 +229,8 @@ export function SettingsBotTemplatesRouteScreen() {
   const [selectedProjectId, setSelectedProjectId] = useState<ProjectId | null>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [avatar, setAvatar] = useState("");
   const [selectedModel, setSelectedModel] = useState<ModelSelection | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -306,7 +326,7 @@ export function SettingsBotTemplatesRouteScreen() {
       requestId.current = { scope: filterScope, id: uuidv4() };
     }
     const input = botTemplateCreateInput(
-      { templateId: selectedTemplateId, name, projectId: activeProject.id },
+      { templateId: selectedTemplateId, name, slug, avatar, projectId: activeProject.id },
       activeModel,
       requestId.current.id,
     );
@@ -411,6 +431,36 @@ export function SettingsBotTemplatesRouteScreen() {
                 <Text className="text-sm text-foreground-muted">
                   <T>Defaults to the template name.</T>
                 </Text>
+                <Text className="mt-2 text-sm text-foreground-muted">
+                  <T>Slug (optional)</T>
+                </Text>
+                <AppTextInput
+                  accessibilityLabel={gt("Bot slug")}
+                  value={slug}
+                  editable={!saving}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  placeholder={gt("e.g. local-dev-maintainer")}
+                  onChangeText={(value) => {
+                    resetRequestId();
+                    setSlug(value);
+                  }}
+                />
+                <Text className="mt-2 text-sm text-foreground-muted">
+                  <T>Avatar (optional)</T>
+                </Text>
+                <AppTextInput
+                  accessibilityLabel={gt("Bot avatar")}
+                  value={avatar}
+                  editable={!saving}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  placeholder={selectedTemplate?.avatar ?? gt("Emoji or image URL")}
+                  onChangeText={(value) => {
+                    resetRequestId();
+                    setAvatar(value);
+                  }}
+                />
               </View>
               <SelectRow
                 borderTop
@@ -449,7 +499,15 @@ export function SettingsBotTemplatesRouteScreen() {
                       className="gap-2 border-t border-border-subtle px-4 py-3"
                     >
                       <Text className="text-base font-t3-medium text-foreground">
-                        {`${template.name} · ${gt("v{version}", { version: template.version })}`}
+                        {`${template.avatar ? `${template.avatar} ` : ""}${template.name} · ${gt("v{version}", { version: template.version })}${
+                          template.category
+                            ? ` · ${
+                                TEMPLATE_CATEGORY_LABELS[template.category]
+                                  ? m(TEMPLATE_CATEGORY_LABELS[template.category]!)
+                                  : template.category
+                              }`
+                            : ""
+                        }`}
                       </Text>
                       <Text className="text-sm text-foreground-muted">{template.description}</Text>
                       <Text className="text-sm text-foreground-muted">{template.purpose}</Text>
@@ -586,6 +644,7 @@ export function SettingsBotImportRouteScreen() {
   const [selectedBotId, setSelectedBotId] = useState<string | null>(null);
   const [path, setPath] = useState("");
   const [inspectedPath, setInspectedPath] = useState<string | null>(null);
+  const [conflictStrategy, setConflictStrategy] = useState<BotImportConflictStrategy>("keep_local");
   const [confirmed, setConfirmed] = useState(false);
   const [applying, setApplying] = useState(false);
   const [changed, setChanged] = useState(false);
@@ -625,10 +684,20 @@ export function SettingsBotImportRouteScreen() {
       ? null
       : serverEnvironment.botsImportInspect({
           environmentId,
-          input: { path: inspectedPath },
+          input: {
+            path: inspectedPath,
+            ...(activeBot ? { botId: activeBot.id } : {}),
+          },
         }),
   );
   const plan = inspectQuery.data;
+  const incremental = plan?.incremental;
+  const fileDiffByTargetPath = new Map(
+    (incremental?.files ?? []).map((entry) => [entry.targetPath, entry] as const),
+  );
+  const taskDiffByTitle = new Map(
+    (incremental?.tasks ?? []).map((entry) => [entry.title, entry] as const),
+  );
   const inspecting = inspectQuery.isPending;
   const trimmedPath = path.trim();
   const pathChanged = inspectedPath !== null && trimmedPath !== inspectedPath;
@@ -679,6 +748,7 @@ export function SettingsBotImportRouteScreen() {
         path: plan.sourcePath,
         confirmed: true,
         expectedPlanHash: plan.planHash,
+        ...(incremental ? { conflictStrategy } : {}),
       },
     });
     setApplying(false);
@@ -863,24 +933,29 @@ export function SettingsBotImportRouteScreen() {
                       <T>No files will be imported.</T>
                     </Text>
                   ) : (
-                    plan.files.map((file) => (
-                      <View
-                        key={file.targetPath}
-                        className="gap-1 rounded-2xl border border-border-subtle p-3"
-                      >
-                        <Text className="text-sm text-foreground">
-                          {`${m(IMPORT_FILE_KIND_LABELS[file.kind])} · ${file.targetPath}`}
-                        </Text>
-                        <Text className="text-sm text-foreground-muted">
-                          {`${file.sourcePath} · ${gt("{bytes} B", { bytes: file.bytes })}`}
-                        </Text>
-                        <ExpandableContent
-                          label={gt("Show file content")}
-                          expandedLabel={gt("Hide file content")}
-                          content={file.content}
-                        />
-                      </View>
-                    ))
+                    plan.files.map((file) => {
+                      const diff = fileDiffByTargetPath.get(file.targetPath);
+                      return (
+                        <View
+                          key={file.targetPath}
+                          className="gap-1 rounded-2xl border border-border-subtle p-3"
+                        >
+                          <Text className="text-sm text-foreground">
+                            {`${m(IMPORT_FILE_KIND_LABELS[file.kind])} · ${file.targetPath}${
+                              diff ? ` · ${m(IMPORT_ENTRY_ACTION_LABELS[diff.action])}` : ""
+                            }`}
+                          </Text>
+                          <Text className="text-sm text-foreground-muted">
+                            {`${file.sourcePath} · ${gt("{bytes} B", { bytes: file.bytes })}`}
+                          </Text>
+                          <ExpandableContent
+                            label={gt("Show file content")}
+                            expandedLabel={gt("Hide file content")}
+                            content={file.content}
+                          />
+                        </View>
+                      );
+                    })
                   )}
                 </View>
                 <View className="gap-2 border-t border-border-subtle px-4 py-3">
@@ -892,19 +967,27 @@ export function SettingsBotImportRouteScreen() {
                       <T>No tasks will be created.</T>
                     </Text>
                   ) : (
-                    botKeyedEntries(plan.tasks, (task) => task.title).map(({ key, item: task }) => (
-                      <View key={key} className="gap-1 rounded-2xl border border-border-subtle p-3">
-                        <Text className="text-sm text-foreground">{task.title}</Text>
-                        <Text className="text-sm text-foreground-muted">
-                          {`${templateScheduleLabel(task.schedule, gt, m, locale)} · ${gt("Paused")}`}
-                        </Text>
-                        <ExpandableContent
-                          label={gt("Show prompt")}
-                          expandedLabel={gt("Hide prompt")}
-                          content={task.prompt}
-                        />
-                      </View>
-                    ))
+                    botKeyedEntries(plan.tasks, (task) => task.title).map(({ key, item: task }) => {
+                      const diff = taskDiffByTitle.get(task.title);
+                      return (
+                        <View
+                          key={key}
+                          className="gap-1 rounded-2xl border border-border-subtle p-3"
+                        >
+                          <Text className="text-sm text-foreground">
+                            {`${task.title}${diff ? ` · ${m(IMPORT_ENTRY_ACTION_LABELS[diff.action])}` : ""}`}
+                          </Text>
+                          <Text className="text-sm text-foreground-muted">
+                            {`${templateScheduleLabel(task.schedule, gt, m, locale)} · ${gt("Paused")}`}
+                          </Text>
+                          <ExpandableContent
+                            label={gt("Show prompt")}
+                            expandedLabel={gt("Hide prompt")}
+                            content={task.prompt}
+                          />
+                        </View>
+                      );
+                    })
                   )}
                 </View>
                 {plan.skipped.length > 0 ? (
@@ -927,6 +1010,30 @@ export function SettingsBotImportRouteScreen() {
                         </Text>
                       </View>
                     ))}
+                  </View>
+                ) : null}
+                {incremental && incremental.isReimport ? (
+                  <View className="gap-2 border-t border-border-subtle px-4 py-3">
+                    <Text className="text-sm text-foreground-muted">
+                      <T>Conflict resolution</T>
+                    </Text>
+                    <SegmentedControl
+                      variant="card"
+                      options={[
+                        { value: "keep_local", label: gt("Keep local edits") },
+                        { value: "overwrite", label: gt("Overwrite local") },
+                      ]}
+                      selected={conflictStrategy}
+                      onSelect={(value) => setConflictStrategy(value as BotImportConflictStrategy)}
+                    />
+                    {incremental.hasConflicts ? (
+                      <Text className="text-xs text-foreground-muted">
+                        <T>
+                          Some files or tasks were edited locally since the last import. Keep local
+                          edits is selected by default.
+                        </T>
+                      </Text>
+                    ) : null}
                   </View>
                 ) : null}
                 {nothingToApply ? (

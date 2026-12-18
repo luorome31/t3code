@@ -9,5 +9,6 @@ export type BotGroupRoutes = {
   SettingsBotGroupWorkspace: {
     readonly environmentId: EnvironmentId;
     readonly groupId: BotGroupId;
+    readonly itemId?: string;
   };
 };

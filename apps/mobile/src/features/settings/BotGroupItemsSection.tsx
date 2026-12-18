@@ -1,7 +1,13 @@
 import {
+  botGroupItemApprovalReplyInput,
   botGroupItemReplyInput,
+  botGroupItemResumeInput,
+  botGroupItemUserInputReplyInput,
   botGroupItemsForRoom,
   botGroupMemberNameMap,
+  botItemCanResume,
+  botItemHasLiveRuntimeRequest,
+  botItemHasStaleRuntimeRequest,
   botItemIsTerminal,
   botItemStatusTransitions,
 } from "@t3tools/client-runtime/bots";
@@ -29,6 +35,8 @@ import {
   type BotGroupRoomId,
   type BotItemStatus,
   type EnvironmentId,
+  type ProviderApprovalDecision,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
@@ -108,6 +116,8 @@ export function BotGroupItemsSection({
   bots,
   rooms,
   selectedRoomId,
+  focusedItemId,
+  onOpenThread,
 }: {
   readonly environmentId: EnvironmentId;
   readonly groupId: BotGroupId;
@@ -115,6 +125,8 @@ export function BotGroupItemsSection({
   readonly bots: ReadonlyArray<Bot>;
   readonly rooms: ReadonlyArray<BotGroupRoom>;
   readonly selectedRoomId: BotGroupRoomId | null;
+  readonly focusedItemId?: string | undefined;
+  readonly onOpenThread?: (threadId: ThreadId) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -148,6 +160,11 @@ export function BotGroupItemsSection({
   const replyRequestRef = useRef(new Map<string, string>());
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [replyDrafts, setReplyDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [declineFeedback, setDeclineFeedback] = useState<Readonly<Record<string, string>>>({});
+  const [userInputDrafts, setUserInputDrafts] = useState<
+    Readonly<Record<string, Readonly<Record<string, string>>>>
+  >({});
   const [editor, setEditor] = useState<
     | { readonly kind: "item"; readonly item: BotGroupItem | null }
     | { readonly kind: "handoff"; readonly item: BotGroupItem }
@@ -243,6 +260,106 @@ export function BotGroupItemsSection({
       return;
     }
     replyRequestRef.current.delete(key);
+    setReplyDrafts((current) => {
+      if (!(item.id in current)) return current;
+      const next = { ...current };
+      delete next[item.id];
+      return next;
+    });
+  };
+
+  const replyApproval = async (
+    item: BotGroupItem,
+    decision: ProviderApprovalDecision,
+    feedback?: string,
+  ) => {
+    if (!guard(canEdit)) return;
+    setBusyKey(`item:${item.id}`);
+    setActionError(null);
+    const trimmedFeedback = decision === "decline" ? feedback?.trim() : undefined;
+    const key = `${item.id}:approval:${decision}:${trimmedFeedback ?? ""}`;
+    const requestId = replyRequestRef.current.get(key) ?? uuidv4();
+    replyRequestRef.current.set(key, requestId);
+    const result = await replyItem({
+      environmentId,
+      input: botGroupItemApprovalReplyInput(item.id, decision, {
+        text: trimmedFeedback,
+        clientRequestId: requestId,
+      }),
+    });
+    setBusyKey(null);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        setActionError(describeFailure(squashAtomCommandFailure(result), m));
+      }
+      return;
+    }
+    replyRequestRef.current.delete(key);
+    setDeclineFeedback((current) => {
+      if (!(item.id in current)) return current;
+      const next = { ...current };
+      delete next[item.id];
+      return next;
+    });
+  };
+
+  const replyUserInput = async (item: BotGroupItem) => {
+    if (!guard(canEdit)) return;
+    const questions = item.userInputQuestions ?? [];
+    const draftAnswers = userInputDrafts[item.id] ?? {};
+    const answers: Record<string, string> = {};
+    for (const question of questions) {
+      const value = (draftAnswers[question.id] ?? "").trim();
+      if (value.length === 0) {
+        setActionError(gt("Answer all required questions before submitting."));
+        return;
+      }
+      answers[question.id] = value;
+    }
+    setBusyKey(`item:${item.id}`);
+    setActionError(null);
+    const key = `${item.id}:user_input:${JSON.stringify(answers)}`;
+    const requestId = replyRequestRef.current.get(key) ?? uuidv4();
+    replyRequestRef.current.set(key, requestId);
+    const result = await replyItem({
+      environmentId,
+      input: botGroupItemUserInputReplyInput(item.id, answers, { clientRequestId: requestId }),
+    });
+    setBusyKey(null);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        setActionError(describeFailure(squashAtomCommandFailure(result), m));
+      }
+      return;
+    }
+    replyRequestRef.current.delete(key);
+    setUserInputDrafts((current) => {
+      if (!(item.id in current)) return current;
+      const next = { ...current };
+      delete next[item.id];
+      return next;
+    });
+  };
+
+  const resume = async (item: BotGroupItem) => {
+    if (!guard(canEdit)) return;
+    setBusyKey(`item:${item.id}`);
+    setActionError(null);
+    const key = `${item.id}:resume`;
+    const requestId = replyRequestRef.current.get(key) ?? uuidv4();
+    replyRequestRef.current.set(key, requestId);
+    const result = await replyItem({
+      environmentId,
+      input: botGroupItemResumeInput(item.id, { clientRequestId: requestId }),
+    });
+    setBusyKey(null);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        setActionError(describeFailure(squashAtomCommandFailure(result), m));
+      }
+      return;
+    }
+    replyRequestRef.current.delete(key);
   };
 
   const confirmHandoff = async (
@@ -283,12 +400,38 @@ export function BotGroupItemsSection({
     >
       {sectionItems.map((item) => {
         const terminal = botItemIsTerminal(item);
-        const handoffTargets = botGroupItemHandoffTargets(item, members);
+        const hasLiveRequest = botItemHasLiveRuntimeRequest(item);
+        const hasStaleRequest = botItemHasStaleRuntimeRequest(item);
+        const canResumeItem = botItemCanResume(item);
+        const targetThreadId = item.runtimeRequestThreadId ?? item.sourceThreadId ?? null;
+        const handoffTargets = hasLiveRequest ? [] : botGroupItemHandoffTargets(item, members);
         const handoffs = handoffsByItem.get(item.id) ?? [];
         const busy = busyKey !== null;
+        const focused = focusedItemId !== undefined && item.id === focusedItemId;
+        const itemReplyDraft = replyDrafts[item.id] ?? "";
+        const itemDeclineFeedback = declineFeedback[item.id] ?? "";
+        const itemQuestionAnswers = userInputDrafts[item.id] ?? {};
+        const isManualWaiting =
+          !hasLiveRequest &&
+          !hasStaleRequest &&
+          (item.status === "needs_you" || item.status === "waiting");
         return (
-          <View key={item.id} className="gap-2 border-t border-border-subtle px-4 py-3">
-            <Text className="text-base font-t3-medium text-foreground">{item.title}</Text>
+          <View
+            key={item.id}
+            className={
+              focused
+                ? "gap-2 border-t border-l-2 border-t-border-subtle border-l-primary bg-primary/5 px-4 py-3"
+                : "gap-2 border-t border-border-subtle px-4 py-3"
+            }
+          >
+            <View className="flex-row items-center justify-between gap-2">
+              <Text className="flex-1 text-base font-t3-medium text-foreground">{item.title}</Text>
+              {focused ? (
+                <Text className="text-xs font-t3-semibold text-primary">
+                  <T>Focused</T>
+                </Text>
+              ) : null}
+            </View>
             <Text className="text-sm text-foreground-muted">
               {`${m(GROUP_ITEM_STATUS_LABELS[item.status])} · ${assigneeName(item.assignee)} · ${roomName(item.roomId)}`}
             </Text>
@@ -300,7 +443,116 @@ export function BotGroupItemsSection({
             {item.waitingReason ? (
               <Text className="text-sm text-foreground">{item.waitingReason}</Text>
             ) : null}
-            {item.suggestedReplies.length > 0 ? (
+            {hasLiveRequest ? (
+              <View className="gap-2 rounded-xl border border-border-subtle bg-subtle/40 p-3">
+                {item.requestPrompt ? (
+                  <Text className="text-sm text-foreground">{item.requestPrompt}</Text>
+                ) : null}
+                {item.requestKind === "approval" &&
+                item.approvalOptions &&
+                item.approvalOptions.length > 0 ? (
+                  <>
+                    {item.approvalSupportsFeedback === true ? (
+                      <AppTextInput
+                        accessibilityLabel={gt("Decline feedback for {title}", {
+                          title: item.title,
+                        })}
+                        value={itemDeclineFeedback}
+                        editable={canEdit && !busy}
+                        placeholder={gt("Optional feedback if declining…")}
+                        onChangeText={(value) =>
+                          setDeclineFeedback((current) => ({ ...current, [item.id]: value }))
+                        }
+                      />
+                    ) : null}
+                    <View className="flex-row flex-wrap gap-2">
+                      {item.approvalOptions.map((option) => (
+                        <Button
+                          key={option.decision}
+                          size="compact"
+                          tone={option.decision === "decline" ? "danger" : undefined}
+                          label={option.label}
+                          disabled={!canEdit || busy}
+                          onPress={() =>
+                            void replyApproval(item, option.decision, itemDeclineFeedback)
+                          }
+                        />
+                      ))}
+                    </View>
+                  </>
+                ) : null}
+                {item.requestKind === "user_input" &&
+                item.userInputQuestions &&
+                item.userInputQuestions.length > 0 ? (
+                  <View className="gap-2">
+                    {item.userInputQuestions.map((question) => {
+                      const value = itemQuestionAnswers[question.id] ?? "";
+                      return (
+                        <View key={question.id} className="gap-1.5">
+                          <Text className="text-sm font-t3-medium text-foreground">
+                            {question.question}
+                          </Text>
+                          {question.options && question.options.length > 0 ? (
+                            <View className="flex-row flex-wrap gap-2">
+                              {question.options.map((option) => (
+                                <Button
+                                  key={option.label}
+                                  size="compact"
+                                  tone={value === option.label ? "primary" : undefined}
+                                  label={option.label}
+                                  disabled={!canEdit || busy}
+                                  onPress={() =>
+                                    setUserInputDrafts((current) => ({
+                                      ...current,
+                                      [item.id]: {
+                                        ...current[item.id],
+                                        [question.id]: option.label,
+                                      },
+                                    }))
+                                  }
+                                />
+                              ))}
+                            </View>
+                          ) : null}
+                          <AppTextInput
+                            accessibilityLabel={gt("Answer for {question}", {
+                              question: question.header || question.question,
+                            })}
+                            value={value}
+                            editable={canEdit && !busy}
+                            placeholder={gt("Enter your answer…")}
+                            onChangeText={(next) =>
+                              setUserInputDrafts((current) => ({
+                                ...current,
+                                [item.id]: {
+                                  ...current[item.id],
+                                  [question.id]: next,
+                                },
+                              }))
+                            }
+                          />
+                        </View>
+                      );
+                    })}
+                    <Button
+                      size="compact"
+                      tone="primary"
+                      label={gt("Submit answers")}
+                      disabled={!canEdit || busy}
+                      onPress={() => void replyUserInput(item)}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+            {hasStaleRequest ? (
+              <Notice
+                message={gt(
+                  "This runtime request is no longer active. Open the thread or resume to continue.",
+                )}
+              />
+            ) : null}
+            {!hasLiveRequest && !hasStaleRequest && item.suggestedReplies.length > 0 ? (
               <View className="flex-row flex-wrap gap-2">
                 {botKeyedEntries(item.suggestedReplies, (suggestedReply) => suggestedReply).map(
                   ({ key, item: suggestedReply }) => (
@@ -313,6 +565,28 @@ export function BotGroupItemsSection({
                     />
                   ),
                 )}
+              </View>
+            ) : null}
+            {isManualWaiting ? (
+              <View className="gap-2">
+                <AppTextInput
+                  accessibilityLabel={gt("Reply to {title}", { title: item.title })}
+                  value={itemReplyDraft}
+                  editable={canEdit && !busy}
+                  placeholder={gt("Write a reply…")}
+                  onChangeText={(value) =>
+                    setReplyDrafts((current) => ({ ...current, [item.id]: value }))
+                  }
+                />
+                {itemReplyDraft.trim().length > 0 ? (
+                  <Button
+                    size="compact"
+                    tone="primary"
+                    label={gt("Send reply")}
+                    disabled={!canEdit || busy}
+                    onPress={() => void reply(item, itemReplyDraft)}
+                  />
+                ) : null}
               </View>
             ) : null}
             {handoffs.length > 0 ? (
@@ -328,6 +602,14 @@ export function BotGroupItemsSection({
               </View>
             ) : null}
             <View className="flex-row flex-wrap gap-2">
+              {targetThreadId && onOpenThread ? (
+                <Button
+                  size="compact"
+                  label={gt("View thread")}
+                  disabled={busy}
+                  onPress={() => onOpenThread(targetThreadId)}
+                />
+              ) : null}
               <Button
                 size="compact"
                 label={gt("Edit")}
@@ -345,7 +627,16 @@ export function BotGroupItemsSection({
                 />
               ) : (
                 <>
-                  {item.status !== "in_progress" ? (
+                  {(item.status === "waiting" || item.status === "needs_you") && canResumeItem ? (
+                    <Button
+                      size="compact"
+                      label={gt("Resume")}
+                      accessibilityLabel={gt("Resume {name}", { name: item.title })}
+                      disabled={!canEdit || busy}
+                      onPress={() => void resume(item)}
+                    />
+                  ) : null}
+                  {item.status !== "in_progress" && !hasLiveRequest ? (
                     <Button
                       size="compact"
                       label={gt("Mark in progress")}

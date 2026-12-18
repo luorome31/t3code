@@ -1,6 +1,10 @@
 import { botGroupMemberExecutionStates, botGroupMemberNameMap } from "@t3tools/client-runtime/bots";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { scheduledTaskPrecheckSupported } from "@t3tools/client-runtime/scheduled-task-capabilities";
+import {
+  scheduledTaskMissedRunGraceSupported,
+  scheduledTaskPrecheckSupported,
+  scheduledTaskSkipPrecheckSupported,
+} from "@t3tools/client-runtime/scheduled-task-capabilities";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -21,6 +25,7 @@ import {
   type BotGroupRoomId,
   type BotId,
   type EnvironmentId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -40,6 +45,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { BotGroupAutomationsSection } from "./BotGroupAutomationsSection";
 import type { BotGroupRoutes } from "./botGroupRoutes";
 import {
@@ -85,13 +91,15 @@ export function SettingsBotGroupWorkspaceRouteScreen({
 }: StaticScreenProps<{
   readonly environmentId: EnvironmentId;
   readonly groupId: BotGroupId;
+  readonly itemId?: string;
 }>) {
-  const { environmentId, groupId } = route.params;
+  const { environmentId, groupId, itemId } = route.params;
   return (
     <BotGroupWorkspace
-      key={`${environmentId}:${groupId}`}
+      key={`${environmentId}:${groupId}:${itemId ?? ""}`}
       environmentId={environmentId}
       groupId={groupId}
+      focusedItemId={itemId}
     />
   );
 }
@@ -99,20 +107,29 @@ export function SettingsBotGroupWorkspaceRouteScreen({
 function BotGroupWorkspace({
   environmentId,
   groupId,
+  focusedItemId,
 }: {
   readonly environmentId: EnvironmentId;
   readonly groupId: BotGroupId;
+  readonly focusedItemId?: string | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<BotGroupWorkspaceNavigation>();
+  const selectDetail = useSelectWorkspaceDetail();
   const { availableTargets } = useSettingsEnvironmentFilter();
   const target = availableTargets.find((entry) => entry.environmentId === environmentId);
   const environmentAvailable = target !== undefined;
   const offersOnce = target?.serverConfig.environment.capabilities.oneTimeSchedules === true;
   const offersPrecheck = scheduledTaskPrecheckSupported(
+    target?.serverConfig.environment.capabilities,
+  );
+  const offersMissedRunGrace = scheduledTaskMissedRunGraceSupported(
+    target?.serverConfig.environment.capabilities,
+  );
+  const offersSkipPrecheck = scheduledTaskSkipPrecheckSupported(
     target?.serverConfig.environment.capabilities,
   );
   const groupQuery = useEnvironmentQuery(
@@ -153,7 +170,7 @@ function BotGroupWorkspace({
     label: "bot group message send",
     reportFailure: false,
   });
-  const [tab, setTab] = useState<WorkspaceTab>("room");
+  const [tab, setTab] = useState<WorkspaceTab>(focusedItemId ? "items" : "room");
   const [selectedRoomKey, setSelectedRoomKey] = useState<string | null>(null);
   const [addingMember, setAddingMember] = useState(false);
   const [memberBusyId, setMemberBusyId] = useState<string | null>(null);
@@ -197,6 +214,15 @@ function BotGroupWorkspace({
     memberIds,
     selectedRoomView?.memberStates ?? [],
   );
+  const openThread = (threadId: ThreadId) => {
+    selectDetail({
+      name: "Thread",
+      params: {
+        environmentId: String(environmentId),
+        threadId: String(threadId),
+      },
+    });
+  };
   const memberNames = botGroupMemberNameMap(members, botsQuery.data?.bots ?? []);
   const memberName = (botId: BotId): string => memberNames.get(botId) ?? botId;
   const mentionPreview = botGroupMessageMentionIds(messageText, members, explicitMentionIds);
@@ -627,7 +653,10 @@ function BotGroupWorkspace({
                         </Text>
                       ) : (
                         roomMessages.map((message) => {
-                          const deliveries = deliveriesByMessage[message.id] ?? [];
+                          const deliveries =
+                            message.deliveries && message.deliveries.length > 0
+                              ? message.deliveries
+                              : (deliveriesByMessage[message.id] ?? []);
                           const sender =
                             message.senderKind === "user"
                               ? gt("You")
@@ -637,20 +666,54 @@ function BotGroupWorkspace({
                           const targetOnlyIds = message.targetBotIds.filter(
                             (id) => !message.mentionBotIds.includes(id),
                           );
+                          const sourceBadge =
+                            message.sourceKind === "automation"
+                              ? gt("Automation")
+                              : message.sourceKind === "reply"
+                                ? gt("Reply")
+                                : message.sourceKind === "handoff"
+                                  ? gt("Handoff")
+                                  : null;
                           return (
                             <View
                               key={message.id}
                               className="gap-1 border-t border-border-subtle px-4 py-3"
                             >
                               <View className="flex-row items-center justify-between gap-2">
-                                <Text className="text-sm font-t3-medium text-foreground">
-                                  {sender}
-                                </Text>
+                                <View className="flex-row flex-wrap items-center gap-1.5">
+                                  <Text className="text-sm font-t3-medium text-foreground">
+                                    {sender}
+                                  </Text>
+                                  {sourceBadge ? (
+                                    <Text className="text-xs text-foreground-muted">
+                                      {`· ${sourceBadge}`}
+                                    </Text>
+                                  ) : null}
+                                  {message.status ? (
+                                    <Text className="text-xs text-foreground-muted">
+                                      {`· ${m(GROUP_RUN_STATUS_LABELS[message.status])}`}
+                                    </Text>
+                                  ) : null}
+                                </View>
                                 <Text className="text-sm text-foreground-muted">
                                   {dateFormat.format(new Date(message.createdAt))}
                                 </Text>
                               </View>
                               <Text className="text-base text-foreground">{message.text}</Text>
+                              {message.error ? (
+                                <Text className="text-sm text-danger-foreground">
+                                  {message.error}
+                                </Text>
+                              ) : null}
+                              {message.sourceThreadId ? (
+                                <View className="flex-row flex-wrap gap-2">
+                                  <Button
+                                    size="compact"
+                                    label={gt("Open thread")}
+                                    onPress={() => openThread(message.sourceThreadId!)}
+                                  />
+                                </View>
+                              ) : null}
                               {message.mentionBotIds.length > 0 ||
                               message.targetBotIds.length > 0 ||
                               message.senderKind === "user" ? (
@@ -694,7 +757,7 @@ function BotGroupWorkspace({
                                           delivery.delivery
                                             ? m(GROUP_DELIVERY_LABELS[delivery.delivery])
                                             : m(GROUP_RUN_STATUS_LABELS[delivery.status])
-                                        }`}
+                                        }${delivery.error ? ` (${delivery.error})` : ""}`}
                                       </Text>
                                     </View>
                                   ))}
@@ -769,6 +832,8 @@ function BotGroupWorkspace({
                 bots={botsQuery.data?.bots ?? []}
                 rooms={rooms}
                 selectedRoomId={selectedRoom?.id ?? null}
+                focusedItemId={focusedItemId}
+                onOpenThread={openThread}
               />
             ) : null}
             {tab === "automations" ? (
@@ -781,6 +846,8 @@ function BotGroupWorkspace({
                 selectedRoomId={selectedRoom?.id ?? null}
                 offersOnce={offersOnce}
                 offersPrecheck={offersPrecheck}
+                offersMissedRunGrace={offersMissedRunGrace}
+                offersSkipPrecheck={offersSkipPrecheck}
                 onEditWebhookTask={(task) => {
                   startScheduledTaskEditor({
                     environmentId,
@@ -890,7 +957,7 @@ function BotGroupRoomForm({
       </Text>
       <View className="flex-row flex-wrap gap-2">
         <SettingsChoiceChip
-          label={gt("Use group or bot setting")}
+          label={gt("Inherit (default steer)")}
           selected={draft.followUpPolicy === "inherit"}
           disabled={saving}
           onPress={() => update({ followUpPolicy: "inherit" })}

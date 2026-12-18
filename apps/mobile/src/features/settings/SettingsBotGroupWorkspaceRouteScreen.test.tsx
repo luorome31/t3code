@@ -195,6 +195,9 @@ vi.mock("../../components/ui/Notice", () => ({
   Notice: ({ message }: { readonly message: string }) => <div role="alert">{message}</div>,
 }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
+vi.mock("../layout/workspace/useSelectWorkspaceDetail", () => ({
+  useSelectWorkspaceDetail: () => vi.fn(),
+}));
 vi.mock("../../components/ui/SegmentedControl", () => ({
   SegmentedControl: ({
     options,

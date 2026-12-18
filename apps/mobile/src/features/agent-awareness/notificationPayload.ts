@@ -34,11 +34,21 @@ function identifierFromNotificationResponse(response: unknown): string | null {
   return typeof identifier === "string" ? identifier : null;
 }
 
+const SYNTHETIC_BOT_ATTENTION_PREFIXES = ["bot-item:", "bot-group-item:"] as const;
+
+function isSyntheticBotAttentionThreadId(threadId: string): boolean {
+  return SYNTHETIC_BOT_ATTENTION_PREFIXES.some((prefix) => threadId.startsWith(prefix));
+}
+
 function encodeThreadDeepLink(input: {
   readonly environmentId: string;
   readonly threadId: string;
 }): string | null {
-  if (input.environmentId.length === 0 || input.threadId.length === 0) {
+  if (
+    input.environmentId.length === 0 ||
+    input.threadId.length === 0 ||
+    isSyntheticBotAttentionThreadId(input.threadId)
+  ) {
     return null;
   }
   try {
@@ -48,16 +58,28 @@ function encodeThreadDeepLink(input: {
   }
 }
 
-function normalizeThreadDeepLink(value: string): string | null {
+function encodeBotAttentionDeepLink(input: {
+  readonly kind: "bots" | "bot-groups";
+  readonly environmentId: string;
+  readonly ownerId: string;
+  readonly itemId?: string | undefined;
+}): string | null {
   if (
-    value.trim() !== value ||
-    value.startsWith("//") ||
-    value.includes("?") ||
-    value.includes("#")
+    input.environmentId.length === 0 ||
+    input.ownerId.length === 0 ||
+    (input.itemId !== undefined && input.itemId.length === 0)
   ) {
     return null;
   }
+  try {
+    const base = `/settings/${input.kind}/${encodeURIComponent(input.environmentId)}/${encodeURIComponent(input.ownerId)}`;
+    return input.itemId === undefined ? base : `${base}?itemId=${encodeURIComponent(input.itemId)}`;
+  } catch {
+    return null;
+  }
+}
 
+function normalizeThreadDeepLink(value: string): string | null {
   const parts = value.split("/");
   if (parts.length !== 4 || parts[0] !== "" || parts[1] !== "threads") {
     return null;
@@ -73,19 +95,78 @@ function normalizeThreadDeepLink(value: string): string | null {
   }
 }
 
-export function threadDeepLinkOnScreen(pathname: string): string | null {
-  const match = /^\/threads\/([^/]+)\/([^/]+)(?:\/|$)/.exec(pathname);
-  if (!match?.[1] || !match[2]) {
+function normalizeBotAttentionDeepLink(pathname: string, query: string | undefined): string | null {
+  const parts = pathname.split("/");
+  if (
+    parts.length !== 5 ||
+    parts[0] !== "" ||
+    parts[1] !== "settings" ||
+    (parts[2] !== "bots" && parts[2] !== "bot-groups")
+  ) {
     return null;
   }
-  return `/threads/${match[1]}/${match[2]}`;
+
+  let itemId: string | undefined;
+  if (query !== undefined) {
+    const params = new URLSearchParams(query);
+    const entries = [...params.entries()];
+    if (entries.length !== 1 || entries[0]?.[0] !== "itemId" || entries[0][1].length === 0) {
+      return null;
+    }
+    itemId = entries[0][1];
+  }
+
+  try {
+    return encodeBotAttentionDeepLink({
+      kind: parts[2],
+      environmentId: decodeURIComponent(parts[3] ?? ""),
+      ownerId: decodeURIComponent(parts[4] ?? ""),
+      itemId,
+    });
+  } catch {
+    return null;
+  }
+}
+
+function normalizeAgentNotificationDeepLink(value: string): string | null {
+  if (value.trim() !== value || value.startsWith("//") || value.includes("#")) {
+    return null;
+  }
+  const queryIndex = value.indexOf("?");
+  const pathname = queryIndex >= 0 ? value.slice(0, queryIndex) : value;
+  const query = queryIndex >= 0 ? value.slice(queryIndex + 1) : undefined;
+  if (pathname.startsWith("/threads/")) {
+    return query === undefined ? normalizeThreadDeepLink(pathname) : null;
+  }
+  if (pathname.startsWith("/settings/bots/") || pathname.startsWith("/settings/bot-groups/")) {
+    return normalizeBotAttentionDeepLink(pathname, query);
+  }
+  return null;
+}
+
+export function deepLinkScreenPath(deepLink: string): string {
+  const queryIndex = deepLink.indexOf("?");
+  return queryIndex >= 0 ? deepLink.slice(0, queryIndex) : deepLink;
+}
+
+export function threadDeepLinkOnScreen(pathname: string): string | null {
+  const screenPath = deepLinkScreenPath(pathname);
+  const threadMatch = /^\/threads\/([^/]+)\/([^/]+)(?:\/|$)/.exec(screenPath);
+  if (threadMatch?.[1] && threadMatch[2]) {
+    return `/threads/${threadMatch[1]}/${threadMatch[2]}`;
+  }
+  const botMatch = /^\/settings\/(bots|bot-groups)\/([^/]+)\/([^/]+)(?:\/|$)/.exec(screenPath);
+  if (botMatch?.[1] && botMatch[2] && botMatch[3]) {
+    return `/settings/${botMatch[1]}/${botMatch[2]}/${botMatch[3]}`;
+  }
+  return null;
 }
 
 export function extractAgentNotificationDeepLink(response: unknown): string | null {
   const data = dataFromNotificationResponse(response);
   const deepLink = data?.deepLink;
   if (typeof deepLink === "string") {
-    const normalizedDeepLink = normalizeThreadDeepLink(deepLink);
+    const normalizedDeepLink = normalizeAgentNotificationDeepLink(deepLink);
     if (normalizedDeepLink) {
       return normalizedDeepLink;
     }

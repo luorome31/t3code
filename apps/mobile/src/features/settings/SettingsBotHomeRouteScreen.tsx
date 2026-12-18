@@ -1,26 +1,31 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { SCHEDULED_TASK_CLIENT_CAPABILITIES } from "@t3tools/client-runtime/scheduled-task-capabilities";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
+  BotId,
+  EnvironmentId,
+  type Bot,
   type BotHomeFile,
   type BotHomeFileKind,
   type BotHomeFileRevision,
-  type BotId,
   type BotSendMode,
   type BotSendResult,
   type BotThreadAssociation,
-  type EnvironmentId,
+  type ThreadId,
 } from "@t3tools/contracts";
-import type { StaticScreenProps } from "@react-navigation/native";
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AppBar } from "../../components/ui/AppBar";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
@@ -28,11 +33,23 @@ import { Notice } from "../../components/ui/Notice";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { uuidv4 } from "../../lib/uuid";
-import { useThreadShells } from "../../state/entities";
+import { useProjects, useThreadShells } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useWorkspaceEnvironments } from "../../state/workspace";
+import { BotAvatarBadge } from "../bots/BotAvatarBadge";
+import { buildBotFirstChatPrompts, deriveBotHomeWorkSummary } from "../bots/botHome.logic";
+import {
+  botRuntimeModeLabel,
+  botWorkspaceBoundaryHint,
+  botWorkspaceStrategyLabel,
+  readBotAvatar,
+  readBotSlug,
+  resolveMobileBotFollowUpPolicy,
+} from "../bots/botPresentation";
+import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
@@ -63,8 +80,8 @@ import {
 
 const SEND_MODES = [
   "auto",
-  "queue",
   "steer",
+  "queue",
   "restart",
 ] as const satisfies ReadonlyArray<BotSendMode>;
 
@@ -94,97 +111,459 @@ const REVISION_SOURCE_LABELS: Record<BotHomeFileRevision["source"], string> = {
 
 const MAX_SHOWN_REVISIONS = 10;
 
+export function BotHomeRouteScreen({
+  route,
+}: StaticScreenProps<{
+  readonly environmentId: string;
+  readonly botId: string;
+  readonly itemId?: string;
+}>) {
+  const environmentId = EnvironmentId.make(route.params.environmentId);
+  const botId = BotId.make(route.params.botId);
+  return (
+    <BotHome
+      key={`${environmentId}:${botId}`}
+      environmentId={environmentId}
+      botId={botId}
+      focusedItemId={route.params.itemId}
+      presentation="workspace"
+    />
+  );
+}
+
 export function SettingsBotHomeRouteScreen({
   route,
 }: StaticScreenProps<{
   readonly environmentId: EnvironmentId;
   readonly botId: BotId;
+  readonly itemId?: string;
 }>) {
-  const { environmentId, botId } = route.params;
-  return <BotHome key={`${environmentId}:${botId}`} environmentId={environmentId} botId={botId} />;
+  const { environmentId, botId, itemId } = route.params;
+  return (
+    <BotHome
+      key={`${environmentId}:${botId}`}
+      environmentId={environmentId}
+      botId={botId}
+      focusedItemId={itemId}
+      presentation="settings"
+    />
+  );
 }
 
 function BotHome({
   environmentId,
   botId,
+  focusedItemId,
+  presentation,
 }: {
   readonly environmentId: EnvironmentId;
   readonly botId: BotId;
+  readonly focusedItemId?: string | undefined;
+  readonly presentation: "workspace" | "settings";
 }) {
   const gt = useGT();
+  const m = useMessages();
   const insets = useSafeAreaInsets();
+  const navigation = useNavigation();
+  const goBack = useWorkspaceBackNavigation();
+  const selectDetail = useSelectWorkspaceDetail();
   const { availableTargets } = useSettingsEnvironmentFilter();
-  const environmentAvailable = availableTargets.some(
-    (target) => target.environmentId === environmentId,
-  );
+  const workspaceEnvironments = useWorkspaceEnvironments();
+  const environmentAvailable =
+    availableTargets.some((target) => target.environmentId === environmentId) ||
+    workspaceEnvironments.some(
+      (entry) => entry.environmentId === environmentId && entry.connectionState === "connected",
+    );
   const botQuery = useEnvironmentQuery(
     serverEnvironment.botGet({ environmentId, input: { botId } }),
   );
+  const itemsQuery = useEnvironmentQuery(
+    serverEnvironment.botItemsLive({ environmentId, input: { botId } }),
+  );
+  const runsQuery = useEnvironmentQuery(
+    serverEnvironment.botRunsLive({ environmentId, input: { botId, limit: 20 } }),
+  );
+  const suggestionsQuery = useEnvironmentQuery(
+    serverEnvironment.botsSuggestionsSubscribe({ environmentId, input: { botId } }),
+  );
+  const tasksQuery = useEnvironmentQuery(
+    serverEnvironment.scheduledTasksLive({
+      environmentId,
+      input: { capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+    }),
+  );
+  const projects = useProjects();
+  const [configExpanded, setConfigExpanded] = useState(presentation === "settings");
+
   const data = botQuery.data;
-  const title = data ? gt("Bot home · {name}", { name: data.bot.name }) : gt("Bot home");
+  const bot = data?.bot ?? null;
+  const project = bot
+    ? projects.find(
+        (entry) => entry.environmentId === environmentId && entry.id === bot.homeProjectId,
+      )
+    : undefined;
+  const title = bot ? bot.name : gt("Bot home");
+  const avatar = readBotAvatar(bot);
+  const slug = readBotSlug(bot);
+  const workSummary = data
+    ? deriveBotHomeWorkSummary({
+        bot: data.bot,
+        associations: data.threads,
+        items: itemsQuery.data?.items ?? [],
+        runs: runsQuery.data?.runs ?? [],
+        suggestions: suggestionsQuery.data?.suggestions ?? [],
+        tasks: tasksQuery.data?.tasks ?? [],
+      })
+    : null;
+
+  const openThread = (threadId: ThreadId) => {
+    selectDetail({
+      name: "Thread",
+      params: {
+        environmentId: String(environmentId),
+        threadId: String(threadId),
+      },
+    });
+  };
+
+  const openEditor = () => {
+    navigation.navigate("BotEditor", {
+      environmentId: String(environmentId),
+      botId: String(botId),
+    });
+  };
+
+  const body = (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      contentInsetAdjustmentBehavior="automatic"
+      className="flex-1"
+      contentContainerClassName="gap-5 px-5 pt-4"
+      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 24 }}
+    >
+      {!environmentAvailable ? (
+        <Text className="px-2 text-base text-foreground-muted">
+          <T>This environment is disconnected. Reconnect to view this bot.</T>
+        </Text>
+      ) : botQuery.error ? (
+        <Text className="px-2 text-base text-danger-foreground">{botQuery.error}</Text>
+      ) : !data || !workSummary ? (
+        <Text className="px-2 text-base text-foreground-muted">
+          <T>Loading bot…</T>
+        </Text>
+      ) : (
+        <>
+          <BotWorkHeaderCard
+            bot={data.bot}
+            avatar={avatar}
+            slug={slug}
+            projectTitle={project?.title ?? null}
+            homeThreadId={workSummary.homeThreadId}
+            onOpenChat={() => {
+              if (workSummary.homeThreadId) openThread(workSummary.homeThreadId);
+            }}
+            onEdit={openEditor}
+          />
+
+          <BotPrioritySummaryStrip summary={workSummary} />
+
+          <BotHomeChatSection
+            environmentId={environmentId}
+            bot={data.bot}
+            projectTitle={project?.title ?? null}
+            homeThreadId={workSummary.homeThreadId}
+            onOpenThread={openThread}
+            onSent={botQuery.refresh}
+          />
+
+          <BotItemsSection
+            environmentId={environmentId}
+            botId={botId}
+            bot={data.bot}
+            focusedItemId={focusedItemId}
+            onOpenThread={openThread}
+          />
+          <BotSuggestionsSection environmentId={environmentId} botId={botId} />
+          <BotAutomationsSection environmentId={environmentId} botId={botId} />
+
+          <SettingsSection
+            title={gt("Configuration & maintenance")}
+            footer={
+              configExpanded
+                ? undefined
+                : gt("Soul, memory, model defaults, skills, tool policy, workers, and run history.")
+            }
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: configExpanded }}
+              onPress={() => setConfigExpanded((value) => !value)}
+              className="flex-row items-center justify-between gap-3 px-4 py-3 active:opacity-70"
+            >
+              <View className="min-w-0 flex-1 gap-0.5">
+                <Text className="text-base font-t3-medium text-foreground">
+                  {configExpanded
+                    ? gt("Hide configuration & maintenance")
+                    : gt("Show configuration & maintenance")}
+                </Text>
+                <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+                  {`${data.bot.modelSelection.model} · ${resolveMobileBotFollowUpPolicy(data.bot) === "steer" ? gt("Steer") : gt("Queue")} · ${gt("{count} workers", { count: workSummary.workerThreads })}`}
+                </Text>
+              </View>
+              <SymbolView
+                name={configExpanded ? "chevron.up" : "chevron.down"}
+                size={13}
+                tintColorClassName="accent-foreground-muted"
+                type="monochrome"
+              />
+            </Pressable>
+          </SettingsSection>
+
+          {configExpanded ? (
+            <>
+              <BotAgentSection
+                environmentId={environmentId}
+                bot={data.bot}
+                onChanged={botQuery.refresh}
+              />
+              <BotFollowUpSection
+                environmentId={environmentId}
+                bot={data.bot}
+                onChanged={botQuery.refresh}
+              />
+              <BotLookAroundSection environmentId={environmentId} botId={botId} />
+              <BotUpkeepSection environmentId={environmentId} botId={botId} />
+              <BotSkillsSection environmentId={environmentId} botId={botId} />
+              <BotToolPolicySection environmentId={environmentId} botId={botId} />
+              <BotRunHistorySection environmentId={environmentId} botId={botId} />
+              <BotThreads environmentId={environmentId} botId={botId} associations={data.threads} />
+              <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="soul" />
+              <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="memory" />
+            </>
+          ) : null}
+        </>
+      )}
+    </ScrollView>
+  );
+
+  if (presentation === "workspace") {
+    return (
+      <View className="flex-1 bg-screen">
+        <AppBar
+          title={title}
+          subtitle={
+            bot
+              ? [
+                  slug ? `@${slug}` : null,
+                  project?.title ?? null,
+                  botRuntimeModeLabel(bot.runtimeMode, m),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : undefined
+          }
+          onBackToList={goBack}
+          actions={
+            bot
+              ? [
+                  ...(workSummary?.homeThreadId
+                    ? [
+                        {
+                          accessibilityLabel: gt("Open chat"),
+                          icon: "text.bubble" as const,
+                          onPress: () => openThread(workSummary.homeThreadId!),
+                        },
+                      ]
+                    : []),
+                  {
+                    accessibilityLabel: gt("Edit bot"),
+                    icon: "pencil" as const,
+                    onPress: openEditor,
+                  },
+                ]
+              : []
+          }
+        />
+        {body}
+      </View>
+    );
+  }
 
   return (
-    <SettingsScreen title={title}>
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        contentInsetAdjustmentBehavior="automatic"
-        showsVerticalScrollIndicator={false}
-        className="flex-1"
-        contentContainerClassName="gap-5 px-5 pt-4"
-        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
-      >
-        {!environmentAvailable ? (
-          <Text className="px-2 text-base text-foreground-muted">
-            <T>This environment is disconnected. Reconnect to view this bot.</T>
-          </Text>
-        ) : botQuery.error ? (
-          <Text className="px-2 text-base text-danger-foreground">{botQuery.error}</Text>
-        ) : !data ? (
-          <Text className="px-2 text-base text-foreground-muted">
-            <T>Loading bot…</T>
-          </Text>
-        ) : (
-          <>
-            {data.bot.purpose.trim().length > 0 ? (
-              <Text className="px-1 text-base text-foreground-muted">{data.bot.purpose}</Text>
-            ) : null}
-            <BotItemsSection environmentId={environmentId} botId={botId} />
-            <BotSendForm environmentId={environmentId} botId={botId} onSent={botQuery.refresh} />
-            <BotAgentSection
-              environmentId={environmentId}
-              bot={data.bot}
-              onChanged={botQuery.refresh}
-            />
-            <BotFollowUpSection
-              environmentId={environmentId}
-              bot={data.bot}
-              onChanged={botQuery.refresh}
-            />
-            <BotAutomationsSection environmentId={environmentId} botId={botId} />
-            <BotLookAroundSection environmentId={environmentId} botId={botId} />
-            <BotSuggestionsSection environmentId={environmentId} botId={botId} />
-            <BotUpkeepSection environmentId={environmentId} botId={botId} />
-            <BotSkillsSection environmentId={environmentId} botId={botId} />
-            <BotToolPolicySection environmentId={environmentId} botId={botId} />
-            <BotRunHistorySection environmentId={environmentId} botId={botId} />
-            <BotThreads environmentId={environmentId} botId={botId} associations={data.threads} />
-            <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="soul" />
-            <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="memory" />
-          </>
-        )}
-      </ScrollView>
+    <SettingsScreen
+      title={data ? gt("Bot home · {name}", { name: data.bot.name }) : gt("Bot home")}
+    >
+      {body}
     </SettingsScreen>
   );
 }
 
-function BotSendForm({
+function BotWorkHeaderCard(props: {
+  readonly bot: Bot;
+  readonly avatar: string | null;
+  readonly slug: string | null;
+  readonly projectTitle: string | null;
+  readonly homeThreadId: ThreadId | null;
+  readonly onOpenChat: () => void;
+  readonly onEdit: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const followUp = resolveMobileBotFollowUpPolicy(props.bot);
+  return (
+    <SettingsSection>
+      <View className="gap-3 px-4 py-3.5">
+        <View className="flex-row items-start gap-3">
+          <BotAvatarBadge avatar={props.avatar} size="lg" />
+          <View className="min-w-0 flex-1 gap-1">
+            <View className="flex-row flex-wrap items-center gap-1.5">
+              <Text className="text-lg font-t3-semibold text-foreground">{props.bot.name}</Text>
+              {props.slug ? (
+                <Text className="text-sm text-foreground-muted">{`@${props.slug}`}</Text>
+              ) : null}
+            </View>
+            {props.bot.purpose.trim().length > 0 ? (
+              <Text className="text-sm text-foreground-secondary">{props.bot.purpose.trim()}</Text>
+            ) : (
+              <Text className="text-sm text-foreground-muted">
+                <T>No purpose set yet.</T>
+              </Text>
+            )}
+          </View>
+        </View>
+
+        <View className="flex-row flex-wrap gap-1.5">
+          <View className="rounded-full bg-subtle px-2.5 py-1">
+            <Text className="text-xs text-foreground-secondary">
+              {props.projectTitle ?? gt("Unknown project")}
+            </Text>
+          </View>
+          <View className="rounded-full bg-subtle px-2.5 py-1">
+            <Text className="text-xs text-foreground-secondary">
+              {botWorkspaceStrategyLabel(props.bot.workspaceStrategy, m)}
+            </Text>
+          </View>
+          <View className="rounded-full bg-subtle px-2.5 py-1">
+            <Text className="text-xs text-foreground-secondary">
+              {botRuntimeModeLabel(props.bot.runtimeMode, m)}
+            </Text>
+          </View>
+          <View className="rounded-full bg-subtle px-2.5 py-1">
+            <Text className="text-xs text-foreground-secondary">
+              {`${props.bot.modelSelection.instanceId} / ${props.bot.modelSelection.model}`}
+            </Text>
+          </View>
+          <View className="rounded-full bg-subtle px-2.5 py-1">
+            <Text className="text-xs text-foreground-secondary">
+              {followUp === "steer" ? gt("Busy: Steer") : gt("Busy: Queue")}
+            </Text>
+          </View>
+        </View>
+
+        <Text className="text-xs text-foreground-muted">{botWorkspaceBoundaryHint(m)}</Text>
+
+        <View className="flex-row flex-wrap gap-2">
+          {props.homeThreadId ? (
+            <Button
+              size="compact"
+              tone="primary"
+              label={gt("Open native chat")}
+              onPress={props.onOpenChat}
+            />
+          ) : null}
+          <Button size="compact" label={gt("Edit bot")} onPress={props.onEdit} />
+        </View>
+      </View>
+    </SettingsSection>
+  );
+}
+
+function BotPrioritySummaryStrip(props: {
+  readonly summary: ReturnType<typeof deriveBotHomeWorkSummary>;
+}) {
+  const gt = useGT();
+  const pills = [
+    {
+      key: "needs_you",
+      label: gt("Needs you"),
+      count: props.summary.needsYou,
+      highlight: props.summary.needsYou > 0,
+    },
+    {
+      key: "working",
+      label: gt("Working"),
+      count: props.summary.working,
+      highlight: false,
+    },
+    {
+      key: "waiting",
+      label: gt("Waiting"),
+      count: props.summary.waiting,
+      highlight: false,
+    },
+    {
+      key: "suggestions",
+      label: gt("Suggestions"),
+      count: props.summary.suggestions,
+      highlight: false,
+    },
+    {
+      key: "automations",
+      label: gt("Automations"),
+      count: props.summary.automations,
+      highlight: false,
+    },
+  ];
+
+  return (
+    <View className="flex-row flex-wrap gap-2">
+      {pills.map((pill) => (
+        <View
+          key={pill.key}
+          className={
+            pill.highlight
+              ? "flex-row items-center gap-1.5 rounded-full bg-warning/20 px-3 py-1.5"
+              : "flex-row items-center gap-1.5 rounded-full border border-border-subtle bg-grouped-card px-3 py-1.5"
+          }
+        >
+          <Text
+            className={
+              pill.highlight
+                ? "text-xs font-t3-semibold text-warning-foreground"
+                : "text-xs font-t3-medium text-foreground-secondary"
+            }
+          >
+            {pill.label}
+          </Text>
+          <Text
+            className={
+              pill.highlight
+                ? "text-xs font-t3-bold tabular-nums text-warning-foreground"
+                : "text-xs font-t3-semibold tabular-nums text-foreground"
+            }
+          >
+            {pill.count}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function BotHomeChatSection({
   environmentId,
-  botId,
+  bot,
+  projectTitle,
+  homeThreadId,
+  onOpenThread,
   onSent,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly botId: BotId;
+  readonly bot: Bot;
+  readonly projectTitle: string | null;
+  readonly homeThreadId: ThreadId | null;
+  readonly onOpenThread: (threadId: ThreadId) => void;
   readonly onSent: () => void;
 }) {
   const gt = useGT();
@@ -194,16 +573,18 @@ function BotSendForm({
     label: "bot send",
     reportFailure: false,
   });
-  const selectDetail = useSelectWorkspaceDetail();
   const [text, setText] = useState("");
   const [mode, setMode] = useState<BotSendMode>("auto");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BotSendResult | null>(null);
   const attempt = useRef<BotSendAttemptState>(INITIAL_BOT_SEND_ATTEMPT);
+  const isFirstChat = homeThreadId === null;
+  const starterPrompts = isFirstChat ? buildBotFirstChatPrompts(bot, projectTitle, m) : [];
+  const defaultPolicy = resolveMobileBotFollowUpPolicy(bot);
 
-  const submit = async () => {
-    const trimmed = text.trim();
+  const submit = async (overrideText?: string) => {
+    const trimmed = (overrideText ?? text).trim();
     if (
       sending ||
       !canSend ||
@@ -218,7 +599,7 @@ function BotSendForm({
     setError(null);
     const response = await send({
       environmentId,
-      input: { botId, text: trimmed, mode, clientRequestId: next.requestId },
+      input: { botId: bot.id, text: trimmed, mode, clientRequestId: next.requestId },
     });
     setSending(false);
     if (response._tag === "Failure") {
@@ -238,7 +619,41 @@ function BotSendForm({
 
   return (
     <>
-      <SettingsSection title={gt("Send a message")}>
+      <SettingsSection
+        title={isFirstChat ? gt("Start first conversation") : gt("Send a message")}
+        footer={
+          isFirstChat
+            ? gt(
+                "Starts {name}'s home thread with its soul, memory, and default model. Busy follow-ups default to {policy}.",
+                {
+                  name: bot.name,
+                  policy: defaultPolicy === "steer" ? gt("Steer") : gt("Queue"),
+                },
+              )
+            : undefined
+        }
+      >
+        {isFirstChat ? (
+          <View className="gap-2 px-4 pt-3">
+            <Text className="text-xs font-t3-medium text-foreground-muted">
+              <T>Try a starter prompt</T>
+            </Text>
+            <View className="flex-row flex-wrap gap-2">
+              {starterPrompts.map((prompt) => (
+                <Button
+                  key={prompt}
+                  size="compact"
+                  label={prompt}
+                  disabled={!canSend || sending}
+                  onPress={() => {
+                    attempt.current = resetBotSendAttempt();
+                    setText(prompt);
+                  }}
+                />
+              ))}
+            </View>
+          </View>
+        ) : null}
         <View className="gap-2 px-4 py-3">
           <Text className="text-sm text-foreground-muted">
             <T>Message</T>
@@ -253,7 +668,11 @@ function BotSendForm({
             }}
             multiline
             textAlignVertical="top"
-            placeholder={gt("Send a message to this bot's home thread…")}
+            placeholder={
+              isFirstChat
+                ? gt("Say hello and tell {name} what to focus on…", { name: bot.name })
+                : gt("Send a message to this bot's home thread…")
+            }
             className="min-h-24"
           />
         </View>
@@ -283,7 +702,7 @@ function BotSendForm({
           <Button
             tone="primary"
             fullWidth
-            label={sending ? gt("Sending…") : gt("Send")}
+            label={sending ? gt("Sending…") : isFirstChat ? gt("Start chat") : gt("Send")}
             loading={sending}
             disabled={!canSend || text.trim().length === 0}
             onPress={() => void submit()}
@@ -297,18 +716,7 @@ function BotSendForm({
             <Text className="text-base text-foreground">
               {m(SEND_DELIVERY_LABELS[result.delivery])}
             </Text>
-            <Button
-              label={gt("Open thread")}
-              onPress={() =>
-                selectDetail({
-                  name: "Thread",
-                  params: {
-                    environmentId: String(environmentId),
-                    threadId: String(result.threadId),
-                  },
-                })
-              }
-            />
+            <Button label={gt("Open thread")} onPress={() => onOpenThread(result.threadId)} />
           </View>
         </SettingsSection>
       ) : null}

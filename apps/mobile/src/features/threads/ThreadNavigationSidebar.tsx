@@ -30,6 +30,7 @@ import { steadyNavigationThreadShellsAtom } from "../../state/threads";
 import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
 import { useThreadListNow } from "./use-thread-list-now";
 import { useQuietBotThreadKeys } from "../../state/bot-thread-quiet";
+import { WorkspaceBotsSection, useWorkspaceBotSections } from "../bots/WorkspaceBotsSection";
 import { usePendingThreadOrder } from "../../state/thread-order";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import {
@@ -278,6 +279,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   } = listEnvironments;
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const quietBotThreadKeys = useQuietBotThreadKeys(threads.map((thread) => thread.environmentId));
+  const { sections: workspaceBotSections } = useWorkspaceBotSections({
+    threads: launchingThreads,
+    selectedEnvironmentId: options.selectedEnvironmentId,
+    projectRefs: selectedProjectScope === null ? null : selectedProjectScope.projectRefs,
+  });
+  const hasVisibleBots = workspaceBotSections.some(
+    (section) => section.bots.length > 0 || section.groups.length > 0,
+  );
   const pendingOrder = usePendingThreadOrder();
   const {
     layout: threadListV2Layout,
@@ -300,6 +309,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
     queuedThreadKeys,
+    quietBotThreadKeys,
     settledLimit: settledVisibleCount,
     now,
     pendingOrder,
@@ -621,6 +631,16 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     </View>
   );
 
+  const sidebarBotsHeader = (
+    <WorkspaceBotsSection
+      threads={launchingThreads}
+      selectedEnvironmentId={options.selectedEnvironmentId}
+      projectRefs={selectedProjectScope === null ? null : selectedProjectScope.projectRefs}
+      pane="sidebar"
+      hidden={props.searchQuery.trim().length > 0}
+    />
+  );
+
   if (Platform.OS === "ios") {
     return (
       <>
@@ -639,6 +659,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 itemsAreEqual={sidebarItemsAreEqual}
                 keyExtractor={(item) => item.key}
                 renderItem={renderListItem}
+                ListHeaderComponent={sidebarBotsHeader}
                 automaticallyAdjustsScrollIndicatorInsets
                 // The column lays the list under its bar, glass or solid; UIKit insets it past both.
                 contentInsetAdjustmentBehavior="automatic"
@@ -680,7 +701,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           overflow: "hidden",
         }}
       >
-        {listItems.length === 0 ? (
+        {listItems.length === 0 && !hasVisibleBots ? (
           <View className="flex-1 items-center justify-center">{listEmpty}</View>
         ) : (
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
@@ -696,6 +717,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 itemsAreEqual={sidebarItemsAreEqual}
                 keyExtractor={(item) => item.key}
                 renderItem={renderListItem}
+                ListHeaderComponent={sidebarBotsHeader}
                 contentContainerStyle={{
                   paddingBottom: floatingTabsEnabled
                     ? FLOATING_TABS.bottom + FLOATING_TABS.edge + fabSize

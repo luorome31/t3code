@@ -24,6 +24,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { botProjectIdsForGroup, filterBotsByProject } from "./botsSettings.logic";
+import { readBotSlug } from "../bots/botPresentation";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 import { settingsTargetsForProject } from "./settings-environment-filter.logic";
@@ -33,6 +34,10 @@ type SettingsBotRoutes = {
   SettingsBotHome: {
     readonly environmentId: EnvironmentId;
     readonly botId: BotId;
+  };
+  BotEditor: {
+    readonly environmentId?: string;
+    readonly botId?: string;
   };
   SettingsBotTemplates: undefined;
   SettingsBotImport: undefined;
@@ -53,6 +58,9 @@ export function SettingsBotsRouteScreen() {
   );
   const projectFilter = selectedProjectKey === null ? null : selectedGroup;
   const canCreateBot = selectedTargets.length > 0 && visibleEnvironments.length > 0;
+  const createEnvironmentId =
+    visibleEnvironments.find((entry) => entry.serverConfig.settings.botsEnabled)?.environmentId ??
+    visibleEnvironments[0]?.environmentId;
 
   return (
     <SettingsScreen
@@ -63,6 +71,19 @@ export function SettingsBotsRouteScreen() {
           title: gt("Add bot"),
           icon: "plus",
           items: [
+            {
+              id: "create",
+              title: gt("New bot"),
+              disabled: !canCreateBot,
+              onPress: () => {
+                if (canCreateBot) {
+                  navigation.navigate(
+                    "BotEditor",
+                    createEnvironmentId ? { environmentId: String(createEnvironmentId) } : {},
+                  );
+                }
+              },
+            },
             {
               id: "template",
               title: gt("Create from template"),
@@ -198,6 +219,7 @@ function EnvironmentBots({
             (entry) => entry.environmentId === environmentId && entry.id === bot.homeProjectId,
           );
           const purpose = bot.purpose.trim();
+          const slug = readBotSlug(bot);
           return (
             <View
               key={bot.id}
@@ -205,7 +227,7 @@ function EnvironmentBots({
             >
               <ListRow
                 icon="robot"
-                label={bot.name}
+                label={slug ? `${bot.name} (@${slug})` : bot.name}
                 description={purpose.length > 0 ? purpose : gt("No purpose set")}
                 meta={
                   <View className="gap-0.5">

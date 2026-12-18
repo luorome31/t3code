@@ -6,6 +6,8 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import {
+  SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES,
+  SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES,
   SCHEDULED_TASK_PRECHECK_COMMAND_MAX_CHARS,
   SCHEDULED_TASK_PRECHECK_DEFAULT_MAX_OUTPUT_BYTES,
   SCHEDULED_TASK_PRECHECK_DEFAULT_TIMEOUT_MS,
@@ -65,6 +67,8 @@ export function BotGroupAutomationsSection({
   selectedRoomId,
   offersOnce,
   offersPrecheck,
+  offersMissedRunGrace = false,
+  offersSkipPrecheck = false,
   onEditWebhookTask,
 }: {
   readonly environmentId: EnvironmentId;
@@ -75,6 +79,8 @@ export function BotGroupAutomationsSection({
   readonly selectedRoomId: BotGroupRoomId | null;
   readonly offersOnce: boolean;
   readonly offersPrecheck: boolean;
+  readonly offersMissedRunGrace?: boolean;
+  readonly offersSkipPrecheck?: boolean;
   readonly onEditWebhookTask: (task: ScheduledTask) => void;
 }) {
   const gt = useGT();
@@ -142,13 +148,17 @@ export function BotGroupAutomationsSection({
     }
   };
 
-  const runNow = async (task: ScheduledTask) => {
+  const runNow = async (task: ScheduledTask, skipPrecheck = false) => {
     if (!guard(canRun)) return;
     setBusyTaskId(task.id);
     setActionError(null);
     const result = await runTaskNow({
       environmentId,
-      input: { id: task.id, capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+      input: {
+        id: task.id,
+        capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
+        ...(skipPrecheck ? { skipPrecheck: true } : {}),
+      },
     });
     setBusyTaskId(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -225,6 +235,9 @@ export function BotGroupAutomationsSection({
               task.precheck ? precheckConfigSummary(task.precheck, m) : null,
               task.lastPrecheck ? precheckResultLabel(task.lastPrecheck, m) : null,
               task.lastPrecheck?.error ?? null,
+              task.missedRunGraceMinutes !== undefined
+                ? gt("Grace: {minutes}m", { minutes: task.missedRunGraceMinutes })
+                : null,
               task.blockedByPolicy ?? null,
             ].filter((part): part is string => part !== null && part.length > 0);
             const skippedReason = task.lastRunStatus === "skipped" ? task.lastRunError : null;
@@ -266,6 +279,17 @@ export function BotGroupAutomationsSection({
                       onPress={() => void runNow(task)}
                     />
                   ) : null}
+                  {offersSkipPrecheck &&
+                  task.precheck !== undefined &&
+                  task.schedule.type !== "webhook" ? (
+                    <Button
+                      size="compact"
+                      label={gt("Run (skip precheck)")}
+                      accessibilityLabel={gt("Run {name} skipping precheck", { name: task.title })}
+                      disabled={!canRun || busy}
+                      onPress={() => void runNow(task, true)}
+                    />
+                  ) : null}
                   <Button
                     size="compact"
                     label={gt("Edit")}
@@ -302,6 +326,7 @@ export function BotGroupAutomationsSection({
           timeZone={tasksQuery.data?.timeZone}
           offersOnce={offersOnce}
           offersPrecheck={offersPrecheck}
+          offersMissedRunGrace={offersMissedRunGrace}
           onClose={() => setFormTask(null)}
         />
       ) : null}
@@ -317,6 +342,7 @@ export function BotGroupAutomationsSection({
           timeZone={tasksQuery.data?.timeZone}
           offersOnce={offersOnce}
           offersPrecheck={offersPrecheck}
+          offersMissedRunGrace={offersMissedRunGrace}
           onClose={() => setFormTask(null)}
         />
       ) : null}
@@ -336,6 +362,11 @@ function automationIssueText(
   gt: ReturnType<typeof useGT>,
 ): string {
   switch (issue) {
+    case "missed_run_grace_invalid":
+      return gt("Enter whole minutes from {min} to {max}, or leave blank.", {
+        min: SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES,
+        max: SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES,
+      });
     case "title_required":
     case "prompt_required":
       return gt("Add a title and prompt.");
@@ -410,6 +441,7 @@ function BotGroupAutomationForm({
   timeZone,
   offersOnce,
   offersPrecheck,
+  offersMissedRunGrace,
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
@@ -421,6 +453,7 @@ function BotGroupAutomationForm({
   readonly timeZone: string | undefined;
   readonly offersOnce: boolean;
   readonly offersPrecheck: boolean;
+  readonly offersMissedRunGrace: boolean;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -727,6 +760,27 @@ function BotGroupAutomationForm({
             </Text>
           </View>
         </>
+      ) : null}
+      {offersMissedRunGrace &&
+      (schedule.mode === "fixed_time" ||
+        schedule.mode === "cron" ||
+        schedule.mode === "rrule" ||
+        schedule.mode === "once") ? (
+        <View className="gap-2 border-t border-border-subtle px-4 py-3">
+          <Text className="text-sm text-foreground-muted">
+            <T>Missed run grace (minutes, optional)</T>
+          </Text>
+          <AppTextInput
+            accessibilityLabel={gt("Missed run grace minutes")}
+            value={draft.missedRunGraceMinutes}
+            editable={!saving}
+            keyboardType="number-pad"
+            placeholder={gt("Default")}
+            onChangeText={(missedRunGraceMinutes) =>
+              update((current) => ({ ...current, missedRunGraceMinutes }))
+            }
+          />
+        </View>
       ) : null}
       {offersPrecheck ? (
         <>

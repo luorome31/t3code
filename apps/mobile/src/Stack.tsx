@@ -124,7 +124,11 @@ import {
   SettingsScheduledTaskEditRouteScreen,
 } from "./features/settings/SettingsScheduledTasksRouteScreen";
 import { SettingsBotsRouteScreen } from "./features/settings/SettingsBotsRouteScreen";
-import { SettingsBotHomeRouteScreen } from "./features/settings/SettingsBotHomeRouteScreen";
+import {
+  BotHomeRouteScreen,
+  SettingsBotHomeRouteScreen,
+} from "./features/settings/SettingsBotHomeRouteScreen";
+import { BotEditorRouteScreen } from "./features/bots/BotEditorRouteScreen";
 import {
   SettingsBotGroupEditRouteScreen,
   SettingsBotGroupsRouteScreen,
@@ -210,6 +214,8 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsScheduledTaskEdit: msg("Edit scheduled task"),
   SettingsBots: msg("Bots"),
   SettingsBotHome: msg("Bot home"),
+  BotHome: msg("Bot home"),
+  BotEditor: msg("Bot"),
   SettingsBotTemplates: msg("Create from template"),
   SettingsBotImport: msg("Import bot folder"),
   SettingsBotGroups: msg("Bot groups"),
@@ -713,6 +719,15 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: ThreadRouteScreen,
       linking: { path: "threads/:environmentId?/:threadId?", alias: ["new/draft"] },
       options: pageRoute({ duoMinimize: "onScrollUp" }),
+    }),
+    BotHome: createNativeStackScreen({
+      screen: BotHomeRouteScreen,
+      linking: "bots/:environmentId/:botId",
+      options: pageRoute({ header: "none", duoMinimize: "never" }),
+    }),
+    BotEditor: createNativeStackScreen({
+      screen: BotEditorRouteScreen,
+      options: pageRoute({ header: "none" }),
     }),
     NewTaskProject: createNativeStackScreen({
       screen: NewTaskRouteScreen,

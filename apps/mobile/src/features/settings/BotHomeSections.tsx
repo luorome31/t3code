@@ -1,17 +1,28 @@
 import {
+  botItemApprovalReplyInput,
+  botItemCanResume,
+  botItemHandoffBotTargets,
   botItemHandoffInput,
   botItemHandoffTargets,
+  botItemHasLiveRuntimeRequest,
+  botItemHasStaleRuntimeRequest,
   botItemReplyInput,
+  botItemResumeInput,
   botItemStatusChangeInput,
   botItemSuggestedReplies,
+  botItemTargetThreadId,
+  botItemUserInputReplyInput,
   botUpdateInput,
   groupBotItems,
   isTerminalBotRunStatus,
   orderBotRuns,
-  resolveBotFollowUpPolicy,
 } from "@t3tools/client-runtime/bots";
+import { resolveMobileBotFollowUpPolicy } from "../bots/botPresentation";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { SCHEDULED_TASK_CLIENT_CAPABILITIES } from "@t3tools/client-runtime/scheduled-task-capabilities";
+import {
+  SCHEDULED_TASK_CLIENT_CAPABILITIES,
+  scheduledTaskSkipPrecheckSupported,
+} from "@t3tools/client-runtime/scheduled-task-capabilities";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -21,6 +32,7 @@ import {
   AuthOrchestrationOperateScope,
   type Bot,
   type BotFollowUpPolicy,
+  type BotId,
   type BotItem,
   type BotItemStatus,
   type BotItemUpsertInput,
@@ -29,7 +41,9 @@ import {
   type BotRunSourceKind,
   type BotRunStatus,
   type EnvironmentId,
+  type ProviderApprovalDecision,
   type ScheduledTask,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
@@ -115,16 +129,24 @@ function isWaitingStatus(status: BotItemStatus) {
 export function BotItemsSection({
   environmentId,
   botId,
+  bot,
+  focusedItemId,
+  onOpenThread,
 }: {
   readonly environmentId: EnvironmentId;
   readonly botId: Bot["id"];
+  readonly bot?: Bot | null;
+  readonly focusedItemId?: string | undefined;
+  readonly onOpenThread?: (threadId: ThreadId) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const selectDetail = useSelectWorkspaceDetail();
   const canOperate = useAtomValue(serverEnvironment.upsertBotItem.permissionAtom(environmentId));
   const itemsQuery = useEnvironmentQuery(
     serverEnvironment.botItemsLive({ environmentId, input: { botId } }),
   );
+  const botsQuery = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
   const upsertItem = useAtomCommand(serverEnvironment.upsertBotItem, {
     reportFailure: false,
   });
@@ -140,12 +162,32 @@ export function BotItemsSection({
   const [body, setBody] = useState("");
   const [waitingReason, setWaitingReason] = useState("");
   const [createStatus, setCreateStatus] = useState<BotItemStatus>("open");
+  const [replyDrafts, setReplyDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [declineFeedback, setDeclineFeedback] = useState<Readonly<Record<string, string>>>({});
+  const [userInputDrafts, setUserInputDrafts] = useState<
+    Readonly<Record<string, Readonly<Record<string, string>>>>
+  >({});
   const requestRef = useRef<string | null>(null);
   const replyRequestRef = useRef(new Map<string, string>());
   const handoffRequestRef = useRef(new Map<string, string>());
 
   const items = itemsQuery.data?.items ?? [];
+  const allBots = botsQuery.data?.bots ?? [];
+  const botsById = new Map(allBots.map((entry) => [entry.id, entry] as const));
   const sections = groupBotItems(items);
+  const openThread = (threadId: ThreadId) => {
+    if (onOpenThread) {
+      onOpenThread(threadId);
+      return;
+    }
+    selectDetail({
+      name: "Thread",
+      params: {
+        environmentId: String(environmentId),
+        threadId: String(threadId),
+      },
+    });
+  };
   const guard = () =>
     busyKey === null &&
     canOperate &&
@@ -233,18 +275,118 @@ export function BotItemsSection({
       return;
     }
     replyRequestRef.current.delete(replyKey);
+    setReplyDrafts((current) => {
+      if (!(item.id in current)) return current;
+      const next = { ...current };
+      delete next[item.id];
+      return next;
+    });
   };
 
-  const handoff = async (item: BotItem, to: BotItem["assignee"]) => {
+  const replyApproval = async (
+    item: BotItem,
+    decision: ProviderApprovalDecision,
+    feedback?: string,
+  ) => {
     if (!guard()) return;
     setBusyKey(`item:${item.id}`);
     setError(null);
-    const key = `${item.id}:${to}`;
+    const trimmedFeedback = decision === "decline" ? feedback?.trim() : undefined;
+    const replyKey = `${item.id}:approval:${decision}:${trimmedFeedback ?? ""}`;
+    const requestId = replyRequestRef.current.get(replyKey) ?? uuidv4();
+    replyRequestRef.current.set(replyKey, requestId);
+    const result = await replyItem({
+      environmentId,
+      input: botItemApprovalReplyInput(item.id, decision, {
+        text: trimmedFeedback,
+        clientRequestId: requestId,
+      }),
+    });
+    setBusyKey(null);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        setError(describe(squashAtomCommandFailure(result)));
+      }
+      return;
+    }
+    replyRequestRef.current.delete(replyKey);
+    setDeclineFeedback((current) => {
+      if (!(item.id in current)) return current;
+      const next = { ...current };
+      delete next[item.id];
+      return next;
+    });
+  };
+
+  const replyUserInput = async (item: BotItem) => {
+    if (!guard()) return;
+    const questions = item.userInputQuestions ?? [];
+    const draftAnswers = userInputDrafts[item.id] ?? {};
+    const answers: Record<string, string> = {};
+    for (const question of questions) {
+      const value = (draftAnswers[question.id] ?? "").trim();
+      if (value.length === 0) {
+        setError(gt("Answer all required questions before submitting."));
+        return;
+      }
+      answers[question.id] = value;
+    }
+    setBusyKey(`item:${item.id}`);
+    setError(null);
+    const replyKey = `${item.id}:user_input:${JSON.stringify(answers)}`;
+    const requestId = replyRequestRef.current.get(replyKey) ?? uuidv4();
+    replyRequestRef.current.set(replyKey, requestId);
+    const result = await replyItem({
+      environmentId,
+      input: botItemUserInputReplyInput(item.id, answers, { clientRequestId: requestId }),
+    });
+    setBusyKey(null);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        setError(describe(squashAtomCommandFailure(result)));
+      }
+      return;
+    }
+    replyRequestRef.current.delete(replyKey);
+    setUserInputDrafts((current) => {
+      if (!(item.id in current)) return current;
+      const next = { ...current };
+      delete next[item.id];
+      return next;
+    });
+  };
+
+  const resume = async (item: BotItem) => {
+    if (!guard()) return;
+    setBusyKey(`item:${item.id}`);
+    setError(null);
+    const replyKey = `${item.id}:resume`;
+    const requestId = replyRequestRef.current.get(replyKey) ?? uuidv4();
+    replyRequestRef.current.set(replyKey, requestId);
+    const result = await replyItem({
+      environmentId,
+      input: botItemResumeInput(item.id, { clientRequestId: requestId }),
+    });
+    setBusyKey(null);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        setError(describe(squashAtomCommandFailure(result)));
+      }
+      return;
+    }
+    replyRequestRef.current.delete(replyKey);
+  };
+
+  const handoff = async (item: BotItem, to: BotItem["assignee"], targetBotId?: BotId) => {
+    if (!guard()) return;
+    setBusyKey(`item:${item.id}`);
+    setError(null);
+    const key = `${item.id}:${to}:${targetBotId ?? ""}`;
     const requestId = handoffRequestRef.current.get(key) ?? uuidv4();
     handoffRequestRef.current.set(key, requestId);
     const result = await handoffItem({
       environmentId,
-      input: botItemHandoffInput(item.id, to, undefined, requestId),
+      input: botItemHandoffInput(item.id, to, undefined, requestId, targetBotId),
     });
     setBusyKey(null);
     if (result._tag === "Failure") {
@@ -259,11 +401,42 @@ export function BotItemsSection({
   const renderItem = (item: BotItem) => {
     const busy = busyKey === `item:${item.id}` || busyKey === "new-item";
     const terminal = item.status === "done" || item.status === "closed";
-    const suggestedReplies = botItemSuggestedReplies(item);
-    const handoffTargets = botItemHandoffTargets(item);
+    const hasLiveRequest = botItemHasLiveRuntimeRequest(item);
+    const hasStaleRequest = botItemHasStaleRuntimeRequest(item);
+    const canResumeItem = botItemCanResume(item);
+    const targetThreadId = botItemTargetThreadId(item, bot);
+    const suggestedReplies = hasLiveRequest || hasStaleRequest ? [] : botItemSuggestedReplies(item);
+    const handoffTargets = hasLiveRequest ? [] : botItemHandoffTargets(item);
+    const handoffBots = hasLiveRequest ? [] : botItemHandoffBotTargets(item, allBots);
+    const focused = focusedItemId !== undefined && item.id === focusedItemId;
+    const queuedTargetBot = item.pendingHandoffTargetBotId
+      ? (botsById.get(item.pendingHandoffTargetBotId)?.name ?? item.pendingHandoffTargetBotId)
+      : null;
+    const itemReplyDraft = replyDrafts[item.id] ?? "";
+    const itemDeclineFeedback = declineFeedback[item.id] ?? "";
+    const itemQuestionAnswers = userInputDrafts[item.id] ?? {};
+    const isManualWaiting =
+      !hasLiveRequest &&
+      !hasStaleRequest &&
+      (item.status === "needs_you" || item.status === "waiting");
+
     return (
-      <View key={item.id} className="gap-2 border-t border-border-subtle px-4 py-3">
-        <Text className="text-base font-t3-medium text-foreground">{item.title}</Text>
+      <View
+        key={item.id}
+        className={
+          focused
+            ? "gap-2 border-t border-l-2 border-t-border-subtle border-l-primary bg-primary/5 px-4 py-3"
+            : "gap-2 border-t border-border-subtle px-4 py-3"
+        }
+      >
+        <View className="flex-row items-center justify-between gap-2">
+          <Text className="flex-1 text-base font-t3-medium text-foreground">{item.title}</Text>
+          {focused ? (
+            <Text className="text-xs font-t3-semibold text-primary">
+              <T>Focused</T>
+            </Text>
+          ) : null}
+        </View>
         <Text className="text-sm text-foreground-muted">
           {`${m(ITEM_STATUS_LABELS[item.status])} · ${m(ITEM_ASSIGNEE_LABELS[item.assignee])}`}
         </Text>
@@ -274,6 +447,118 @@ export function BotItemsSection({
         ) : null}
         {item.waitingReason ? (
           <Text className="text-sm text-foreground">{item.waitingReason}</Text>
+        ) : null}
+        {queuedTargetBot ? (
+          <Notice
+            message={gt("Handoff queued for {name} once the active run finishes.", {
+              name: queuedTargetBot,
+            })}
+          />
+        ) : null}
+        {hasLiveRequest ? (
+          <View className="gap-2 rounded-xl border border-border-subtle bg-subtle/40 p-3">
+            {item.requestPrompt ? (
+              <Text className="text-sm text-foreground">{item.requestPrompt}</Text>
+            ) : null}
+            {item.requestKind === "approval" &&
+            item.approvalOptions &&
+            item.approvalOptions.length > 0 ? (
+              <>
+                {item.approvalSupportsFeedback === true ? (
+                  <AppTextInput
+                    accessibilityLabel={gt("Decline feedback for {title}", { title: item.title })}
+                    value={itemDeclineFeedback}
+                    editable={canOperate && !busy && busyKey === null}
+                    placeholder={gt("Optional feedback if declining…")}
+                    onChangeText={(value) =>
+                      setDeclineFeedback((current) => ({ ...current, [item.id]: value }))
+                    }
+                  />
+                ) : null}
+                <View className="flex-row flex-wrap gap-2">
+                  {item.approvalOptions.map((option) => (
+                    <Button
+                      key={option.decision}
+                      size="compact"
+                      tone={option.decision === "decline" ? "danger" : undefined}
+                      label={option.label}
+                      disabled={!canOperate || busy || busyKey !== null}
+                      onPress={() => void replyApproval(item, option.decision, itemDeclineFeedback)}
+                    />
+                  ))}
+                </View>
+              </>
+            ) : null}
+            {item.requestKind === "user_input" &&
+            item.userInputQuestions &&
+            item.userInputQuestions.length > 0 ? (
+              <View className="gap-2">
+                {item.userInputQuestions.map((question) => {
+                  const value = itemQuestionAnswers[question.id] ?? "";
+                  return (
+                    <View key={question.id} className="gap-1.5">
+                      <Text className="text-sm font-t3-medium text-foreground">
+                        {question.question}
+                      </Text>
+                      {question.options && question.options.length > 0 ? (
+                        <View className="flex-row flex-wrap gap-2">
+                          {question.options.map((option) => (
+                            <Button
+                              key={option.label}
+                              size="compact"
+                              tone={value === option.label ? "primary" : undefined}
+                              label={option.label}
+                              disabled={!canOperate || busy || busyKey !== null}
+                              onPress={() =>
+                                setUserInputDrafts((current) => ({
+                                  ...current,
+                                  [item.id]: {
+                                    ...current[item.id],
+                                    [question.id]: option.label,
+                                  },
+                                }))
+                              }
+                            />
+                          ))}
+                        </View>
+                      ) : null}
+                      <AppTextInput
+                        accessibilityLabel={gt("Answer for {question}", {
+                          question: question.header || question.question,
+                        })}
+                        value={value}
+                        editable={canOperate && !busy && busyKey === null}
+                        placeholder={gt("Enter your answer…")}
+                        onChangeText={(next) =>
+                          setUserInputDrafts((current) => ({
+                            ...current,
+                            [item.id]: {
+                              ...current[item.id],
+                              [question.id]: next,
+                            },
+                          }))
+                        }
+                      />
+                    </View>
+                  );
+                })}
+                <Button
+                  size="compact"
+                  tone="primary"
+                  label={gt("Submit answers")}
+                  disabled={!canOperate || busy || busyKey !== null}
+                  onPress={() => void replyUserInput(item)}
+                />
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+        {hasStaleRequest ? (
+          <Notice
+            message={gt(
+              "This runtime request is no longer active. Open the thread or resume to continue.",
+            )}
+          />
         ) : null}
         {suggestedReplies.length > 0 ? (
           <View className="flex-row flex-wrap gap-2">
@@ -288,7 +573,37 @@ export function BotItemsSection({
             ))}
           </View>
         ) : null}
+        {isManualWaiting ? (
+          <View className="gap-2">
+            <AppTextInput
+              accessibilityLabel={gt("Reply to {title}", { title: item.title })}
+              value={itemReplyDraft}
+              editable={canOperate && !busy && busyKey === null}
+              placeholder={gt("Write a reply…")}
+              onChangeText={(value) =>
+                setReplyDrafts((current) => ({ ...current, [item.id]: value }))
+              }
+            />
+            {itemReplyDraft.trim().length > 0 ? (
+              <Button
+                size="compact"
+                tone="primary"
+                label={gt("Send reply")}
+                disabled={!canOperate || busy || busyKey !== null}
+                onPress={() => void reply(item, itemReplyDraft)}
+              />
+            ) : null}
+          </View>
+        ) : null}
         <View className="flex-row flex-wrap gap-2">
+          {targetThreadId ? (
+            <Button
+              size="compact"
+              label={gt("View thread")}
+              disabled={busy || busyKey !== null}
+              onPress={() => openThread(targetThreadId)}
+            />
+          ) : null}
           {terminal ? (
             <Button
               size="compact"
@@ -298,7 +613,7 @@ export function BotItemsSection({
             />
           ) : (
             <>
-              {item.status === "open" ? (
+              {item.status === "open" && !hasLiveRequest ? (
                 <Button
                   size="compact"
                   label={gt("Start")}
@@ -306,12 +621,12 @@ export function BotItemsSection({
                   onPress={() => changeStatus(item, "in_progress")}
                 />
               ) : null}
-              {item.status === "waiting" || item.status === "needs_you" ? (
+              {(item.status === "waiting" || item.status === "needs_you") && canResumeItem ? (
                 <Button
                   size="compact"
                   label={gt("Resume")}
                   disabled={!canOperate || busy || busyKey !== null}
-                  onPress={() => changeStatus(item, "in_progress")}
+                  onPress={() => void resume(item)}
                 />
               ) : null}
               <Button
@@ -327,6 +642,15 @@ export function BotItemsSection({
                   label={to === "user" ? gt("Hand off to user") : gt("Hand off to bot")}
                   disabled={!canOperate || busy || busyKey !== null}
                   onPress={() => void handoff(item, to)}
+                />
+              ))}
+              {handoffBots.map((targetBot) => (
+                <Button
+                  key={`bot:${targetBot.id}`}
+                  size="compact"
+                  label={gt("Hand off to {name}", { name: targetBot.name })}
+                  disabled={!canOperate || busy || busyKey !== null}
+                  onPress={() => void handoff(item, "bot", targetBot.id)}
                 />
               ))}
             </>
@@ -569,7 +893,7 @@ export function BotFollowUpSection({
   const updateBot = useAtomCommand(serverEnvironment.upsertBot, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const selected = resolveBotFollowUpPolicy(bot);
+  const selected = resolveMobileBotFollowUpPolicy(bot);
   const describe = (cause: unknown) =>
     cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : String(cause);
   const save = async (policy: BotFollowUpPolicy) => {
@@ -607,7 +931,7 @@ export function BotFollowUpSection({
         <View className="px-4 py-3">
           <SegmentedControl
             variant="card"
-            options={(["queue", "steer"] as const).map((policy) => ({
+            options={(["steer", "queue"] as const).map((policy) => ({
               value: policy,
               label: m(FOLLOW_UP_LABELS[policy]),
             }))}
@@ -633,6 +957,8 @@ export function BotAutomationsSection({
   const canOperate = useAtomValue(
     serverEnvironment.setScheduledTaskEnabled.permissionAtom(environmentId),
   );
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const offersSkipPrecheck = scheduledTaskSkipPrecheckSupported(config?.environment.capabilities);
   const tasksQuery = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({
       environmentId,
@@ -669,13 +995,17 @@ export function BotAutomationsSection({
     }
   };
 
-  const runNow = async (task: ScheduledTask) => {
+  const runNow = async (task: ScheduledTask, skipPrecheck = false) => {
     if (!guard()) return;
     setBusyTaskId(task.id);
     setError(null);
     const result = await runTaskNow({
       environmentId,
-      input: { id: task.id, capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
+      input: {
+        id: task.id,
+        capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
+        ...(skipPrecheck ? { skipPrecheck: true } : {}),
+      },
     });
     setBusyTaskId(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -707,6 +1037,9 @@ export function BotAutomationsSection({
                 {`${task.enabled ? gt("Active") : gt("Paused")} · ${m(TASK_STATUS_LABELS[task.lastRunStatus])}`}
                 {task.lastPrecheck ? ` · ${precheckResultLabel(task.lastPrecheck, m)}` : ""}
                 {task.precheck ? ` · ${precheckConfigSummary(task.precheck, m)}` : ""}
+                {task.missedRunGraceMinutes !== undefined
+                  ? ` · ${gt("Grace: {minutes}m", { minutes: task.missedRunGraceMinutes })}`
+                  : ""}
                 {task.lastRunError ? ` · ${task.lastRunError}` : ""}
               </Text>
               <View className="flex-row flex-wrap gap-2">
@@ -722,6 +1055,16 @@ export function BotAutomationsSection({
                     label={gt("Run now")}
                     disabled={!canOperate || busyTaskId !== null}
                     onPress={() => void runNow(task)}
+                  />
+                ) : null}
+                {offersSkipPrecheck &&
+                task.precheck !== undefined &&
+                task.schedule.type !== "webhook" ? (
+                  <Button
+                    size="compact"
+                    label={gt("Run (skip precheck)")}
+                    disabled={!canOperate || busyTaskId !== null}
+                    onPress={() => void runNow(task, true)}
                   />
                 ) : null}
               </View>

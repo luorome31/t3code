@@ -1,5 +1,9 @@
-import { quietBotThreadIds } from "@t3tools/client-runtime/bots";
-import type { EnvironmentId } from "@t3tools/contracts";
+import {
+  botForThread,
+  botNeedsYouThreadIds,
+  quietBotThreadIds,
+} from "@t3tools/client-runtime/bots";
+import type { Bot, BotThreadAssociation, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -9,23 +13,87 @@ const quietBotThreadsAtom = Atom.family((key: string) =>
   Atom.make((get) =>
     key === ""
       ? []
-      : (key.split("\n") as EnvironmentId[]).map((environmentId) => ({
-          environmentId,
-          result: get(serverEnvironment.botsLive({ environmentId, input: {} })),
-        })),
+      : (key.split("\n") as EnvironmentId[]).flatMap((environmentId) => {
+          const config = get(serverEnvironment.configValueAtom(environmentId));
+          if (config?.settings.botsEnabled !== true) return [];
+          return [
+            {
+              environmentId,
+              result: get(serverEnvironment.botsLive({ environmentId, input: {} })),
+              itemsResult: get(serverEnvironment.botItemsLive({ environmentId, input: {} })),
+            },
+          ];
+        }),
   ).pipe(Atom.withLabel(`mobile:quiet-bot-threads:${key}`)),
 );
 
-/** Scoped thread keys for automated bot threads, which stay quiet unless they need attention. */
+const environmentBotsWhenEnabledAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    const config = get(serverEnvironment.configValueAtom(environmentId));
+    if (config?.settings.botsEnabled !== true) return null;
+    const result = get(serverEnvironment.botsLive({ environmentId, input: {} }));
+    return AsyncResult.isSuccess(result) ? result.value : null;
+  }).pipe(Atom.withLabel(`mobile:environment-bots-enabled:${environmentId}`)),
+);
+
+const EMPTY_BOT_THREAD_OWNERSHIP = Atom.make<BotThreadOwnership | null>(null).pipe(
+  Atom.withLabel("mobile:bot-thread-ownership:empty"),
+);
+
+export interface BotThreadOwnership {
+  readonly bot: Bot;
+  readonly association: BotThreadAssociation;
+}
+
+const botThreadOwnershipAtom = Atom.family((scopedKey: string) =>
+  Atom.make((get): BotThreadOwnership | null => {
+    const separator = scopedKey.indexOf(":");
+    if (separator <= 0) return null;
+    const environmentId = scopedKey.slice(0, separator) as EnvironmentId;
+    const threadId = scopedKey.slice(separator + 1) as ThreadId;
+    const snapshot = get(environmentBotsWhenEnabledAtom(environmentId));
+    if (snapshot === null) return null;
+    const association = snapshot.threads.find((entry) => entry.threadId === threadId);
+    if (!association) return null;
+    const botId = botForThread(snapshot.threads, threadId);
+    const bot = botId === null ? undefined : snapshot.bots.find((entry) => entry.id === botId);
+    if (!bot) return null;
+    return { bot, association };
+  }).pipe(Atom.withLabel(`mobile:bot-thread-ownership:${scopedKey}`)),
+);
+
+/**
+ * Returns the owning bot and association for a thread when bots are enabled in that environment,
+ * or null when bots are disabled or the thread does not belong to a bot.
+ */
+export function useBotThreadOwnership(
+  environmentId: EnvironmentId | null,
+  threadId: ThreadId | null,
+): BotThreadOwnership | null {
+  return useAtomValue(
+    environmentId === null || threadId === null
+      ? EMPTY_BOT_THREAD_OWNERSHIP
+      : botThreadOwnershipAtom(`${environmentId}:${threadId}`),
+  );
+}
+
+/**
+ * Scoped thread keys for automated/mention/scheduled bot threads, which stay quiet unless they
+ * need attention. Respects each environment's `botsEnabled` setting.
+ */
 export function useQuietBotThreadKeys(
   environmentIds: ReadonlyArray<EnvironmentId>,
 ): ReadonlySet<string> {
   const key = [...new Set(environmentIds)].sort().join("\n");
   const entries = useAtomValue(quietBotThreadsAtom(key));
   const keys = new Set<string>();
-  for (const { environmentId, result } of entries) {
+  for (const { environmentId, result, itemsResult } of entries) {
     if (!AsyncResult.isSuccess(result)) continue;
+    const needsYouThreads = AsyncResult.isSuccess(itemsResult)
+      ? botNeedsYouThreadIds(itemsResult.value.items, result.value.bots)
+      : null;
     for (const threadId of quietBotThreadIds(result.value.threads)) {
+      if (needsYouThreads?.has(threadId)) continue;
       keys.add(`${environmentId}:${threadId}`);
     }
   }

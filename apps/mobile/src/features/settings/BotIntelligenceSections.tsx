@@ -1533,7 +1533,10 @@ export function BotUpkeepSection({
   const canUndoRevision =
     latestRevision !== undefined &&
     latestRevision.source === "agent" &&
-    latestRevision.revision > 1;
+    latestRevision.revision > 1 &&
+    memory !== null &&
+    view?.status.lastAppliedRevision !== undefined &&
+    view.status.lastAppliedRevision === memory.revision;
   const proposalIssue = botMemoryProposalIssue(proposal);
   const proposalChanged = memory !== null && proposal !== memory.content;
   const proposalCount = Array.from(proposal).length;
@@ -2534,7 +2537,9 @@ export function BotToolPolicySection({
     <>
       <SettingsSection
         title={gt("Tool policy")}
-        footer={gt("Limit which capabilities and tools this bot may use.")}
+        footer={gt(
+          "Limits which T3 built-in MCP tools and capabilities this bot may use. Provider-native shell or file tools follow the bot's runtime permissions.",
+        )}
       >
         {policyQuery.error ? (
           <Text className="p-4 text-base text-danger-foreground">{policyQuery.error}</Text>

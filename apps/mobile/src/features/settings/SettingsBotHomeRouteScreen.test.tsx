@@ -83,6 +83,7 @@ const { Children, inputs, mocks } = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
+  Image: () => null,
   View: Children,
   Pressable: ({
     children,
@@ -98,7 +99,14 @@ vi.mock("react-native", () => ({
     </button>
   ),
 }));
+vi.mock("@react-navigation/native", () => ({
+  useNavigation: () => ({ navigate: vi.fn(), goBack: vi.fn() }),
+}));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("../../components/ui/AppBar", () => ({
+  AppBar: ({ title }: { readonly title: string }) => <h1>{title}</h1>,
+}));
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
   AppTextInput: (props: InputProps) => {
@@ -213,10 +221,23 @@ vi.mock("./settings-environment-filter", () => ({
     availableTargets: [{ environmentId: "environment", label: "Environment" }],
   }),
 }));
+vi.mock("../layout/workspace/useAndroidWorkspaceNavigation", () => ({
+  useWorkspaceBackNavigation: () => vi.fn(),
+}));
 vi.mock("../layout/workspace/useSelectWorkspaceDetail", () => ({
   useSelectWorkspaceDetail: () => mocks.selectDetail,
 }));
+vi.mock("../../state/workspace", () => ({
+  useWorkspaceEnvironments: () => [
+    {
+      environmentId: "environment",
+      environmentLabel: "Environment",
+      connectionState: "connected",
+    },
+  ],
+}));
 vi.mock("../../state/entities", () => ({
+  useProjects: () => [],
   useThreadShells: () => mocks.threads,
 }));
 vi.mock("../../state/query", () => ({
@@ -281,6 +302,7 @@ vi.mock("../../state/query", () => ({
 vi.mock("../../state/server", () => ({
   serverEnvironment: {
     botGet: () => ({ type: "botGet" }),
+    botsLive: () => ({ type: "bots" }),
     botHomeFile: ({ input }: { readonly input: { readonly kind: string } }) => ({
       type: "file",
       kind: input.kind,
@@ -306,6 +328,7 @@ vi.mock("../../state/server", () => ({
       name: input.name,
     }),
     botsToolPolicyGet: () => ({ type: "toolPolicy" }),
+    configValueAtom: () => Atom.make(null),
     providersValueAtom: () =>
       Atom.make([
         {
@@ -1186,6 +1209,13 @@ describe("bot home phase 3 sections", () => {
   it("undoes the last agent memory upkeep", async () => {
     mocks.files.memory = homeFile("memory", 2, "memory 2");
     mocks.revisions.memory = [revision("memory", 2, "agent"), revision("memory", 1, "user")];
+    mocks.upkeep = {
+      ...(mocks.upkeep as Record<string, unknown>),
+      status: {
+        ...(mocks.upkeep as { status: Record<string, unknown> }).status,
+        lastAppliedRevision: 2,
+      },
+    };
     mocks.upkeepUndo.mockResolvedValue(
       success({
         botId,

@@ -66,6 +66,7 @@ import { useThreadListV2 } from "../threads/useThreadListV2";
 import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { useQuietBotThreadKeys } from "../../state/bot-thread-quiet";
+import { WorkspaceBotsSection, useWorkspaceBotSections } from "../bots/WorkspaceBotsSection";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import { usePendingThreadOrder } from "../../state/thread-order";
@@ -427,6 +428,14 @@ export function HomeScreen(props: HomeScreenProps) {
   const quietBotThreadKeys = useQuietBotThreadKeys(
     props.threads.map((thread) => thread.environmentId),
   );
+  const { sections: workspaceBotSections } = useWorkspaceBotSections({
+    threads: props.threads,
+    selectedEnvironmentId: props.selectedEnvironmentId,
+    projectRefs: v2ScopedProjectGroup === null ? null : v2ScopedProjectGroup.projectRefs,
+  });
+  const hasVisibleBots = workspaceBotSections.some(
+    (section) => section.bots.length > 0 || section.groups.length > 0,
+  );
   const pendingOrder = usePendingThreadOrder();
   const {
     layout: threadListV2Layout,
@@ -449,6 +458,7 @@ export function HomeScreen(props: HomeScreenProps) {
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
     queuedThreadKeys,
+    quietBotThreadKeys,
     settledLimit: settledVisibleCount,
     now,
     pendingOrder,
@@ -636,7 +646,8 @@ export function HomeScreen(props: HomeScreenProps) {
   const hasAnyThreads =
     props.threads.some((thread) => thread.archivedAt === null) ||
     props.pendingTasks.length > 0 ||
-    threadListV2Layout.settledCount > 0;
+    threadListV2Layout.settledCount > 0 ||
+    hasVisibleBots;
   // A hidden list gets no layout, so it never reports its rows as laid out.
   const hasRowsToLayOut = props.visible && hasAnyThreads && threadListV2Items.length > 0;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the native launch splash, which is outside React, until the rows are gone or this list unmounts; a layout effect runs before the splash hides in this commit
@@ -724,6 +735,13 @@ export function HomeScreen(props: HomeScreenProps) {
           onProjectChange={props.onProjectChange}
         />
       ) : null}
+      <WorkspaceBotsSection
+        threads={props.threads}
+        selectedEnvironmentId={props.selectedEnvironmentId}
+        projectRefs={v2ScopedProjectGroup === null ? null : v2ScopedProjectGroup.projectRefs}
+        pane={sidebarSurface ? "sidebar" : "screen"}
+        hidden={hasSearchQuery}
+      />
     </>
   );
 
@@ -768,7 +786,7 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     );
 
-  if (Platform.OS === "android" && threadListV2Items.length === 0) {
+  if (Platform.OS === "android" && threadListV2Items.length === 0 && !hasVisibleBots) {
     return (
       <ScreenContent surface="screen">
         <View

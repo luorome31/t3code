@@ -576,7 +576,7 @@ function BotGroupEditor({
                 key={option}
                 label={
                   option === "inherit"
-                    ? gt("Use each bot's setting")
+                    ? gt("Inherit (default steer)")
                     : m(GROUP_FOLLOW_UP_POLICY_LABELS[option as BotFollowUpPolicy])
                 }
                 selected={draft.followUpPolicy === option}

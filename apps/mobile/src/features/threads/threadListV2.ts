@@ -50,6 +50,7 @@ import {
   reconcilePendingThreadOrder,
   type PendingThreadOrder,
 } from "./threadOrder";
+import { shouldHideQuietBotThreadInActive } from "../bots/workspaceBots.logic";
 
 export const threadListInboxReturns = createInboxReturnTracker();
 
@@ -736,6 +737,7 @@ export function buildThreadListV2Items(input: {
   readonly settledShelfExpanded?: boolean;
   readonly selectedThreadKey?: string | null;
   readonly queuedThreadKeys?: ReadonlySet<string>;
+  readonly quietBotThreadKeys?: ReadonlySet<string>;
   /** Whether the shelf may list a settled row yet; older settled rows load in pages. */
   readonly isListedSettled?: (thread: EnvironmentThreadShell) => boolean;
   /** Settled threads in scope that are not local (older settled threads not loaded). */
@@ -821,6 +823,15 @@ export function buildThreadListV2Items(input: {
       settled.push(thread);
     } else if (thread.pinnedAt != null) {
       pinned.push(thread);
+    } else if (
+      matchingThreads === null &&
+      shouldHideQuietBotThreadInActive(thread, {
+        quietBotThreadKeys: input.quietBotThreadKeys,
+        selectedThreadKey: input.selectedThreadKey,
+        hasQueuedMessages,
+      })
+    ) {
+      continue;
     } else if (workingShelfEnabled && (input.isWorking ?? isThreadWorking)(thread)) {
       working.push(thread);
     } else {
