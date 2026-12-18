@@ -6,8 +6,10 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
   resolveEnvironmentMachineKind,
+  type Bot,
   type BotTemplateSummary,
   type EnvironmentId,
+  type ProjectId,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
@@ -16,7 +18,7 @@ import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { randomUUID } from "../../lib/utils";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
-import { useEnvironment } from "../../state/environments";
+import { useEnvironment, useEnvironments } from "../../state/environments";
 import { useProjects } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope } from "../../state/session";
@@ -45,7 +47,7 @@ import { BotAvatar } from "./BotAvatar";
 import { normalizeBotSlug } from "./botIdentity";
 import { BotFormField } from "./BotFormField";
 import { botActionErrorText, botKeyedEntries } from "./botPanelHelpers";
-import { useSettingsScope } from "../settings/SettingsScopeContext";
+import { useOptionalSettingsScope } from "../settings/SettingsScopeContext";
 import {
   botDefaultModel,
   botModelKey,
@@ -56,14 +58,25 @@ import {
 
 export function BotTemplateDialog({
   initialEnvironmentId,
+  defaultProjectId,
+  onCreated,
   onClose,
 }: {
   readonly initialEnvironmentId: EnvironmentId;
+  readonly defaultProjectId?: ProjectId | undefined;
+  readonly onCreated?: ((environmentId: EnvironmentId, bot: Bot) => void) | undefined;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const { scope, connectedEnvironments } = useSettingsScope();
+  const settingsScope = useOptionalSettingsScope();
+  const { environments: allEnvironments } = useEnvironments();
+  const connectedEnvironments =
+    settingsScope?.connectedEnvironments ??
+    allEnvironments.filter(
+      (entry) => entry.connection.phase === "connected" && entry.serverConfig !== null,
+    );
+  const scope = settingsScope?.scope ?? null;
   const [environmentId, setEnvironmentId] = useState(initialEnvironmentId);
   const environment = useEnvironment(environmentId);
   const connected =
@@ -75,7 +88,7 @@ export function BotTemplateDialog({
         (project) =>
           project.environmentId === id &&
           project.archivedAt == null &&
-          matchesBotScope(scope, id, project.id),
+          (scope === null || matchesBotScope(scope, id, project.id)),
       )
       .sort((left, right) => Number(right.pinnedAt != null) - Number(left.pinnedAt != null));
   const scopedProjects = projectsOn(environmentId);
@@ -97,9 +110,16 @@ export function BotTemplateDialog({
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [avatar, setAvatar] = useState("");
-  const [projectId, setProjectId] = useState<string>(() =>
-    defaultBotProjectId(scopedProjects, scope),
-  );
+  const [projectId, setProjectId] = useState<string>(() => {
+    if (defaultProjectId && scopedProjects.some((project) => project.id === defaultProjectId)) {
+      return defaultProjectId;
+    }
+    return scope !== null
+      ? defaultBotProjectId(scopedProjects, scope)
+      : (scopedProjects.find((project) => project.pinnedAt != null)?.id ??
+          scopedProjects[0]?.id ??
+          "");
+  });
   const [modelKey, setModelKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -199,6 +219,7 @@ export function BotTemplateDialog({
       }
       return;
     }
+    onCreated?.(environmentId, result.value.bot);
     onClose();
   };
 
@@ -235,7 +256,14 @@ export function BotTemplateDialog({
                     if (!next) return;
                     resetRequestId();
                     setEnvironmentId(next.environmentId);
-                    setProjectId(defaultBotProjectId(projectsOn(next.environmentId), scope));
+                    const nextProjects = projectsOn(next.environmentId);
+                    setProjectId(
+                      scope !== null
+                        ? defaultBotProjectId(nextProjects, scope)
+                        : (nextProjects.find((project) => project.pinnedAt != null)?.id ??
+                            nextProjects[0]?.id ??
+                            ""),
+                    );
                     setModelKey("");
                   }}
                 >

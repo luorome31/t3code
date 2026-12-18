@@ -269,7 +269,7 @@ import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
-import { useEnvironmentQueryRefresh } from "../state/query";
+import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
@@ -2577,6 +2577,20 @@ export default function ChatView(props: ChatViewProps) {
     closeRightPanelSurface,
   });
   const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;
+  const botsLiveQuery = useEnvironmentQuery(
+    !botHomeContext && settings.botsEnabled && props.routeKind === "server"
+      ? serverEnvironment.botsLive({ environmentId, input: {} })
+      : null,
+    messages,
+  );
+  const isProtectedBotHome =
+    Boolean(botHomeContext) ||
+    (settings.botsEnabled &&
+      activeThreadId !== null &&
+      (botsLiveQuery.data?.threads.some(
+        (association) => association.kind === "home" && association.threadId === activeThreadId,
+      ) ??
+        false));
   const {
     acknowledgeActiveThreadWoke,
     activeBranchMismatchKey,
@@ -2605,6 +2619,7 @@ export default function ChatView(props: ChatViewProps) {
     threadDetailRef: routeThreadDetailRef,
     activeThreadKey,
     activeThreadShell,
+    isProtectedBotHome,
     activeLatestRun,
     limitRecoveryHoldsSnooze,
     activeProjectCwd,

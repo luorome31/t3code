@@ -523,6 +523,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
   },
   {
+    id: "sidebar-bots",
+    title: msg("Show Bots in sidebar"),
+    to: "/settings/general",
+    searchTerms: [msg("hide show bots sidebar navigation section agents")],
+  },
+  {
     id: "boring-sidebar",
     title: msg("Boring sidebar (group by project)"),
     to: "/settings/labs",

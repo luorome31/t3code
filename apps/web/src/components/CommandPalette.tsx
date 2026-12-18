@@ -61,12 +61,15 @@ import {
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   HighlighterIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
+  EyeIcon,
+  EyeOffIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
@@ -84,6 +87,7 @@ import {
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
+  UsersIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
@@ -99,6 +103,7 @@ import {
   type ReactNode,
 } from "react";
 import type { LegendListRef } from "@legendapp/list/react";
+import { AsyncResult } from "effect/reactivity";
 import { useAtomValue } from "@effect/atom-react";
 
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
@@ -115,7 +120,8 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
-import { useClientSettings } from "../hooks/useSettings";
+import { buildBotHomeRouteParams } from "../botRoutes";
+import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -136,7 +142,9 @@ import { pickTriageEnvironment } from "../lib/triageTarget";
 import { useNewProject } from "../hooks/useNewProject";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { reportProjectFailure, useProjectPin } from "../hooks/useProjectGroupUpdate";
+import { environmentAtomList, environmentIdsKey } from "../state/environmentAtomList";
 import {
+  useConnectedEnvironmentIds,
   useEnvironmentProviders,
   useEnvironments,
   usePrimaryEnvironmentId,
@@ -297,6 +305,14 @@ import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
 const NEW_THREAD_IN_GROUP = "projects";
+
+const paletteEnvironmentSettingsAtom = environmentAtomList(
+  "web-command-palette-environment-settings",
+  (environmentId) => serverEnvironment.settingsValueAtom(environmentId),
+);
+const paletteBotsAtom = environmentAtomList("web-command-palette-bots", (environmentId) =>
+  serverEnvironment.botsLive({ environmentId, input: {} }),
+);
 
 /** The submenu an open intent starts in; its groups resolve while rendering. */
 function openIntentView(
@@ -1858,6 +1874,68 @@ function OpenCommandPaletteDialog(props: {
           to: "/projects/$projectKey",
           params: { projectKey: contextualProjectGroup.projectKey },
         });
+      },
+    });
+  }
+
+  const sidebarBotsEnabled = useClientSettings((s) => s.sidebarBotsEnabled);
+  const connectedEnvironmentIds = useConnectedEnvironmentIds();
+  const paletteEnvSettings = useAtomValue(
+    paletteEnvironmentSettingsAtom(environmentIdsKey(connectedEnvironmentIds)),
+  );
+  const botsEnabledEnvironmentIds = connectedEnvironmentIds.filter(
+    (_, index) => paletteEnvSettings[index]?.botsEnabled === true,
+  );
+  const paletteBotResults = useAtomValue(
+    paletteBotsAtom(environmentIdsKey(botsEnabledEnvironmentIds)),
+  );
+
+  if (botsEnabledEnvironmentIds.length > 0) {
+    botsEnabledEnvironmentIds.forEach((environmentId, index) => {
+      const result = paletteBotResults[index];
+      if (!result || !AsyncResult.isSuccess(result)) return;
+      for (const bot of result.value.bots) {
+        const trimmedPurpose = bot.purpose.trim();
+        actionItems.push({
+          kind: "action",
+          value: `action:bot:${environmentId}:${bot.id}`,
+          searchTerms: ["bot", "bots", bot.name, ...(trimmedPurpose ? [trimmedPurpose] : [])],
+          title: gt("Open bot: {name}", { name: bot.name }),
+          ...(trimmedPurpose ? { description: trimmedPurpose } : {}),
+          icon: <BotIcon className={ITEM_ICON_CLASS} />,
+          run: async () => {
+            await navigate({
+              to: "/bots/$environmentId/$botId",
+              params: buildBotHomeRouteParams(environmentId, bot.id),
+            });
+          },
+        });
+      }
+    });
+
+    actionItems.push({
+      kind: "action",
+      value: "action:bot-groups",
+      searchTerms: ["bot", "bots", "groups", "rooms", "team"],
+      title: gt("Open Bot Groups"),
+      icon: <UsersIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/bots/groups" });
+      },
+    });
+
+    actionItems.push({
+      kind: "action",
+      value: "action:toggle-sidebar-bots",
+      searchTerms: ["bot", "bots", "sidebar", "show", "hide", "toggle"],
+      title: sidebarBotsEnabled ? gt("Hide Bots from sidebar") : gt("Show Bots in sidebar"),
+      icon: sidebarBotsEnabled ? (
+        <EyeOffIcon className={ITEM_ICON_CLASS} />
+      ) : (
+        <EyeIcon className={ITEM_ICON_CLASS} />
+      ),
+      run: async () => {
+        await updateClientSettings({ sidebarBotsEnabled: !sidebarBotsEnabled });
       },
     });
   }

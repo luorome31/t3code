@@ -12,7 +12,7 @@ import {
   type ScheduledTask,
   type ServerSettings,
 } from "@t3tools/contracts";
-import { resolveBotFollowUpPolicy } from "@t3tools/client-runtime/bots";
+import { botCoversProject, resolveBotFollowUpPolicy } from "@t3tools/client-runtime/bots";
 import {
   resolveProjectSettings,
   type LegacyProjectSettingsFields,
@@ -29,6 +29,7 @@ import {
 import type { ResolvedSettingsScope } from "./settingsScope";
 
 export type BotWorkspaceMode = "root" | "worktree" | "existing_worktree";
+export type BotProjectScopeMode = "single" | "selected" | "all";
 
 export interface BotDraftState {
   readonly editingId: BotId | null;
@@ -37,6 +38,9 @@ export interface BotDraftState {
   readonly avatar: string;
   readonly purpose: string;
   readonly projectId: string;
+  readonly projectScopeMode: BotProjectScopeMode;
+  readonly managedProjectIds: ReadonlyArray<ProjectId>;
+  readonly hadMultiProjectScope?: boolean | undefined;
   readonly modelKey: string;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
@@ -50,6 +54,13 @@ export interface BotDraftState {
   readonly baseModelSelection: ModelSelection | null;
 }
 
+export function botAdditionalManagedProjectCount(
+  bot: Pick<Bot, "homeProjectId" | "managedProjectIds" | "allProjects">,
+): number {
+  if (bot.allProjects === true) return 0;
+  return new Set((bot.managedProjectIds ?? []).filter((id) => id !== bot.homeProjectId)).size;
+}
+
 export interface BotAutomationImpact {
   readonly totalCount: number;
   readonly enabledCount: number;
@@ -60,12 +71,19 @@ export interface BotAutomationImpact {
 export function matchesBotScope(
   scope: ResolvedSettingsScope,
   environmentId: EnvironmentId,
-  projectId: ProjectId,
+  projectOrBot: ProjectId | Pick<Bot, "homeProjectId" | "managedProjectIds" | "allProjects">,
 ): boolean {
   if (scope.kind === "unavailable" || !scope.environmentIds.includes(environmentId)) return false;
   if (scope.kind === "project" || scope.kind === "checkout") {
+    if (typeof projectOrBot === "string") {
+      return scope.members.some(
+        (member) => member.environmentId === environmentId && member.id === projectOrBot,
+      );
+    }
+    if (projectOrBot.allProjects === true) return true;
     return scope.members.some(
-      (member) => member.environmentId === environmentId && member.id === projectId,
+      (member) =>
+        member.environmentId === environmentId && botCoversProject(projectOrBot, member.id),
     );
   }
   return true;
@@ -110,6 +128,9 @@ export function emptyBotDraft(projectId: ProjectId | ""): BotDraftState {
     avatar: "",
     purpose: "",
     projectId,
+    projectScopeMode: "single",
+    managedProjectIds: [],
+    hadMultiProjectScope: false,
     modelKey: "",
     runtimeMode: "full-access",
     interactionMode: "default",
@@ -125,6 +146,11 @@ export function emptyBotDraft(projectId: ProjectId | ""): BotDraftState {
 
 export function botToDraft(bot: BotWithOptionalIdentity): BotDraftState {
   const workspace = bot.workspaceStrategy;
+  const extraManagedProjectIds = Array.from(
+    new Set((bot.managedProjectIds ?? []).filter((id) => id !== bot.homeProjectId)),
+  );
+  const projectScopeMode: BotProjectScopeMode =
+    bot.allProjects === true ? "all" : extraManagedProjectIds.length > 0 ? "selected" : "single";
   return {
     editingId: bot.id,
     name: bot.name,
@@ -132,6 +158,9 @@ export function botToDraft(bot: BotWithOptionalIdentity): BotDraftState {
     avatar: readBotAvatar(bot),
     purpose: bot.purpose,
     projectId: bot.homeProjectId,
+    projectScopeMode,
+    managedProjectIds: extraManagedProjectIds,
+    hadMultiProjectScope: projectScopeMode !== "single",
     modelKey: botModelKey(bot.modelSelection),
     runtimeMode: bot.runtimeMode,
     interactionMode: bot.interactionMode,
@@ -173,6 +202,23 @@ export function botDraftToUpsertInput(
   }
   const slug = normalizeBotSlug(draft.slug);
   const avatar = draft.avatar.trim();
+  const extraManagedProjectIds = Array.from(
+    new Set(draft.managedProjectIds.filter((id) => id !== draft.projectId)),
+  );
+  const projectScopeFields =
+    draft.projectScopeMode === "all"
+      ? {
+          allProjects: true,
+          ...(draft.hadMultiProjectScope ? { managedProjectIds: null } : {}),
+        }
+      : draft.projectScopeMode === "selected" && extraManagedProjectIds.length > 0
+        ? {
+            managedProjectIds: extraManagedProjectIds,
+            ...(draft.hadMultiProjectScope ? { allProjects: false } : {}),
+          }
+        : draft.hadMultiProjectScope
+          ? { allProjects: false, managedProjectIds: null }
+          : {};
   return {
     ...(draft.editingId
       ? { id: draft.editingId, requireExisting: true }
@@ -184,6 +230,7 @@ export function botDraftToUpsertInput(
     ...(avatar.length > 0 ? { avatar } : {}),
     purpose: draft.purpose.trim(),
     homeProjectId: draft.projectId as ProjectId,
+    ...projectScopeFields,
     modelSelection,
     runtimeMode: draft.runtimeMode,
     interactionMode: draft.interactionMode,

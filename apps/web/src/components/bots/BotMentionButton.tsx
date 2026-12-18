@@ -1,4 +1,4 @@
-import { matchBotMentionCandidates } from "@t3tools/client-runtime/bots";
+import { botCoversProject, matchBotMentionCandidates } from "@t3tools/client-runtime/bots";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -10,6 +10,7 @@ import {
   type BotId,
   type BotMentionResult,
   type EnvironmentId,
+  type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
@@ -80,7 +81,7 @@ export function BotMentionButton({
   const requestIdRef = useRef<string | null>(null);
 
   const bots = (botsQuery.data?.bots ?? []).filter(
-    (bot) => projectId == null || bot.homeProjectId === projectId,
+    (bot) => projectId == null || botCoversProject(bot, projectId as ProjectId),
   );
   const candidates = matchBotMentionCandidates(bots, query);
 

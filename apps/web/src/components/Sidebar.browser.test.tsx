@@ -3,17 +3,24 @@ import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection
 import * as shelfHooks from "../state/olderSettledShelf";
 import { createWorkspaceFocusController, workspaceAreaProps } from "../lib/workspaceFocus";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { AsyncResult, Atom } from "effect/reactivity";
 import {
+  BotId,
+  BotItemId,
   DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
   type LocalApi,
   ProjectId,
+  ProviderInstanceId,
+  RuntimeRequestId,
   ThreadId,
+  type Bot,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, fakeTimers, render } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
@@ -23,6 +30,8 @@ import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { useProjects, useServerConfigs, useQuietThreadShells } from "../state/entities";
+import { useConnectedEnvironmentIds } from "../state/environments";
+import { serverEnvironment } from "../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -38,6 +47,7 @@ vi.mock(import("../state/olderSettledShelf"), async (original) => {
   return { ...actual, useOlderSettledShelf: vi.fn(actual.useOlderSettledShelf) };
 });
 vi.mock("../state/entities", { spy: true });
+vi.mock("../state/environments", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useNowMinute", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
@@ -395,5 +405,435 @@ describe("sidebar settled pagination", () => {
     const loadedRows = screen.container.querySelectorAll("[data-thread-item]").length;
     await act(() => moreButton.click());
     expect(screen.container.querySelectorAll("[data-thread-item]")).toHaveLength(loadedRows);
+  });
+});
+
+describe("sidebar bots section", () => {
+  it("shows Bots when enabled and hides the section when toggled off", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarBotsEnabled: true,
+    });
+
+    const botsEnvId = EnvironmentId.make("bots-sidebar-env");
+    const botsProjectId = ProjectId.make("bots-proj");
+    const testBot: Bot = {
+      id: BotId.make("triage"),
+      name: "Triage",
+      purpose: "Watch issues",
+      homeProjectId: botsProjectId,
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceStrategy: { type: "root" },
+      createdAt: "2026-09-17T00:00:00.000Z",
+      updatedAt: "2026-09-17T00:00:00.000Z",
+    };
+
+    const botsProject: Project = {
+      ...project("bots-proj"),
+      id: botsProjectId,
+      environmentId: botsEnvId,
+    };
+
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([botsEnvId]);
+    vi.mocked(useProjects).mockReturnValue([botsProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: botsEnvId, projectId: botsProjectId },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    using _settingsSpy = vi
+      .spyOn(serverEnvironment, "settingsValueAtom")
+      .mockReturnValue(Atom.make({ ...DEFAULT_UNIFIED_SETTINGS, botsEnabled: true }) as never);
+    using _botsLiveSpy = vi
+      .spyOn(serverEnvironment, "botsLive")
+      .mockReturnValue(Atom.make(AsyncResult.success({ bots: [testBot], threads: [] })) as never);
+    using _botItemsSpy = vi
+      .spyOn(serverEnvironment, "botItemsLive")
+      .mockReturnValue(Atom.make(AsyncResult.success({ items: [] })) as never);
+    using _botGroupsSpy = vi
+      .spyOn(serverEnvironment, "botsGroupsSubscribe")
+      .mockReturnValue(Atom.make(AsyncResult.success({ groups: [] })) as never);
+    using _botGroupItemsSpy = vi
+      .spyOn(serverEnvironment, "botsGroupItemsSubscribe")
+      .mockReturnValue(Atom.make(AsyncResult.success({ items: [] })) as never);
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    const botsSection = screen.getByTestId("sidebar-bots-section");
+    await expect.element(botsSection).toBeVisible();
+    await expect.element(botsSection.getByText("Triage")).toBeVisible();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Bots section options", exact: true }),
+    );
+    await userEvent.click(
+      page.getByRole("menuitem", { name: "Hide Bots from sidebar", exact: true }),
+    );
+
+    await expect.element(screen.getByTestId("sidebar-bots-section")).not.toBeInTheDocument();
+    expect(getClientSettings().sidebarBotsEnabled).toBe(false);
+  });
+
+  it("isolates bot home and worker threads inside the Bots section and out of ordinary shelves", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarBotsEnabled: true,
+    });
+
+    const botsEnvId = EnvironmentId.make("bots-isolation-env");
+    const botsProjectId = ProjectId.make("bots-isolation-proj");
+    const botHomeThreadId = ThreadId.make("bot-home-thread");
+    const botWorkerThreadId = ThreadId.make("bot-worker-thread");
+    const normalThreadId = ThreadId.make("normal-user-thread");
+    const testBot: Bot = {
+      id: BotId.make("butler"),
+      name: "Butler",
+      purpose: "Coordinate repos",
+      homeProjectId: botsProjectId,
+      allProjects: true,
+      homeThreadId: botHomeThreadId,
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceStrategy: { type: "root" },
+      createdAt: "2026-09-17T00:00:00.000Z",
+      updatedAt: "2026-09-17T00:00:00.000Z",
+    };
+
+    const botsProject: Project = {
+      ...project("bots-isolation-proj"),
+      id: botsProjectId,
+      environmentId: botsEnvId,
+    };
+
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([botsEnvId]);
+    vi.mocked(useProjects).mockReturnValue([botsProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      {
+        ...threadShell(botsProjectId, 0),
+        id: botHomeThreadId,
+        environmentId: botsEnvId,
+        projectId: botsProjectId,
+        title: "Butler Home Thread",
+      },
+      {
+        ...threadShell(botsProjectId, 1),
+        id: botWorkerThreadId,
+        environmentId: botsEnvId,
+        projectId: botsProjectId,
+        title: "Butler Worker Thread",
+      },
+      {
+        ...threadShell(botsProjectId, 2),
+        id: normalThreadId,
+        environmentId: botsEnvId,
+        projectId: botsProjectId,
+        title: "Regular User Thread",
+      },
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: botsEnvId, projectId: botsProjectId },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    using _settingsSpy = vi
+      .spyOn(serverEnvironment, "settingsValueAtom")
+      .mockReturnValue(Atom.make({ ...DEFAULT_UNIFIED_SETTINGS, botsEnabled: true }) as never);
+    using _botsLiveSpy = vi.spyOn(serverEnvironment, "botsLive").mockReturnValue(
+      Atom.make(
+        AsyncResult.success({
+          bots: [testBot],
+          threads: [
+            {
+              botId: testBot.id,
+              threadId: botHomeThreadId,
+              kind: "home" as const,
+              updatedAt: "2026-09-17T03:00:00.000Z",
+            },
+            {
+              botId: testBot.id,
+              threadId: botWorkerThreadId,
+              kind: "worker" as const,
+              quiet: false,
+              updatedAt: "2026-09-17T02:00:00.000Z",
+            },
+          ],
+        }),
+      ) as never,
+    );
+    using _botItemsSpy = vi
+      .spyOn(serverEnvironment, "botItemsLive")
+      .mockReturnValue(Atom.make(AsyncResult.success({ items: [] })) as never);
+    using _botGroupsSpy = vi
+      .spyOn(serverEnvironment, "botsGroupsSubscribe")
+      .mockReturnValue(Atom.make(AsyncResult.success({ groups: [] })) as never);
+    using _botGroupItemsSpy = vi
+      .spyOn(serverEnvironment, "botsGroupItemsSubscribe")
+      .mockReturnValue(Atom.make(AsyncResult.success({ items: [] })) as never);
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    const botsSection = screen.getByTestId("sidebar-bots-section");
+    await expect.element(botsSection.getByText("Butler")).toBeVisible();
+    await expect.element(botsSection.getByText("All projects")).toBeVisible();
+
+    // Ordinary thread shelf shows the normal user thread, NOT bot home or worker threads.
+    await expect.element(screen.getByText("Regular User Thread")).toBeVisible();
+    await expect.element(screen.getByText("Butler Home Thread")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("Butler Worker Thread")).not.toBeInTheDocument();
+
+    // Expanding the bot under Bots reveals its Home Chat and Worker thread.
+    await userEvent.click(botsSection.getByRole("button", { name: "Expand threads for Butler" }));
+    await expect.element(botsSection.getByText("Home Chat")).toBeVisible();
+    await expect.element(botsSection.getByText("Butler Worker Thread")).toBeVisible();
+  });
+
+  it("keeps live needs_you bot items visible in sidebar-bot-inbox when sidebarBotsEnabled is false", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarBotsEnabled: false,
+    });
+
+    const botsEnvId = EnvironmentId.make("bots-hidden-inbox-env");
+    const botsProjectId = ProjectId.make("bots-hidden-inbox-proj");
+    const botWorkerThreadId = ThreadId.make("bot-hidden-worker-thread");
+    const pendingRequestId = RuntimeRequestId.make("req-bot-approval");
+    const testBot: Bot = {
+      id: BotId.make("triage-hidden"),
+      name: "Triage",
+      purpose: "Watch CI",
+      homeProjectId: botsProjectId,
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceStrategy: { type: "root" },
+      createdAt: "2026-09-17T00:00:00.000Z",
+      updatedAt: "2026-09-17T00:00:00.000Z",
+    };
+
+    const botsProject: Project = {
+      ...project("bots-hidden-inbox-proj"),
+      id: botsProjectId,
+      environmentId: botsEnvId,
+    };
+
+    const baseWorkerShell = threadShell(botsProjectId, 0);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([botsEnvId]);
+    vi.mocked(useProjects).mockReturnValue([botsProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      {
+        ...baseWorkerShell,
+        id: botWorkerThreadId,
+        environmentId: botsEnvId,
+        projectId: botsProjectId,
+        title: "Triage Worker Thread",
+        hasPendingApprovals: true,
+        source: {
+          ...baseWorkerShell.source,
+          pendingRuntimeRequest: {
+            id: pendingRequestId,
+            kind: "command",
+            createdAt: baseWorkerShell.source.createdAt,
+          },
+        },
+      },
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: botsEnvId, projectId: botsProjectId },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    using _settingsSpy = vi
+      .spyOn(serverEnvironment, "settingsValueAtom")
+      .mockReturnValue(Atom.make({ ...DEFAULT_UNIFIED_SETTINGS, botsEnabled: true }) as never);
+    using _botsLiveSpy = vi.spyOn(serverEnvironment, "botsLive").mockReturnValue(
+      Atom.make(
+        AsyncResult.success({
+          bots: [testBot],
+          threads: [
+            {
+              botId: testBot.id,
+              threadId: botWorkerThreadId,
+              kind: "worker" as const,
+              updatedAt: "2026-09-17T03:00:00.000Z",
+            },
+          ],
+        }),
+      ) as never,
+    );
+    using _botItemsSpy = vi.spyOn(serverEnvironment, "botItemsLive").mockReturnValue(
+      Atom.make(
+        AsyncResult.success({
+          items: [
+            {
+              id: BotItemId.make("item-approve-deploy"),
+              botId: testBot.id,
+              title: "Approve production deploy",
+              body: "Needs your approval",
+              status: "needs_you" as const,
+              assignee: "user" as const,
+              suggestedReplies: [],
+              workerThreadId: botWorkerThreadId,
+              runtimeRequestId: pendingRequestId,
+              createdAt: "2026-09-17T03:00:00.000Z",
+              updatedAt: "2026-09-17T03:00:00.000Z",
+            },
+          ],
+        }),
+      ) as never,
+    );
+    using _botGroupsSpy = vi
+      .spyOn(serverEnvironment, "botsGroupsSubscribe")
+      .mockReturnValue(Atom.make(AsyncResult.success({ groups: [] })) as never);
+    using _botGroupItemsSpy = vi
+      .spyOn(serverEnvironment, "botsGroupItemsSubscribe")
+      .mockReturnValue(Atom.make(AsyncResult.success({ items: [] })) as never);
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    await expect.element(screen.getByTestId("sidebar-bots-section")).not.toBeInTheDocument();
+    const botInbox = screen.getByTestId("sidebar-bot-inbox");
+    await expect.element(botInbox).toBeVisible();
+    await expect.element(botInbox.getByText("Approve production deploy")).toBeVisible();
+  });
+
+  it("keeps historical bot threads visible in ordinary shelves when botsEnabled is false", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarBotsEnabled: true,
+    });
+
+    const botsEnvId = EnvironmentId.make("bots-disabled-env");
+    const botsProjectId = ProjectId.make("bots-disabled-proj");
+    const botHomeThreadId = ThreadId.make("bot-disabled-home-thread");
+    const botWorkerThreadId = ThreadId.make("bot-disabled-worker-thread");
+    const testBot: Bot = {
+      id: BotId.make("disabled-butler"),
+      name: "Butler",
+      purpose: "Coordinate repos",
+      homeProjectId: botsProjectId,
+      homeThreadId: botHomeThreadId,
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceStrategy: { type: "root" },
+      createdAt: "2026-09-17T00:00:00.000Z",
+      updatedAt: "2026-09-17T00:00:00.000Z",
+    };
+
+    const botsProject: Project = {
+      ...project("bots-disabled-proj"),
+      id: botsProjectId,
+      environmentId: botsEnvId,
+    };
+
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([botsEnvId]);
+    vi.mocked(useProjects).mockReturnValue([botsProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      {
+        ...threadShell(botsProjectId, 0),
+        id: botHomeThreadId,
+        environmentId: botsEnvId,
+        projectId: botsProjectId,
+        title: "Historical Bot Home Thread",
+      },
+      {
+        ...threadShell(botsProjectId, 1),
+        id: botWorkerThreadId,
+        environmentId: botsEnvId,
+        projectId: botsProjectId,
+        title: "Historical Bot Worker Thread",
+      },
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: botsEnvId, projectId: botsProjectId },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    using _settingsSpy = vi
+      .spyOn(serverEnvironment, "settingsValueAtom")
+      .mockReturnValue(Atom.make({ ...DEFAULT_UNIFIED_SETTINGS, botsEnabled: false }) as never);
+    using _botsLiveSpy = vi.spyOn(serverEnvironment, "botsLive").mockReturnValue(
+      Atom.make(
+        AsyncResult.success({
+          bots: [testBot],
+          threads: [
+            {
+              botId: testBot.id,
+              threadId: botHomeThreadId,
+              kind: "home" as const,
+              updatedAt: "2026-09-17T03:00:00.000Z",
+            },
+            {
+              botId: testBot.id,
+              threadId: botWorkerThreadId,
+              kind: "worker" as const,
+              updatedAt: "2026-09-17T02:00:00.000Z",
+            },
+          ],
+        }),
+      ) as never,
+    );
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    await expect.element(screen.getByTestId("sidebar-bots-section")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("Historical Bot Home Thread")).toBeVisible();
+    await expect.element(screen.getByText("Historical Bot Worker Thread")).toBeVisible();
   });
 });

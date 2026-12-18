@@ -6,7 +6,7 @@ import type {
   EnvironmentId,
 } from "@t3tools/contracts";
 
-const BOT_HOME_VIEWS = ["overview", "chat", "history", "config"] as const;
+const BOT_HOME_VIEWS = ["overview", "chat", "files", "history", "config"] as const;
 export type BotHomeView = (typeof BOT_HOME_VIEWS)[number];
 
 export interface BotHomeSearch {

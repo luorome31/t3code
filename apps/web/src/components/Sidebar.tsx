@@ -94,7 +94,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { type AnyRouter, useRouter } from "@tanstack/react-router";
+import { type AnyRouter, useLocation, useRouter } from "@tanstack/react-router";
 
 import {
   isAtomCommandInterrupted,
@@ -116,6 +116,7 @@ import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
+import { SidebarBotsSection, type SidebarBotsEnvironmentData } from "./sidebar/SidebarBotsSection";
 import {
   pickableProjectGroups,
   selectProjectGroupingSettings,
@@ -166,8 +167,7 @@ import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { environmentAtomList, environmentIdsKey } from "../state/environmentAtomList";
 import {
-  botNeedsYouThreadIds,
-  quietBotThreadIds,
+  allBotOwnedThreadIds,
   selectBotInboxNeedsYouItems,
   type BotInboxNeedsYouEntry,
 } from "@t3tools/client-runtime/bots";
@@ -1072,6 +1072,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const threadSearchInputRef = useRef<HTMLInputElement>(null);
   const [threadSearchQuery, setThreadSearchQuery] = useState("");
   const [searchHighlightKey, setSearchHighlightKey] = useState<string | null>(null);
+  const sidebarBotsEnabled = useClientSettings((s) => s.sidebarBotsEnabled);
+  const currentPathname = useLocation({ select: (location) => location.pathname });
   const connectedEnvironmentIds = useConnectedEnvironmentIds();
   const connectedEnvironmentIdsKey = environmentIdsKey(connectedEnvironmentIds);
   const environmentSettingsResults = useAtomValue(
@@ -1081,24 +1083,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     (_, index) => environmentSettingsResults[index]?.botsEnabled === true,
   );
   const botsEnabledEnvironmentIdsKey = environmentIdsKey(botsEnabledEnvironmentIds);
-  const botThreadResults = useAtomValue(sidebarBotThreadsAtom(connectedEnvironmentIdsKey));
+  const botThreadResults = useAtomValue(sidebarBotThreadsAtom(botsEnabledEnvironmentIdsKey));
   const botItemResults = useAtomValue(sidebarBotItemsAtom(botsEnabledEnvironmentIdsKey));
   const botGroupResults = useAtomValue(sidebarBotGroupsAtom(botsEnabledEnvironmentIdsKey));
   const botGroupItemResults = useAtomValue(sidebarBotGroupItemsAtom(botsEnabledEnvironmentIdsKey));
-  const botItemsByEnvironment = new Map(
-    botsEnabledEnvironmentIds.map((environmentId, index) => [environmentId, botItemResults[index]]),
-  );
   const quietThreadKeys = new Set<string>();
   botThreadResults.forEach((result, index) => {
-    const environmentId = connectedEnvironmentIds[index];
+    const environmentId = botsEnabledEnvironmentIds[index];
     if (environmentId === undefined || !AsyncResult.isSuccess(result)) return;
-    const itemResult = botItemsByEnvironment.get(environmentId);
-    const items = itemResult && AsyncResult.isSuccess(itemResult) ? itemResult.value.items : [];
-    const unquiet = botNeedsYouThreadIds(items, result.value.bots);
-    for (const threadId of quietBotThreadIds(result.value.threads)) {
-      if (!unquiet.has(threadId)) {
-        quietThreadKeys.add(scopedThreadKey(scopeThreadRef(environmentId, threadId)));
-      }
+    for (const threadId of allBotOwnedThreadIds(result.value.threads)) {
+      quietThreadKeys.add(scopedThreadKey(scopeThreadRef(environmentId, threadId)));
     }
   });
   const queuePendingFileDrop = useSidebarPendingFileDropStore((s) => s.queuePendingFileDrop);
@@ -1183,13 +1177,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
   const threads = useQuietThreadShells();
+  const nonBotThreads =
+    quietThreadKeys.size === 0
+      ? threads
+      : threads.filter((thread) => !quietThreadKeys.has(threadShellKey(thread)));
   const botInboxEntries: Array<{
     readonly environmentId: EnvironmentId;
     readonly entry: BotInboxNeedsYouEntry;
   }> = [];
   const nativePendingThreadIdsByEnv = new Map<EnvironmentId, Set<ThreadId>>();
   const nativePendingRequestIdsByEnv = new Map<EnvironmentId, Set<RuntimeRequestId>>();
-  for (const thread of threads) {
+  for (const thread of nonBotThreads) {
     const pendingReq = thread.source.pendingRuntimeRequest;
     if (thread.hasPendingApprovals || thread.hasPendingUserInput || pendingReq !== null) {
       let threadSet = nativePendingThreadIdsByEnv.get(thread.environmentId);
@@ -1208,12 +1206,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
     }
   }
-  const botThreadResultByEnvironment = new Map(
-    connectedEnvironmentIds.map((environmentId, index) => [environmentId, botThreadResults[index]]),
-  );
+  const sidebarBotsEnvironments: SidebarBotsEnvironmentData[] = [];
   botsEnabledEnvironmentIds.forEach((environmentId, index) => {
-    const result = botThreadResultByEnvironment.get(environmentId);
-    if (!result || !AsyncResult.isSuccess(result)) return;
+    const result = botThreadResults[index];
+    const bots = result && AsyncResult.isSuccess(result) ? result.value.bots : [];
+    const associations = result && AsyncResult.isSuccess(result) ? result.value.threads : [];
     const itemResult = botItemResults[index];
     const items = itemResult && AsyncResult.isSuccess(itemResult) ? itemResult.value.items : [];
     const groupResult = botGroupResults[index];
@@ -1222,8 +1219,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const groupItemResult = botGroupItemResults[index];
     const groupItems =
       groupItemResult && AsyncResult.isSuccess(groupItemResult) ? groupItemResult.value.items : [];
+    sidebarBotsEnvironments.push({
+      environmentId,
+      bots,
+      associations,
+      items,
+      groups,
+      groupItems,
+    });
+    if (!result || !AsyncResult.isSuccess(result)) return;
     const inboxItems = selectBotInboxNeedsYouItems({
-      bots: result.value.bots,
+      bots,
       items,
       groups,
       groupItems,
@@ -1241,8 +1247,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
-      ? threads
-      : threads.map((thread) =>
+      ? nonBotThreads
+      : nonBotThreads.map((thread) =>
           promotingDraftThreadKeys.includes(threadShellKey(thread))
             ? asLaunchingThread(thread)
             : thread,
@@ -3561,6 +3567,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 <T>No threads yet</T>
               )}
             </div>
+          ) : null}
+          {!isSearchingThreads && botsEnabledEnvironmentIds.length > 0 && sidebarBotsEnabled ? (
+            <SidebarBotsSection
+              environments={sidebarBotsEnvironments}
+              threads={threads}
+              scopedProjectKeys={chosenScopeProjectKeys}
+              pathname={currentPathname}
+            />
           ) : null}
           {!isSearchingThreads && botInboxEntries.length > 0 ? (
             <div className="mb-2 space-y-1 px-1" data-testid="sidebar-bot-inbox">

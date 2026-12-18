@@ -1,4 +1,8 @@
-import { resolveBotFollowUpPolicy } from "@t3tools/client-runtime/bots";
+import {
+  groupBotItems,
+  resolveBotFollowUpPolicy,
+  selectBotThreads,
+} from "@t3tools/client-runtime/bots";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -15,9 +19,19 @@ import {
   type ServerProviderSkill,
   type ThreadId,
 } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { ArrowUpIcon, BotIcon, FolderGit2Icon, ShieldIcon } from "lucide-react";
+import {
+  AlertCircleIcon,
+  ArrowUpIcon,
+  ArrowUpRightIcon,
+  BotIcon,
+  FolderGit2Icon,
+  ShieldIcon,
+} from "lucide-react";
 import { useRef, useState } from "react";
+
+import { buildBotHomeRouteParams } from "../../botRoutes";
 
 import { composerSubmissionIntentForKey } from "../../composer-logic";
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
@@ -25,7 +39,8 @@ import { m } from "../../i18n/messages";
 import { randomUUID } from "../../lib/utils";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
-import { useProjects, useQuietThreadShell } from "../../state/entities";
+import { useProjects, useQuietThreadShell, useThreadShells } from "../../state/entities";
+import { useEnvironmentQuery } from "../../state/query";
 import {
   EMPTY_SERVER_PROVIDERS,
   primaryServerKeybindingsAtom,
@@ -33,6 +48,7 @@ import {
 } from "../../state/server";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import ChatView from "../ChatView";
 import {
   ComposerPromptEditorTiptap,
@@ -65,11 +81,13 @@ export function BotHomeChatPane({
   bot,
   onBotChanged,
   onOpenConfig,
+  onChatStarted,
 }: {
   readonly environmentId: EnvironmentId;
   readonly bot: Bot;
   readonly onBotChanged: () => void;
   readonly onOpenConfig: () => void;
+  readonly onChatStarted?: (() => void) | undefined;
 }) {
   const [createdHomeThreadId, setCreatedHomeThreadId] = useState<ThreadId | null>(null);
   const candidateThreadId = createdHomeThreadId ?? bot.homeThreadId ?? null;
@@ -85,6 +103,7 @@ export function BotHomeChatPane({
   if (activeHomeThreadId !== null) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
+        <BotHomeActiveDispatchStrip environmentId={environmentId} bot={bot} />
         <ChatView
           key={`${environmentId}:${activeHomeThreadId}`}
           environmentId={environmentId}
@@ -104,10 +123,151 @@ export function BotHomeChatPane({
       onCreated={(threadId) => {
         setCreatedHomeThreadId(threadId);
         onBotChanged();
+        onChatStarted?.();
       }}
       onBotChanged={onBotChanged}
       onOpenConfig={onOpenConfig}
     />
+  );
+}
+
+const MAX_DISPATCH_CHIPS = 4;
+
+function BotHomeActiveDispatchStrip({
+  environmentId,
+  bot,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly bot: Bot;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const itemsQuery = useEnvironmentQuery(
+    serverEnvironment.botItemsLive({ environmentId, input: { botId: bot.id } }),
+    messages,
+  );
+  const botsQuery = useEnvironmentQuery(
+    serverEnvironment.botsLive({ environmentId, input: {} }),
+    messages,
+  );
+  const threads = useThreadShells();
+
+  const grouped = groupBotItems(itemsQuery.data?.items ?? []);
+  const activeItems = [...grouped.needsYou, ...grouped.inProgress, ...grouped.waiting];
+  const envThreads = threads.filter((thread) => thread.environmentId === environmentId);
+  const botThreads = selectBotThreads(bot.id, botsQuery.data?.threads ?? [], envThreads);
+  const runningWorkers = botThreads.workers.filter(
+    (entry) => entry.thread?.runtime?.status === "running",
+  );
+
+  if (activeItems.length === 0 && runningWorkers.length === 0) {
+    return null;
+  }
+
+  const visibleItems = activeItems.slice(0, MAX_DISPATCH_CHIPS);
+  const linkedThreadIds = new Set<ThreadId>();
+  for (const item of visibleItems) {
+    if (item.workerThreadId) linkedThreadIds.add(item.workerThreadId);
+    if (item.runtimeRequestThreadId) linkedThreadIds.add(item.runtimeRequestThreadId);
+  }
+  const visibleWorkers = runningWorkers
+    .filter((entry) => !linkedThreadIds.has(entry.association.threadId))
+    .slice(0, Math.max(0, MAX_DISPATCH_CHIPS - visibleItems.length));
+
+  return (
+    <div
+      data-testid="bot-chat-dispatch-strip"
+      className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-muted/20 px-4 py-2"
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        {grouped.needsYou.length > 0 ? (
+          <Badge variant="warning" size="sm">
+            {gt("{count} needs you", { count: grouped.needsYou.length })}
+          </Badge>
+        ) : null}
+        {grouped.inProgress.length > 0 ? (
+          <Badge variant="info" size="sm">
+            {gt("{count} in progress", { count: grouped.inProgress.length })}
+          </Badge>
+        ) : null}
+        {grouped.waiting.length > 0 ? (
+          <Badge variant="outline" size="sm">
+            {gt("{count} waiting", { count: grouped.waiting.length })}
+          </Badge>
+        ) : null}
+        {runningWorkers.length > 0 && grouped.inProgress.length === 0 ? (
+          <Badge variant="info" size="sm">
+            {gt("{count} running", { count: runningWorkers.length })}
+          </Badge>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        {visibleItems.map((item) => {
+          const workerThreadId = item.workerThreadId ?? item.runtimeRequestThreadId ?? null;
+          if (item.status === "needs_you" || workerThreadId === null) {
+            return (
+              <Button
+                key={item.id}
+                size="xs"
+                variant="outline"
+                render={
+                  <Link
+                    to="/bots/$environmentId/$botId"
+                    params={buildBotHomeRouteParams(environmentId, bot.id)}
+                    search={{ view: "overview", itemId: item.id }}
+                  />
+                }
+              >
+                {item.status === "needs_you" ? (
+                  <AlertCircleIcon className="size-3 text-warning" />
+                ) : null}
+                <span className="max-w-44 truncate">{item.title}</span>
+              </Button>
+            );
+          }
+          return (
+            <Button
+              key={item.id}
+              size="xs"
+              variant="outline"
+              render={
+                <Link
+                  to="/$environmentId/$threadId"
+                  params={buildThreadRouteParams(scopeThreadRef(environmentId, workerThreadId))}
+                />
+              }
+            >
+              <ArrowUpRightIcon className="size-3" />
+              <span className="max-w-44 truncate">{item.title}</span>
+            </Button>
+          );
+        })}
+        {visibleWorkers.map((entry) => (
+          <Button
+            key={entry.association.threadId}
+            size="xs"
+            variant="outline"
+            render={
+              <Link
+                to="/$environmentId/$threadId"
+                params={buildThreadRouteParams(
+                  scopeThreadRef(environmentId, entry.association.threadId),
+                )}
+              />
+            }
+          >
+            <ArrowUpRightIcon className="size-3" />
+            <span className="max-w-44 truncate">
+              {entry.thread?.title.trim() ||
+                (entry.association.kind === "scheduled"
+                  ? gt("Scheduled run")
+                  : gt("Worker thread"))}
+            </span>
+          </Button>
+        ))}
+      </div>
+    </div>
   );
 }
 

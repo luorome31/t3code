@@ -15,9 +15,11 @@ import {
   ProviderInstanceId,
   ThreadId,
   type Bot,
+  type BotHandoff,
   type BotHomeFile,
   type BotHomeFileRevision,
   type BotItem,
+  type BotItemReplyRecord,
   type BotLookAroundView,
   type BotSendResult,
   type BotSkillSummary,
@@ -203,6 +205,9 @@ const state = vi.hoisted(() => ({
   routeSearch: {} as BotHomeSearch,
   bots: [] as Bot[],
   threads: [] as BotThreadAssociation[],
+  items: [] as BotItem[],
+  replies: [] as BotItemReplyRecord[],
+  handoffs: [] as BotHandoff[],
   soul: null as unknown as BotHomeFile,
   memory: null as unknown as BotHomeFile,
   soulRevisions: [] as BotHomeFileRevision[],
@@ -270,6 +275,9 @@ function setup(initialSearch: BotHomeSearch = {}) {
   state.routeSearch = initialSearch;
   state.bots = [bot];
   state.threads = [...associations];
+  state.items = [];
+  state.replies = [];
+  state.handoffs = [];
   state.soul = homeFile("soul", 2, "Soul v2");
   state.memory = homeFile("memory", 2, "Memory v2");
   state.soulRevisions = [revision("soul", 2, "Soul v2"), revision("soul", 1, "Soul v1", "agent")];
@@ -876,7 +884,12 @@ vi.mock(import("../../state/query"), async (original) => {
             refresh,
           };
         case "botItemsLive":
-          return { data: { items: [] }, error: null, isPending: false, refresh };
+          return {
+            data: { items: state.items, replies: state.replies, handoffs: state.handoffs },
+            error: null,
+            isPending: false,
+            refresh,
+          };
         case "botRunsLive":
           return { data: { runs: [] }, error: null, isPending: false, refresh };
         case "scheduledTasksLive":
@@ -1037,7 +1050,7 @@ describe("BotHomePage", () => {
     expect(state.refresh).toHaveBeenCalled();
   });
 
-  it("switches between Overview, History, and Configure sections cleanly", async () => {
+  it("switches between Home, Soul & memory, History, and Configure sections cleanly", async () => {
     setup();
     await using screen = await renderBotHomePage();
 
@@ -1045,27 +1058,27 @@ describe("BotHomePage", () => {
       .element(screen.getByRole("heading", { name: "Suggestions", exact: true }))
       .toBeVisible();
 
-    await userEvent.click(screen.getByRole("button", { name: "Configure", exact: true }).first());
-    await userEvent.click(screen.getByRole("button", { name: "Soul & memory", exact: true }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Soul & memory", exact: true }).first(),
+    );
     const soul = screen.getByRole("textbox", { name: /^Soul \(soul\.md\)/ });
     await expect.element(soul).toHaveValue("Soul v2");
 
-    await userEvent.click(screen.getByRole("button", { name: "Maintenance", exact: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Configure", exact: true }).first());
     await expect
       .element(screen.getByRole("heading", { name: "Look around", exact: true }))
       .toBeVisible();
     await expect.element(soul).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Overview", exact: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Home", exact: true }).first());
     await expect
       .element(screen.getByRole("heading", { name: "Suggestions", exact: true }))
       .toBeVisible();
   });
 
   it("saves home files with the loaded revision, surfaces conflicts, and restores revisions", async () => {
-    setup({ view: "config" });
+    setup({ view: "files" });
     await using screen = await renderBotHomePage();
-    await userEvent.click(screen.getByRole("button", { name: "Soul & memory", exact: true }));
 
     const soul = screen.getByRole("textbox", { name: /^Soul \(soul\.md\)/ });
     await expect.element(soul).toHaveValue("Soul v2");
@@ -1117,8 +1130,9 @@ describe("BotHomePage", () => {
       .element(screen.getByRole("button", { name: "Start chat", exact: true }))
       .toBeDisabled();
 
-    await userEvent.click(screen.getByRole("button", { name: "Configure", exact: true }).first());
-    await userEvent.click(screen.getByRole("button", { name: "Soul & memory", exact: true }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Soul & memory", exact: true }).first(),
+    );
     const soul = screen.getByRole("textbox", { name: /^Soul \(soul\.md\)/ });
     await expect.element(soul).toHaveAttribute("readonly");
     const soulSection = page.elementLocator(soul.element().closest("section")!);
@@ -1130,7 +1144,6 @@ describe("BotHomePage", () => {
   it("runs look around, manages suggestions, and saves look around settings", async () => {
     setup({ view: "config" });
     await using screen = await renderBotHomePage();
-    await userEvent.click(screen.getByRole("button", { name: "Maintenance", exact: true }));
 
     const lookAroundSection = page.elementLocator(
       screen
@@ -1169,7 +1182,7 @@ describe("BotHomePage", () => {
     );
     await expect.element(lookAroundSection.getByText("1 suggestion created.")).toBeVisible();
 
-    await userEvent.click(screen.getByRole("button", { name: "Overview", exact: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Home", exact: true }).first());
     const suggestionsSection = page.elementLocator(
       screen
         .getByRole("heading", { name: "Suggestions", exact: true })
@@ -1315,7 +1328,6 @@ describe("BotHomePage", () => {
   it("saves memory upkeep settings, applies a proposal, and undoes the last upkeep", async () => {
     setup({ view: "config" });
     await using screen = await renderBotHomePage();
-    await userEvent.click(screen.getByRole("button", { name: "Maintenance", exact: true }));
 
     const upkeepSection = page.elementLocator(
       screen
@@ -1422,7 +1434,6 @@ describe("BotHomePage", () => {
   it("edits, creates, and deletes skills and saves tool policy changes", async () => {
     setup({ view: "config" });
     await using screen = await renderBotHomePage();
-    await userEvent.click(screen.getByRole("button", { name: "Skills & tools" }));
 
     const skillsSection = page.elementLocator(
       screen.getByRole("heading", { name: "Skills", exact: true }).element().closest("section")!,
@@ -1516,7 +1527,6 @@ describe("BotHomePage", () => {
     setup({ view: "config" });
     state.skillsLoading = true;
     await using screen = await renderBotHomePage();
-    await userEvent.click(screen.getByRole("button", { name: "Skills & tools" }));
 
     await expect
       .element(screen.getByRole("heading", { name: "Skills", exact: true }))
@@ -1564,5 +1574,84 @@ describe("BotHomePage", () => {
     await expect
       .element(page.getByRole("heading", { name: "New skill", exact: true }))
       .not.toBeInTheDocument();
+  });
+
+  it("renders Decisions & memory log entries in the Soul & memory view", async () => {
+    setup({ view: "files" });
+    state.items = [
+      {
+        id: BotItemId.make("item-approve"),
+        botId,
+        title: "Deploy release candidate",
+        body: "Ready to ship?",
+        status: "done",
+        requestPrompt: "Approve production deploy?",
+        workerThreadId,
+        suggestedReplies: [],
+        assignee: "bot",
+        createdAt: "2026-09-17T04:00:00.000Z",
+        updatedAt: "2026-09-17T04:10:00.000Z",
+      },
+    ];
+    state.replies = [
+      {
+        id: "reply-1",
+        itemId: BotItemId.make("item-approve"),
+        botId,
+        text: "Approved for prod",
+        createdAt: "2026-09-17T04:15:00.000Z",
+      },
+    ];
+    await using screen = await renderBotHomePage();
+
+    const timeline = screen.getByTestId("bot-decision-timeline");
+    await expect.element(timeline.getByText("Decisions & memory log")).toBeVisible();
+    await expect.element(timeline.getByText("Deploy release candidate")).toBeVisible();
+    await expect.element(timeline.getByText("Approved for prod")).toBeVisible();
+    await expect.element(timeline.getByText("MEMORY.md · Revision #2")).toBeVisible();
+
+    await userEvent.click(timeline.getByRole("button", { name: "Decisions", exact: true }));
+    await expect.element(timeline.getByText("Approved for prod")).toBeVisible();
+    await expect.element(timeline.getByText("MEMORY.md · Revision #2")).not.toBeInTheDocument();
+  });
+
+  it("shows the active dispatch strip above ChatView when work is active", async () => {
+    setup({ view: "chat" });
+    state.bots = [{ ...bot, homeThreadId }];
+    state.items = [
+      {
+        id: BotItemId.make("item-needs-you"),
+        botId,
+        title: "Confirm migration plan",
+        body: "Needs sign-off.",
+        status: "needs_you",
+        workerThreadId,
+        suggestedReplies: [],
+        assignee: "user",
+        createdAt: "2026-09-17T04:00:00.000Z",
+        updatedAt: "2026-09-17T04:10:00.000Z",
+      },
+      {
+        id: BotItemId.make("item-running"),
+        botId,
+        title: "Run integration suite",
+        body: "Executing tests.",
+        status: "in_progress",
+        workerThreadId,
+        suggestedReplies: [],
+        assignee: "bot",
+        createdAt: "2026-09-17T04:01:00.000Z",
+        updatedAt: "2026-09-17T04:11:00.000Z",
+      },
+    ];
+    await using screen = await renderBotHomePage();
+
+    const strip = screen.getByTestId("bot-chat-dispatch-strip");
+    await expect.element(strip).toBeVisible();
+    await expect.element(strip.getByText("1 needs you")).toBeVisible();
+    await expect.element(strip.getByText("1 in progress")).toBeVisible();
+    await expect.element(strip.getByText("Confirm migration plan")).toBeVisible();
+    await expect.element(strip.getByText("Run integration suite")).toBeVisible();
+    await expect.element(screen.getByTestId("bot-home-chat-view")).toBeVisible();
   });
 });

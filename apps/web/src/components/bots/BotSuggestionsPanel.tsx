@@ -22,7 +22,14 @@ import {
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react";
-import { ArrowRightIcon, ExternalLinkIcon, PencilIcon, PlusIcon, XIcon } from "lucide-react";
+import {
+  ArrowRightIcon,
+  ExternalLinkIcon,
+  PencilIcon,
+  PlayIcon,
+  PlusIcon,
+  XIcon,
+} from "lucide-react";
 import { useRef, useState } from "react";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { randomUUID } from "../../lib/utils";
@@ -152,12 +159,20 @@ export function BotSuggestionsPanel({
   const canCreate = useAtomValue(
     serverEnvironment.botsSuggestionCreate.permissionAtom(environmentId),
   );
+  const canRunLookAround = useAtomValue(
+    serverEnvironment.botsLookAroundRun.permissionAtom(environmentId),
+  );
   const dismissSuggestion = useAtomCommand(serverEnvironment.botsSuggestionDismiss, {
     label: "bot suggestion dismiss",
     reportFailure: false,
   });
+  const runLookAround = useAtomCommand(serverEnvironment.botsLookAroundRun, {
+    label: "bot look around run",
+    reportFailure: false,
+  });
   const [filter, setFilter] = useState<BotSuggestionFilter>("new");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [runningLookAround, setRunningLookAround] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dialog, setDialog] = useState<
@@ -205,6 +220,39 @@ export function BotSuggestionsPanel({
     setConvertResult(null);
   };
 
+  const triggerLookAround = async () => {
+    if (
+      runningLookAround ||
+      busyId !== null ||
+      !canRunLookAround ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    ) {
+      return;
+    }
+    setRunningLookAround(true);
+    setError(null);
+    setNotice(null);
+    const result = await runLookAround({
+      environmentId,
+      input: { botId: bot.id, trigger: "manual" },
+    });
+    setRunningLookAround(false);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        setError(botActionErrorText(squashAtomCommandFailure(result)));
+      }
+      return;
+    }
+    const created = result.value.suggestionIds.length;
+    setNotice(
+      created === 0
+        ? gt("Look around finished with no new suggestions.")
+        : created === 1
+          ? gt("1 suggestion created.")
+          : gt("{count} suggestions created.", { count: created }),
+    );
+  };
+
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -216,35 +264,48 @@ export function BotSuggestionsPanel({
             <T>Follow-up ideas from look around or the bot. Convert one into an item or thread.</T>
           </p>
         </div>
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={!canCreate || busyId !== null}
-          onClick={() => {
-            setConvertResult(null);
-            setDialog({ kind: "create" });
-          }}
-        >
-          <PlusIcon />
-          <T>New suggestion</T>
-        </Button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={!canRunLookAround || runningLookAround || busyId !== null}
+            onClick={() => void triggerLookAround()}
+          >
+            <PlayIcon className="size-3" />
+            {runningLookAround ? gt("Looking around…") : gt("Look around")}
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={!canCreate || busyId !== null}
+            onClick={() => {
+              setConvertResult(null);
+              setDialog({ kind: "create" });
+            }}
+          >
+            <PlusIcon />
+            <T>New suggestion</T>
+          </Button>
+        </div>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <ToggleGroup
-          aria-label={gt("Suggestion status filter")}
-          value={[filter]}
-          onValueChange={(values) => {
-            const next = values[0] as BotSuggestionFilter | undefined;
-            if (next && FILTER_OPTIONS.includes(next)) setFilter(next);
-          }}
-        >
-          {FILTER_OPTIONS.map((option) => (
-            <Toggle key={option} value={option}>
-              {messages(FILTER_LABELS[option])} {countFor(option)}
-            </Toggle>
-          ))}
-        </ToggleGroup>
-      </div>
+      {suggestions.length > 0 || filter !== "new" ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <ToggleGroup
+            aria-label={gt("Suggestion status filter")}
+            value={[filter]}
+            onValueChange={(values) => {
+              const next = values[0] as BotSuggestionFilter | undefined;
+              if (next && FILTER_OPTIONS.includes(next)) setFilter(next);
+            }}
+          >
+            {FILTER_OPTIONS.map((option) => (
+              <Toggle key={option} value={option}>
+                {messages(FILTER_LABELS[option])} {countFor(option)}
+              </Toggle>
+            ))}
+          </ToggleGroup>
+        </div>
+      ) : null}
       {suggestionsQuery.error ? (
         <p className="text-sm text-destructive" role="status">
           {suggestionsQuery.error}

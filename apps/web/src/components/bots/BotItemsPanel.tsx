@@ -31,8 +31,10 @@ import {
   type BotItemStatus,
   type BotItemUpsertInput,
   type EnvironmentId,
+  type ProjectId,
   type ProviderApprovalDecision,
   type ProviderUserInputAnswers,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
@@ -51,6 +53,7 @@ import { useRef, useState } from "react";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { m } from "../../i18n/messages";
 import { randomUUID } from "../../lib/utils";
+import { useThreadShells } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
@@ -74,6 +77,7 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/men
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Textarea } from "../ui/textarea";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import {
   BOT_ITEM_ASSIGNEE_LABELS as ASSIGNEE_LABELS,
   BOT_ITEM_STATUS_LABELS as STATUS_LABELS,
@@ -89,6 +93,9 @@ const STATUS_OPTIONS: ReadonlyArray<BotItemStatus> = [
   "done",
   "closed",
 ];
+
+type BotItemsFilter = "active" | "planned" | "closed" | "all";
+const BOT_ITEMS_FILTERS: ReadonlyArray<BotItemsFilter> = ["active", "planned", "closed", "all"];
 
 const isWaitingStatus = (status: BotItemStatus) => status === "waiting" || status === "needs_you";
 
@@ -130,6 +137,16 @@ export function BotItemsPanel({
   );
   const bots = botsQuery.data?.bots ?? (bot ? [bot] : []);
   const currentBot = bot ?? bots.find((candidate) => candidate.id === botId) ?? null;
+  const threadShells = useThreadShells();
+  const threadProjectById = new Map<ThreadId, ProjectId>();
+  for (const shell of threadShells) {
+    if (shell.environmentId === environmentId && shell.deletedAt === null) {
+      threadProjectById.set(shell.id, shell.projectId);
+    }
+  }
+  const resolveItemProjectId = (item: Pick<BotItem, "sourceThreadId" | "workerThreadId">) =>
+    (item.sourceThreadId ? threadProjectById.get(item.sourceThreadId) : undefined) ??
+    (item.workerThreadId ? threadProjectById.get(item.workerThreadId) : undefined);
   const upsertItem = useAtomCommand(serverEnvironment.upsertBotItem, {
     label: "bot item upsert",
     reportFailure: false,
@@ -148,6 +165,7 @@ export function BotItemsPanel({
   });
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [selectedFilter, setSelectedFilter] = useState<BotItemsFilter | null>(null);
   const replyRequestIds = useRef(new Map<string, string>());
   const handoffRequest = useRef<{ readonly key: string; readonly id: string } | null>(null);
   const [dialog, setDialog] = useState<
@@ -159,6 +177,29 @@ export function BotItemsPanel({
 
   const items = itemsQuery.data?.items ?? [];
   const sections = groupBotItems(items);
+  const activeCount =
+    sections.needsYou.length + sections.inProgress.length + sections.waiting.length;
+  const defaultFilter: BotItemsFilter =
+    highlightedItemId !== undefined
+      ? sections.planned.some((item) => item.id === highlightedItemId)
+        ? "planned"
+        : sections.closed.some((item) => item.id === highlightedItemId)
+          ? "closed"
+          : "active"
+      : "active";
+  const effectiveFilter = selectedFilter ?? defaultFilter;
+  const filterLabel = (filter: BotItemsFilter): string => {
+    switch (filter) {
+      case "active":
+        return gt("Active {count}", { count: activeCount });
+      case "planned":
+        return gt("Planned {count}", { count: sections.planned.length });
+      case "closed":
+        return gt("Closed {count}", { count: sections.closed.length });
+      case "all":
+        return gt("All {count}", { count: items.length });
+    }
+  };
 
   const guard = () =>
     !busyItemId && canOperate && readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -267,6 +308,7 @@ export function BotItemsPanel({
       environmentId={environmentId}
       bot={currentBot}
       bots={bots}
+      resolveItemProjectId={resolveItemProjectId}
       highlightedItemId={highlightedItemId}
       busyItemId={busyItemId}
       canOperate={canOperate}
@@ -310,11 +352,102 @@ export function BotItemsPanel({
         </p>
       ) : (
         <div className="space-y-4">
-          {describeSection(gt("Needs you"), sections.needsYou, gt("Nothing needs your reply."))}
-          {describeSection(gt("In progress"), sections.inProgress, gt("No items in progress."))}
-          {describeSection(gt("Waiting"), sections.waiting, gt("No items are waiting."))}
-          {describeSection(gt("Planned"), sections.planned, gt("No planned items."))}
-          {describeSection(gt("Closed"), sections.closed, gt("No closed items."))}
+          {items.length > 0 || selectedFilter !== null ? (
+            <ToggleGroup
+              aria-label={gt("Item status filter")}
+              value={[effectiveFilter]}
+              onValueChange={(values) => {
+                const next = values[0] as BotItemsFilter | undefined;
+                if (next && BOT_ITEMS_FILTERS.includes(next)) {
+                  setSelectedFilter(next);
+                }
+              }}
+            >
+              {BOT_ITEMS_FILTERS.map((filter) => (
+                <Toggle key={filter} value={filter}>
+                  {filterLabel(filter)}
+                </Toggle>
+              ))}
+            </ToggleGroup>
+          ) : null}
+
+          {sections.needsYou.length > 0 && effectiveFilter !== "active" && effectiveFilter !== "all"
+            ? describeSection(gt("Needs you"), sections.needsYou, gt("Nothing needs your reply."))
+            : null}
+
+          {effectiveFilter === "active" ? (
+            activeCount === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                <T>Nothing needs you right now.</T>
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {sections.needsYou.length > 0
+                  ? describeSection(
+                      gt("Needs you"),
+                      sections.needsYou,
+                      gt("Nothing needs your reply."),
+                    )
+                  : null}
+                {sections.inProgress.length > 0
+                  ? describeSection(
+                      gt("In progress"),
+                      sections.inProgress,
+                      gt("No items in progress."),
+                    )
+                  : null}
+                {sections.waiting.length > 0
+                  ? describeSection(gt("Waiting"), sections.waiting, gt("No items are waiting."))
+                  : null}
+              </div>
+            )
+          ) : effectiveFilter === "planned" ? (
+            sections.planned.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                <T>No planned items.</T>
+              </p>
+            ) : (
+              describeSection(gt("Planned"), sections.planned, gt("No planned items."))
+            )
+          ) : effectiveFilter === "closed" ? (
+            sections.closed.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                <T>No closed items.</T>
+              </p>
+            ) : (
+              describeSection(gt("Closed"), sections.closed, gt("No closed items."))
+            )
+          ) : items.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              <T>Nothing needs you right now.</T>
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {sections.needsYou.length > 0
+                ? describeSection(
+                    gt("Needs you"),
+                    sections.needsYou,
+                    gt("Nothing needs your reply."),
+                  )
+                : null}
+              {sections.inProgress.length > 0
+                ? describeSection(
+                    gt("In progress"),
+                    sections.inProgress,
+                    gt("No items in progress."),
+                  )
+                : null}
+              {sections.waiting.length > 0
+                ? describeSection(gt("Waiting"), sections.waiting, gt("No items are waiting."))
+                : null}
+              {sections.planned.length > 0
+                ? describeSection(gt("Planned"), sections.planned, gt("No planned items."))
+                : null}
+              {sections.closed.length > 0
+                ? describeSection(gt("Closed"), sections.closed, gt("No closed items."))
+                : null}
+            </div>
+          )}
         </div>
       )}
       {actionError ? (
@@ -345,7 +478,11 @@ export function BotItemsPanel({
         <BotItemHandoffDialog
           item={dialog.item}
           to={dialog.to}
-          targetBots={botItemHandoffBotTargets(dialog.item, bots)}
+          targetBots={botItemHandoffBotTargets(
+            dialog.item,
+            bots,
+            resolveItemProjectId(dialog.item),
+          )}
           busy={busyItemId !== null}
           onClose={() => setDialog(null)}
           onConfirm={async (note, targetBotId) => {
@@ -383,6 +520,7 @@ function BotItemSection({
   environmentId,
   bot,
   bots,
+  resolveItemProjectId,
   highlightedItemId,
   busyItemId,
   canOperate,
@@ -401,6 +539,9 @@ function BotItemSection({
   readonly environmentId: EnvironmentId;
   readonly bot: Bot | null;
   readonly bots: ReadonlyArray<Bot>;
+  readonly resolveItemProjectId: (
+    item: Pick<BotItem, "sourceThreadId" | "workerThreadId">,
+  ) => ProjectId | undefined;
   readonly highlightedItemId?: BotItem["id"] | undefined;
   readonly busyItemId: string | null;
   readonly canOperate: boolean;
@@ -434,7 +575,11 @@ function BotItemSection({
             const terminal = item.status === "done" || item.status === "closed";
             const liveRequest = botItemHasLiveRuntimeRequest(item);
             const handoffTargets = botItemHandoffTargets(item);
-            const handoffBotTargets = botItemHandoffBotTargets(item, bots);
+            const handoffBotTargets = botItemHandoffBotTargets(
+              item,
+              bots,
+              resolveItemProjectId(item),
+            );
             const canHandoffToAnotherBot = !terminal && handoffBotTargets.length > 0;
             const targetThreadId = botItemTargetThreadId(item, bot);
             const highlighted = highlightedItemId === item.id;

@@ -544,6 +544,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt("Working section")]
       : []),
+    ...(settings.sidebarBotsEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarBotsEnabled
+      ? [gt("Show Bots in sidebar")]
+      : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
       ? [gt("Auto-settle inactive threads")]
       : []),
@@ -737,6 +740,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
+      sidebarBotsEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarBotsEnabled,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
@@ -982,6 +986,36 @@ export function GeneralSettingsPanel() {
                 updateSettings({ sidebarWorkingShelfEnabled: Boolean(checked) })
               }
               aria-label={gt("Working section")}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("sidebar-bots")}
+          description={
+            <T>
+              Show the Bots section in the sidebar when bots are enabled for an environment. You can
+              hide or show it anytime here, in Settings → Bots, or from the Command Palette.
+            </T>
+          }
+          resetAction={
+            settings.sidebarBotsEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarBotsEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset Bots sidebar section to default")}
+                onClick={() =>
+                  updateSettings({
+                    sidebarBotsEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarBotsEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarBotsEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ sidebarBotsEnabled: Boolean(checked) })
+              }
+              aria-label={gt("Show Bots in sidebar")}
             />
           }
         />

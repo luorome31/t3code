@@ -16,6 +16,7 @@ import type {
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { resolveSettingsScope, type SettingsScopeSearch } from "./settingsScope";
 import {
+  botAdditionalManagedProjectCount,
   botAutomationImpact,
   botDefaultModel,
   botDraftToUpsertInput,
@@ -125,6 +126,30 @@ describe("bot settings scope", () => {
     expect(defaultBotProjectId([project("a", null, null), project("b", at, null)], all)).toBe("b");
     expect(defaultBotProjectId([project("x", null, at)], all)).toBe("");
     expect(defaultBotProjectId([project("x", null, at)], scoped)).toBe("x");
+  });
+
+  it("matches multi-project and all-projects Butler bots across covered projects", () => {
+    const selectedBot: Bot = {
+      ...bot,
+      homeProjectId: first.id,
+      managedProjectIds: [second.id],
+    };
+    const butlerBot: Bot = {
+      ...bot,
+      homeProjectId: first.id,
+      allProjects: true,
+    };
+    const secondCheckoutScope = resolveSettingsScope(
+      { project: "t3code", checkout: second.physicalProjectKey },
+      groups,
+      environments,
+    );
+    expect(matchesBotScope(secondCheckoutScope, laptopId, bot)).toBe(false);
+    expect(matchesBotScope(secondCheckoutScope, laptopId, selectedBot)).toBe(true);
+    expect(matchesBotScope(secondCheckoutScope, laptopId, butlerBot)).toBe(true);
+    expect(botAdditionalManagedProjectCount(bot)).toBe(0);
+    expect(botAdditionalManagedProjectCount(selectedBot)).toBe(1);
+    expect(botAdditionalManagedProjectCount(butlerBot)).toBe(0);
   });
 });
 
@@ -236,6 +261,43 @@ describe("bot editor drafts", () => {
     expect(parseBotModelKey("missing")).toBeNull();
     expect(parseBotModelKey(":model")).toBeNull();
     expect(botModelKey(bot.modelSelection)).toBe("codex:gpt-5.4");
+  });
+
+  it("round-trips selected multi-project and all-projects Butler scope", () => {
+    const selectedDraft = {
+      ...emptyBotDraft(first.id),
+      name: "Cross-repo",
+      projectScopeMode: "selected" as const,
+      managedProjectIds: [first.id, second.id, second.id],
+    };
+    expect(botDraftToUpsertInput(selectedDraft, bot.modelSelection, "")).toMatchObject({
+      homeProjectId: first.id,
+      managedProjectIds: [second.id],
+    });
+
+    const butlerDraft = {
+      ...emptyBotDraft(first.id),
+      name: "Butler",
+      projectScopeMode: "all" as const,
+    };
+    expect(botDraftToUpsertInput(butlerDraft, bot.modelSelection, "")).toMatchObject({
+      homeProjectId: first.id,
+      allProjects: true,
+    });
+
+    const existingButler: Bot = { ...bot, allProjects: true };
+    const editedButler = botToDraft(existingButler);
+    expect(editedButler.projectScopeMode).toBe("all");
+    expect(
+      botDraftToUpsertInput(
+        { ...editedButler, projectScopeMode: "single" },
+        bot.modelSelection,
+        "release",
+      ),
+    ).toMatchObject({
+      allProjects: false,
+      managedProjectIds: null,
+    });
   });
 });
 
