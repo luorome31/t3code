@@ -1,4 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  botHomeFileCharCount,
+  buildBotFolderEntries,
+  type BotFolderEntryId,
+} from "@t3tools/client-runtime/bots";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { SCHEDULED_TASK_CLIENT_CAPABILITIES } from "@t3tools/client-runtime/scheduled-task-capabilities";
 import {
@@ -15,18 +20,20 @@ import {
   type BotHomeFileRevision,
   type BotSendMode,
   type BotSendResult,
+  type BotSkillSummary,
   type BotThreadAssociation,
   type ThreadId,
 } from "@t3tools/contracts";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import { ListRow } from "../../components/ui/ListRow";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -112,15 +119,16 @@ const REVISION_SOURCE_LABELS: Record<BotHomeFileRevision["source"], string> = {
 
 const MAX_SHOWN_REVISIONS = 10;
 
-type BotHomeTab = "home" | "chat" | "memory" | "settings";
+type BotHomeTab = "chat" | "home" | "automations" | "chats" | "files";
 
-const BOT_HOME_TABS: ReadonlyArray<BotHomeTab> = ["home", "chat", "memory", "settings"];
+const BOT_HOME_TABS: ReadonlyArray<BotHomeTab> = ["chat", "home", "automations", "chats", "files"];
 
 const BOT_HOME_TAB_LABELS: Record<BotHomeTab, string> = {
-  home: msg("Home", { $context: "bot home tab" }),
   chat: msg("Chat", { $context: "bot home tab" }),
-  memory: msg("Soul & memory", { $context: "bot home tab" }),
-  settings: msg("Settings", { $context: "bot home tab" }),
+  home: msg("Home", { $context: "bot home tab" }),
+  automations: msg("Automations", { $context: "bot home tab" }),
+  chats: msg("Chats", { $context: "bot home tab" }),
+  files: msg("Files", { $context: "bot home tab" }),
 };
 
 export function BotHomeRouteScreen({
@@ -129,6 +137,7 @@ export function BotHomeRouteScreen({
   readonly environmentId: string;
   readonly botId: string;
   readonly itemId?: string;
+  readonly tab?: BotHomeTab;
 }>) {
   const environmentId = EnvironmentId.make(route.params.environmentId);
   const botId = BotId.make(route.params.botId);
@@ -138,6 +147,7 @@ export function BotHomeRouteScreen({
       environmentId={environmentId}
       botId={botId}
       focusedItemId={route.params.itemId}
+      focusedTab={route.params.tab}
       presentation="workspace"
     />
   );
@@ -149,14 +159,16 @@ export function SettingsBotHomeRouteScreen({
   readonly environmentId: EnvironmentId;
   readonly botId: BotId;
   readonly itemId?: string;
+  readonly tab?: BotHomeTab;
 }>) {
-  const { environmentId, botId, itemId } = route.params;
+  const { environmentId, botId, itemId, tab } = route.params;
   return (
     <BotHome
       key={`${environmentId}:${botId}`}
       environmentId={environmentId}
       botId={botId}
       focusedItemId={itemId}
+      focusedTab={tab}
       presentation="settings"
     />
   );
@@ -166,11 +178,13 @@ function BotHome({
   environmentId,
   botId,
   focusedItemId,
+  focusedTab,
   presentation,
 }: {
   readonly environmentId: EnvironmentId;
   readonly botId: BotId;
   readonly focusedItemId?: string | undefined;
+  readonly focusedTab?: BotHomeTab | undefined;
   readonly presentation: "workspace" | "settings";
 }) {
   const gt = useGT();
@@ -205,12 +219,47 @@ function BotHome({
     }),
   );
   const projects = useProjects();
-  const [activeTab, setActiveTab] = useState<BotHomeTab>("home");
-  const [selectedItemId, setSelectedItemId] = useState<string | undefined>(focusedItemId);
+  const routeIntentKey =
+    focusedItemId !== undefined || focusedTab !== undefined
+      ? `${focusedItemId ?? ""}:${focusedTab ?? ""}`
+      : null;
+  const [appliedRouteIntentKey, setAppliedRouteIntentKey] = useState<string | null>(routeIntentKey);
+  const [activeTab, setActiveTab] = useState<BotHomeTab>(
+    focusedItemId ? "home" : (focusedTab ?? "chat"),
+  );
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(focusedItemId ?? null);
+  const [selectedFileId, setSelectedFileId] = useState<BotFolderEntryId>("soul");
+
+  if (routeIntentKey !== appliedRouteIntentKey) {
+    setAppliedRouteIntentKey(routeIntentKey);
+    if (focusedItemId !== undefined) {
+      setSelectedItemId(focusedItemId);
+      setActiveTab("home");
+    } else if (focusedTab !== undefined) {
+      setActiveTab(focusedTab);
+      if (focusedTab !== "home") {
+        setSelectedItemId(null);
+      }
+    }
+  }
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Clear consumed one-shot route params (itemId / tab) from React Navigation after applying them.
+  useEffect(() => {
+    if (focusedItemId === undefined && focusedTab === undefined) {
+      return;
+    }
+    (
+      navigation as {
+        setParams?: (params: { readonly itemId?: undefined; readonly tab?: undefined }) => void;
+      }
+    ).setParams?.({ itemId: undefined, tab: undefined });
+  }, [focusedItemId, focusedTab, navigation]);
 
   const data = botQuery.data;
   const bot = data?.bot ?? null;
   const items = itemsQuery.data?.items ?? [];
+  const replies = itemsQuery.data?.replies ?? [];
+  const handoffs = itemsQuery.data?.handoffs ?? [];
   const project = bot
     ? projects.find(
         (entry) => entry.environmentId === environmentId && entry.id === bot.homeProjectId,
@@ -229,11 +278,6 @@ function BotHome({
         tasks: tasksQuery.data?.tasks ?? [],
       })
     : null;
-  const isBrandNewBot =
-    workSummary !== null &&
-    workSummary.homeThreadId === null &&
-    items.length === 0 &&
-    selectedItemId === undefined;
 
   const openThread = (threadId: ThreadId) => {
     selectDetail({
@@ -291,49 +335,14 @@ function BotHome({
             size="compact"
             options={BOT_HOME_TABS.map((tab) => ({
               value: tab,
-              label: m(BOT_HOME_TAB_LABELS[tab]),
+              label:
+                tab === "home" && workSummary.needsYou > 0
+                  ? `${m(BOT_HOME_TAB_LABELS[tab])} (${workSummary.needsYou})`
+                  : m(BOT_HOME_TAB_LABELS[tab]),
             }))}
             selected={activeTab}
             onSelect={(value) => setActiveTab(value as BotHomeTab)}
           />
-
-          {activeTab === "home" ? (
-            isBrandNewBot ? (
-              <>
-                <BotHomeChatSection
-                  environmentId={environmentId}
-                  bot={data.bot}
-                  projectTitle={project?.title ?? null}
-                  homeThreadId={workSummary.homeThreadId}
-                  firstJobOnboarding
-                  onOpenThread={openThread}
-                  onSent={botQuery.refresh}
-                />
-                <BotSuggestionsSection environmentId={environmentId} botId={botId} />
-              </>
-            ) : (
-              <>
-                <BotPrioritySummaryStrip summary={workSummary} />
-                <BotHomeChatSection
-                  environmentId={environmentId}
-                  bot={data.bot}
-                  projectTitle={project?.title ?? null}
-                  homeThreadId={workSummary.homeThreadId}
-                  onOpenThread={openThread}
-                  onSent={botQuery.refresh}
-                />
-                <BotItemsSection
-                  environmentId={environmentId}
-                  botId={botId}
-                  bot={data.bot}
-                  focusedItemId={selectedItemId}
-                  onOpenThread={openThread}
-                />
-                <BotSuggestionsSection environmentId={environmentId} botId={botId} />
-                <BotAutomationsSection environmentId={environmentId} botId={botId} />
-              </>
-            )
-          ) : null}
 
           {activeTab === "chat" ? (
             <>
@@ -355,57 +364,52 @@ function BotHome({
                 onOpenThread={openThread}
                 onSent={botQuery.refresh}
               />
-              <BotThreads environmentId={environmentId} botId={botId} associations={data.threads} />
             </>
           ) : null}
 
-          {activeTab === "memory" ? (
+          {activeTab === "home" ? (
             <>
-              <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="soul" />
-              <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="memory" />
-              <BotDecisionTimelineSection
+              <BotItemsSection
                 environmentId={environmentId}
                 botId={botId}
+                bot={data.bot}
+                selectedItemId={selectedItemId}
+                onSelectItem={(itemId) => setSelectedItemId(itemId)}
+                onCloseItem={() => setSelectedItemId(null)}
                 onOpenThread={openThread}
               />
+              {selectedItemId === null ? (
+                <BotSuggestionsSection environmentId={environmentId} botId={botId} />
+              ) : null}
             </>
           ) : null}
 
-          {activeTab === "settings" ? (
+          {activeTab === "automations" ? (
             <>
-              <BotAgentSection
-                environmentId={environmentId}
-                bot={data.bot}
-                onChanged={botQuery.refresh}
-              />
-              <BotFollowUpSection
-                environmentId={environmentId}
-                bot={data.bot}
-                onChanged={botQuery.refresh}
-              />
+              <BotAutomationsSection environmentId={environmentId} botId={botId} />
               <BotLookAroundSection environmentId={environmentId} botId={botId} />
               <BotUpkeepSection environmentId={environmentId} botId={botId} />
-              <BotSkillsSection environmentId={environmentId} botId={botId} />
-              <BotToolPolicySection environmentId={environmentId} botId={botId} />
-              <BotRunHistorySection environmentId={environmentId} botId={botId} />
-              <BotThreads environmentId={environmentId} botId={botId} associations={data.threads} />
-              <SettingsSection title={gt("Edit & import")}>
-                <ListRow
-                  icon="pencil"
-                  label={gt("Edit bot settings")}
-                  description={gt("Rename, change project access, workspace, or delete this bot.")}
-                  onPress={openEditor}
-                />
-                <View className="border-t border-border-subtle">
-                  <ListRow
-                    icon="folder"
-                    label={gt("Import bot folder")}
-                    description={gt("Import another bot configuration into this environment.")}
-                    onPress={() => navigation.navigate("SettingsBotImport")}
-                  />
-                </View>
-              </SettingsSection>
             </>
+          ) : null}
+
+          {activeTab === "chats" ? (
+            <BotChatsTab environmentId={environmentId} botId={botId} associations={data.threads} />
+          ) : null}
+
+          {activeTab === "files" ? (
+            <BotFilesTab
+              environmentId={environmentId}
+              bot={data.bot}
+              soul={data.soul ?? null}
+              memory={data.memory ?? null}
+              selectedFileId={selectedFileId}
+              decisionCount={replies.length + handoffs.length}
+              onSelectFile={setSelectedFileId}
+              onBotChanged={botQuery.refresh}
+              onOpenThread={openThread}
+              onEditBot={openEditor}
+              onImport={() => navigation.navigate("SettingsBotImport")}
+            />
           ) : null}
         </>
       )}
@@ -557,78 +561,6 @@ function BotWorkHeaderCard(props: {
         </View>
       </View>
     </SettingsSection>
-  );
-}
-
-function BotPrioritySummaryStrip(props: {
-  readonly summary: ReturnType<typeof deriveBotHomeWorkSummary>;
-}) {
-  const gt = useGT();
-  const pills = [
-    {
-      key: "needs_you",
-      label: gt("Needs you"),
-      count: props.summary.needsYou,
-      highlight: props.summary.needsYou > 0,
-    },
-    {
-      key: "working",
-      label: gt("Working"),
-      count: props.summary.working,
-      highlight: false,
-    },
-    {
-      key: "waiting",
-      label: gt("Waiting"),
-      count: props.summary.waiting,
-      highlight: false,
-    },
-    {
-      key: "suggestions",
-      label: gt("Suggestions"),
-      count: props.summary.suggestions,
-      highlight: false,
-    },
-    {
-      key: "automations",
-      label: gt("Automations"),
-      count: props.summary.automations,
-      highlight: false,
-    },
-  ];
-
-  return (
-    <View className="flex-row flex-wrap gap-2">
-      {pills.map((pill) => (
-        <View
-          key={pill.key}
-          className={
-            pill.highlight
-              ? "flex-row items-center gap-1.5 rounded-full bg-warning/20 px-3 py-1.5"
-              : "flex-row items-center gap-1.5 rounded-full border border-border-subtle bg-grouped-card px-3 py-1.5"
-          }
-        >
-          <Text
-            className={
-              pill.highlight
-                ? "text-xs font-t3-semibold text-warning-foreground"
-                : "text-xs font-t3-medium text-foreground-secondary"
-            }
-          >
-            {pill.label}
-          </Text>
-          <Text
-            className={
-              pill.highlight
-                ? "text-xs font-t3-bold tabular-nums text-warning-foreground"
-                : "text-xs font-t3-semibold tabular-nums text-foreground"
-            }
-          >
-            {pill.count}
-          </Text>
-        </View>
-      ))}
-    </View>
   );
 }
 
@@ -813,7 +745,7 @@ function BotHomeChatSection({
   );
 }
 
-function BotThreads({
+function BotChatsTab({
   environmentId,
   botId,
   associations,
@@ -824,22 +756,467 @@ function BotThreads({
 }) {
   const gt = useGT();
   const threads = useThreadShells();
+  const [query, setQuery] = useState("");
   const groups = selectBotThreadGroupsForEnvironment(botId, environmentId, associations, threads);
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const matchesQuery = (title: string | undefined, branch: string | null | undefined) => {
+    if (normalizedQuery.length === 0) return true;
+    return (
+      (title ?? "").toLowerCase().includes(normalizedQuery) ||
+      (branch ?? "").toLowerCase().includes(normalizedQuery)
+    );
+  };
+
+  const homeEntries = groups.home.filter((entry) =>
+    matchesQuery(entry.thread?.title, entry.thread?.branch),
+  );
+  const workerEntries = groups.workers.filter(
+    (entry) =>
+      entry.association.kind !== "scheduled" &&
+      matchesQuery(entry.thread?.title, entry.thread?.branch),
+  );
+  const scheduledEntries = groups.workers.filter(
+    (entry) =>
+      entry.association.kind === "scheduled" &&
+      matchesQuery(entry.thread?.title, entry.thread?.branch),
+  );
+
   return (
     <>
+      <SettingsSection>
+        <View className="px-4 py-3">
+          <AppTextInput
+            accessibilityLabel={gt("Filter chats")}
+            value={query}
+            onChangeText={setQuery}
+            placeholder={gt("Filter chats…")}
+          />
+        </View>
+      </SettingsSection>
       <BotThreadGroup
         environmentId={environmentId}
-        title={gt("Home thread")}
+        title={gt("Home chat")}
         empty={gt("No home thread yet. Send a message to start one.")}
-        entries={groups.home}
+        entries={homeEntries}
       />
       <BotThreadGroup
         environmentId={environmentId}
-        title={gt("Worker threads")}
+        title={gt("Workers & mentions")}
         empty={gt("No worker threads yet.")}
-        entries={groups.workers}
+        entries={workerEntries}
       />
+      {scheduledEntries.length > 0 ? (
+        <BotThreadGroup
+          environmentId={environmentId}
+          title={gt("Scheduled runs")}
+          empty={gt("No scheduled runs yet.")}
+          entries={scheduledEntries}
+        />
+      ) : null}
+      <BotRunHistorySection environmentId={environmentId} botId={botId} />
     </>
+  );
+}
+
+function BotFilesTab({
+  environmentId,
+  bot,
+  soul,
+  memory,
+  selectedFileId,
+  decisionCount,
+  onSelectFile,
+  onBotChanged,
+  onOpenThread,
+  onEditBot,
+  onImport,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly bot: Bot;
+  readonly soul: BotHomeFile | null;
+  readonly memory: BotHomeFile | null;
+  readonly selectedFileId: BotFolderEntryId;
+  readonly decisionCount: number;
+  readonly onSelectFile: (fileId: BotFolderEntryId) => void;
+  readonly onBotChanged: () => void;
+  readonly onOpenThread: (threadId: ThreadId) => void;
+  readonly onEditBot: () => void;
+  readonly onImport: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const skillsQuery = useEnvironmentQuery(
+    serverEnvironment.botsSkillsList({ environmentId, input: { botId: bot.id } }),
+  );
+  const skills = skillsQuery.data?.skills ?? [];
+  const folderEntries = buildBotFolderEntries({
+    soul,
+    memory,
+    skills: skills.map((skill) => ({ name: skill.name, sizeBytes: skill.bytes })),
+    decisionCount,
+    resolve: m,
+  });
+  const slug = readBotSlug(bot);
+  const folderPath = `bots/${slug ?? bot.id}/`;
+
+  return (
+    <>
+      <SettingsSection title={gt("Bot folder")} footer={folderPath}>
+        {folderEntries.map((entry, index) => (
+          <View
+            key={entry.id}
+            className={index === 0 ? undefined : "border-t border-border-subtle"}
+          >
+            <ListRow
+              label={entry.title}
+              detail={
+                entry.revision !== undefined
+                  ? gt("Rev {revision}", { revision: entry.revision })
+                  : entry.count !== undefined && entry.count > 0
+                    ? String(entry.count)
+                    : undefined
+              }
+              selected={entry.id === selectedFileId}
+              onPress={() => onSelectFile(entry.id)}
+            />
+          </View>
+        ))}
+      </SettingsSection>
+
+      {selectedFileId === "soul" || selectedFileId === "memory" ? (
+        <BotHomeFileReadFirstViewer
+          key={selectedFileId}
+          environmentId={environmentId}
+          botId={bot.id}
+          kind={selectedFileId}
+          onSaved={onBotChanged}
+        />
+      ) : selectedFileId.startsWith("skill:") ? (
+        <BotSkillReadFirstViewer
+          key={selectedFileId}
+          environmentId={environmentId}
+          botId={bot.id}
+          skillName={selectedFileId.slice("skill:".length)}
+          skills={skills}
+          skillsLoaded={skillsQuery.data !== null || Boolean(skillsQuery.error)}
+          onSkillsChanged={() => skillsQuery.refresh()}
+          onSelectSoul={() => onSelectFile("soul")}
+          onDeleted={() => {
+            skillsQuery.refresh();
+            onSelectFile("soul");
+          }}
+        />
+      ) : selectedFileId === "decisions" ? (
+        <BotDecisionTimelineSection
+          environmentId={environmentId}
+          botId={bot.id}
+          onOpenThread={onOpenThread}
+        />
+      ) : (
+        <>
+          <BotAgentSection environmentId={environmentId} bot={bot} onChanged={onBotChanged} />
+          <BotFollowUpSection environmentId={environmentId} bot={bot} onChanged={onBotChanged} />
+          <BotSkillsSection environmentId={environmentId} botId={bot.id} />
+          <BotToolPolicySection environmentId={environmentId} botId={bot.id} />
+          <SettingsSection title={gt("Edit & import")}>
+            <ListRow
+              icon="pencil"
+              label={gt("Edit bot settings")}
+              description={gt("Rename, change project access, workspace, or delete this bot.")}
+              onPress={onEditBot}
+            />
+            <View className="border-t border-border-subtle">
+              <ListRow
+                icon="folder"
+                label={gt("Import bot folder")}
+                description={gt("Import another bot configuration into this environment.")}
+                onPress={onImport}
+              />
+            </View>
+          </SettingsSection>
+        </>
+      )}
+    </>
+  );
+}
+
+function BotHomeFileReadFirstViewer({
+  environmentId,
+  botId,
+  kind,
+  onSaved,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly botId: BotId;
+  readonly kind: BotHomeFileKind;
+  readonly onSaved?: (() => void) | undefined;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const [mode, setMode] = useState<"read" | "edit">("read");
+  const fileQuery = useEnvironmentQuery(
+    serverEnvironment.botHomeFile({ environmentId, input: { botId, kind } }),
+  );
+  const file = fileQuery.data;
+  const filename = kind === "soul" ? "SOUL.md" : "MEMORY.md";
+  const numberFormat = new Intl.NumberFormat(locale);
+
+  if (mode === "edit") {
+    return (
+      <BotHomeFileEditor
+        environmentId={environmentId}
+        botId={botId}
+        kind={kind}
+        onDone={() => setMode("read")}
+        onSaved={onSaved}
+      />
+    );
+  }
+
+  return (
+    <SettingsSection title={filename}>
+      <View className="gap-3 px-4 py-3">
+        <View className="flex-row flex-wrap items-center justify-between gap-2">
+          <Text className="text-xs text-foreground-muted">
+            {file
+              ? `${gt("Rev {revision}", { revision: file.revision })} · ${gt("{count} chars", {
+                  count: numberFormat.format(botHomeFileCharCount(file.content)),
+                })}`
+              : gt("Loading file…")}
+          </Text>
+          <View className="flex-row gap-2">
+            <Button size="compact" label={gt("Edit")} onPress={() => setMode("edit")} />
+            <Button size="compact" label={gt("History")} onPress={() => setMode("edit")} />
+          </View>
+        </View>
+        {fileQuery.error ? (
+          <Text className="text-sm text-danger-foreground">{fileQuery.error}</Text>
+        ) : !file ? (
+          <Text className="text-sm text-foreground-muted">
+            <T>Loading file…</T>
+          </Text>
+        ) : file.content.trim().length === 0 ? (
+          <Text className="text-sm text-foreground-muted">
+            <T>Empty. Tap Edit to define this file.</T>
+          </Text>
+        ) : (
+          <Text className="text-sm text-foreground">{file.content}</Text>
+        )}
+      </View>
+    </SettingsSection>
+  );
+}
+
+function BotSkillReadFirstViewer({
+  environmentId,
+  botId,
+  skillName,
+  skills,
+  skillsLoaded,
+  onSkillsChanged,
+  onSelectSoul,
+  onDeleted,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly botId: BotId;
+  readonly skillName: string;
+  readonly skills: ReadonlyArray<BotSkillSummary>;
+  readonly skillsLoaded: boolean;
+  readonly onSkillsChanged: () => void;
+  readonly onSelectSoul: () => void;
+  readonly onDeleted: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const canWrite = useAtomValue(serverEnvironment.botsSkillWrite.permissionAtom(environmentId));
+  const canDelete = useAtomValue(serverEnvironment.botsSkillDelete.permissionAtom(environmentId));
+  const writeSkill = useAtomCommand(serverEnvironment.botsSkillWrite, {
+    label: "bot skill write",
+    reportFailure: false,
+  });
+  const deleteSkill = useAtomCommand(serverEnvironment.botsSkillDelete, {
+    label: "bot skill delete",
+    reportFailure: false,
+  });
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const summary = skills.find((entry) => entry.name === skillName) ?? null;
+  const skillQuery = useEnvironmentQuery(
+    summary !== null
+      ? serverEnvironment.botsSkillRead({ environmentId, input: { botId, name: skillName } })
+      : null,
+  );
+  const skill = skillQuery.data;
+
+  const startEditing = () => {
+    setDraft(skill?.content ?? "");
+    setError(null);
+    setEditing(true);
+  };
+
+  const saveSkill = async () => {
+    if (busy || !canWrite || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const result = await writeSkill({
+      environmentId,
+      input: { botId, name: skillName, content: draft },
+    });
+    setBusy(false);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        const cause = squashAtomCommandFailure(result);
+        setError(
+          cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : String(cause),
+        );
+      }
+      return;
+    }
+    setEditing(false);
+    skillQuery.refresh();
+    onSkillsChanged();
+  };
+
+  const handleDelete = () => {
+    if (busy || !canDelete || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+      return;
+    }
+    Dialog.confirm({
+      title: gt('Delete skill "{name}"?', { name: skillName }),
+      message: gt("This cannot be undone."),
+      confirmText: gt("Delete"),
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          setBusy(true);
+          setError(null);
+          const result = await deleteSkill({
+            environmentId,
+            input: { botId, name: skillName },
+          });
+          setBusy(false);
+          if (result._tag === "Failure") {
+            if (!isAtomCommandInterrupted(result)) {
+              const cause = squashAtomCommandFailure(result);
+              setError(
+                cause instanceof Error
+                  ? (errorDisplayMessage(cause, m) ?? cause.message)
+                  : String(cause),
+              );
+            }
+            return;
+          }
+          onDeleted();
+        })();
+      },
+    });
+  };
+
+  const skillPath = `skills/${skillName}/SKILL.md`;
+
+  if (!summary) {
+    return (
+      <SettingsSection title={skillPath}>
+        <View className="gap-3 px-4 py-3">
+          {!skillsLoaded ? (
+            <Text className="text-sm text-foreground-muted">
+              <T>Loading skill…</T>
+            </Text>
+          ) : (
+            <>
+              <Text className="text-sm text-foreground-muted">
+                <T>This skill is no longer available.</T>
+              </Text>
+              <View className="flex-row">
+                <Button size="compact" label={m(FILE_TITLES.soul)} onPress={onSelectSoul} />
+              </View>
+            </>
+          )}
+        </View>
+      </SettingsSection>
+    );
+  }
+
+  return (
+    <SettingsSection title={skillPath}>
+      <View className="gap-3 px-4 py-3">
+        {editing ? (
+          <>
+            <AppTextInput
+              accessibilityLabel={gt("Skill content")}
+              value={draft}
+              editable={canWrite && !busy}
+              onChangeText={setDraft}
+              multiline
+              textAlignVertical="top"
+              className="min-h-40"
+            />
+            <View className="flex-row flex-wrap gap-2">
+              <Button
+                size="compact"
+                tone="primary"
+                label={busy ? gt("Saving…") : gt("Save")}
+                loading={busy}
+                disabled={!canWrite || busy}
+                onPress={() => void saveSkill()}
+              />
+              <Button
+                size="compact"
+                label={gt("Done")}
+                disabled={busy}
+                onPress={() => setEditing(false)}
+              />
+            </View>
+          </>
+        ) : (
+          <>
+            <View className="flex-row flex-wrap items-center justify-between gap-2">
+              {summary?.description ? (
+                <Text className="min-w-0 flex-1 text-xs text-foreground-muted">
+                  {summary.description}
+                </Text>
+              ) : (
+                <View />
+              )}
+              <View className="flex-row gap-2">
+                <Button
+                  size="compact"
+                  label={gt("Edit")}
+                  disabled={!canWrite || !skill || busy}
+                  onPress={startEditing}
+                />
+                <Button
+                  size="compact"
+                  tone="danger"
+                  label={gt("Delete")}
+                  disabled={!canDelete || busy}
+                  onPress={handleDelete}
+                />
+              </View>
+            </View>
+            {skillQuery.error ? (
+              <Text className="text-sm text-danger-foreground">{skillQuery.error}</Text>
+            ) : !skill ? (
+              <Text className="text-sm text-foreground-muted">
+                <T>Loading skill…</T>
+              </Text>
+            ) : skill.content.trim().length === 0 ? (
+              <Text className="text-sm text-foreground-muted">
+                <T>Empty skill file.</T>
+              </Text>
+            ) : (
+              <Text className="text-sm text-foreground">{skill.content}</Text>
+            )}
+          </>
+        )}
+        {error ? <Notice tone="danger" message={error} /> : null}
+      </View>
+    </SettingsSection>
   );
 }
 
@@ -897,11 +1274,16 @@ function BotHomeFileEditor({
   environmentId,
   botId,
   kind,
+  onDone,
+  onSaved,
 }: {
   readonly environmentId: EnvironmentId;
   readonly botId: BotId;
   readonly kind: BotHomeFileKind;
+  readonly onDone?: (() => void) | undefined;
+  readonly onSaved?: (() => void) | undefined;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const fileQuery = useEnvironmentQuery(
     serverEnvironment.botHomeFile({ environmentId, input: { botId, kind } }),
@@ -912,6 +1294,11 @@ function BotHomeFileEditor({
   const file = fileQuery.data;
   return (
     <SettingsSection title={m(FILE_TITLES[kind])}>
+      {onDone ? (
+        <View className="flex-row justify-end border-b border-border-subtle px-4 py-2">
+          <Button size="compact" label={gt("Done")} onPress={onDone} />
+        </View>
+      ) : null}
       {fileQuery.error ? (
         <Text className="p-4 text-base text-danger-foreground">{fileQuery.error}</Text>
       ) : !file ? (
@@ -931,6 +1318,7 @@ function BotHomeFileEditor({
             fileQuery.refresh();
             revisionsQuery.refresh();
           }}
+          onSaved={onSaved}
         />
       )}
     </SettingsSection>
@@ -945,6 +1333,7 @@ function BotHomeFileEditorBody({
   revisions,
   revisionsError,
   onRefresh,
+  onSaved,
 }: {
   readonly environmentId: EnvironmentId;
   readonly botId: BotId;
@@ -953,6 +1342,7 @@ function BotHomeFileEditorBody({
   readonly revisions: ReadonlyArray<BotHomeFileRevision> | undefined;
   readonly revisionsError: string | null;
   readonly onRefresh: () => void;
+  readonly onSaved?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -1004,6 +1394,7 @@ function BotHomeFileEditorBody({
       return;
     }
     onRefresh();
+    onSaved?.();
   };
 
   const revisionsToShow = revisions?.slice(0, MAX_SHOWN_REVISIONS) ?? [];

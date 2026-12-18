@@ -1,10 +1,11 @@
 import {
   allBotOwnedThreadIds,
-  botForThread,
   botNeedsYouThreadIds,
+  findBotThreadOwnership,
   quietBotThreadIds,
+  type BotThreadOwnership,
 } from "@t3tools/client-runtime/bots";
-import type { Bot, BotThreadAssociation, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -41,10 +42,7 @@ const EMPTY_BOT_THREAD_OWNERSHIP = Atom.make<BotThreadOwnership | null>(null).pi
   Atom.withLabel("mobile:bot-thread-ownership:empty"),
 );
 
-export interface BotThreadOwnership {
-  readonly bot: Bot;
-  readonly association: BotThreadAssociation;
-}
+export type { BotThreadOwnership };
 
 const botThreadOwnershipAtom = Atom.family((scopedKey: string) =>
   Atom.make((get): BotThreadOwnership | null => {
@@ -56,10 +54,20 @@ const botThreadOwnershipAtom = Atom.family((scopedKey: string) =>
     if (snapshot === null) return null;
     const association = snapshot.threads.find((entry) => entry.threadId === threadId);
     if (!association) return null;
-    const botId = botForThread(snapshot.threads, threadId);
-    const bot = botId === null ? undefined : snapshot.bots.find((entry) => entry.id === botId);
-    if (!bot) return null;
-    return { bot, association };
+    if (association.kind === "home") {
+      const bot = snapshot.bots.find((entry) => entry.id === association.botId);
+      return bot ? { bot, association, item: null } : null;
+    }
+    const itemsResult = get(
+      serverEnvironment.botItemsLive({ environmentId, input: { botId: association.botId } }),
+    );
+    const items = AsyncResult.isSuccess(itemsResult) ? itemsResult.value.items : undefined;
+    return findBotThreadOwnership({
+      threadId,
+      bots: snapshot.bots,
+      associations: snapshot.threads,
+      items,
+    });
   }).pipe(Atom.withLabel(`mobile:bot-thread-ownership:${scopedKey}`)),
 );
 

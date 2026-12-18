@@ -80,6 +80,11 @@ import { isProviderNativeSubagentThread } from "@t3tools/contracts";
 import { shouldJumpAfterSend, type SendScrollBehavior } from "@t3tools/contracts/settings";
 import type { QueuedRunEdit } from "../../state/queued-run-edit";
 import { useBotThreadOwnership } from "../../state/bot-thread-quiet";
+import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { BotAvatarBadge } from "../bots/BotAvatarBadge";
+import { readBotAvatar } from "../bots/botPresentation";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import type { FollowUpBehavior } from "../../lib/followUpBehavior";
 import type { ActiveTurnComposerAction } from "@t3tools/client-runtime/state/composer-dispatch";
 import * as Haptics from "expo-haptics";
@@ -654,8 +659,13 @@ function ThreadDetailBody(
       recovery: props.selectedThread.limitRecovery,
       snoozedUntil,
     });
+  const selectWorkspaceDetail = useSelectWorkspaceDetail();
   const botThreadOwnership = useBotThreadOwnership(props.environmentId, props.selectedThread.id);
   const isBotHomeThread = botThreadOwnership?.association.kind === "home";
+  const workerBotOwnership =
+    botThreadOwnership !== null && botThreadOwnership.association.kind !== "home"
+      ? botThreadOwnership
+      : null;
   const settled =
     !isBotHomeThread && configLoaded && props.selectedThread.settledOverride === "settled";
   const wokeAt = configLoaded ? threadWokeAt(props.selectedThread, { now: lifecycleNow }) : null;
@@ -1743,6 +1753,36 @@ function ThreadDetailBody(
                       threadRef={props.selectedThreadDetailRef}
                       maxHeight={pendingUserInputMaxHeight}
                     />
+                    {workerBotOwnership !== null ? (
+                      <View className="flex-row items-center gap-2 px-4 pb-2">
+                        <BotAvatarBadge avatar={readBotAvatar(workerBotOwnership.bot)} size="sm" />
+                        <Text
+                          className="min-w-0 flex-1 text-xs text-foreground-muted"
+                          numberOfLines={1}
+                        >
+                          {`${workerBotOwnership.bot.name} · ${
+                            workerBotOwnership.item ? workerBotOwnership.item.title : gt("Worker")
+                          }`}
+                        </Text>
+                        <Button
+                          label={gt("Back to bot")}
+                          tone="text"
+                          onPress={() => {
+                            Keyboard.dismiss();
+                            selectWorkspaceDetail({
+                              name: "BotHome",
+                              params: {
+                                environmentId: String(props.environmentId),
+                                botId: String(workerBotOwnership.bot.id),
+                                ...(workerBotOwnership.item
+                                  ? { itemId: String(workerBotOwnership.item.id) }
+                                  : { tab: "chats" as const }),
+                              },
+                            });
+                          }}
+                        />
+                      </View>
+                    ) : null}
                     <ThreadGuestShareBar
                       threadRef={props.selectedThreadDetailRef}
                       canOperateThread={props.canOperateThread}

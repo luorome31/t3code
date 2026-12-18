@@ -39,6 +39,7 @@ const { Children, inputs, mocks } = vi.hoisted(() => ({
     send: vi.fn(),
     write: vi.fn(),
     itemUpsert: vi.fn(),
+    itemDelete: vi.fn(),
     handoff: vi.fn(),
     reply: vi.fn(),
     switchAgent: vi.fn(),
@@ -60,6 +61,7 @@ const { Children, inputs, mocks } = vi.hoisted(() => ({
     toolPolicySet: vi.fn(),
     refresh: vi.fn(),
     selectDetail: vi.fn(),
+    setParams: vi.fn(),
     bot: null as unknown,
     botError: null as string | null,
     files: {} as Record<string, unknown>,
@@ -102,7 +104,7 @@ vi.mock("react-native", () => ({
   ),
 }));
 vi.mock("@react-navigation/native", () => ({
-  useNavigation: () => ({ navigate: vi.fn(), goBack: vi.fn() }),
+  useNavigation: () => ({ navigate: vi.fn(), goBack: vi.fn(), setParams: mocks.setParams }),
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("../../components/ui/AppBar", () => ({
@@ -361,6 +363,7 @@ vi.mock("../../state/server", () => ({
         },
       ]),
     upsertBotItem: { kind: "itemUpsert", permissionAtom: () => Atom.make(true) },
+    deleteBotItem: { kind: "itemDelete", permissionAtom: () => Atom.make(true) },
     handoffBotItem: { kind: "handoff", permissionAtom: () => Atom.make(true) },
     replyToBotItem: { kind: "itemReply", permissionAtom: () => Atom.make(true) },
     switchBotAgent: { kind: "switchAgent", permissionAtom: () => Atom.make(true) },
@@ -390,6 +393,8 @@ vi.mock("../../state/use-atom-command", () => ({
         return mocks.write;
       case "itemUpsert":
         return mocks.itemUpsert;
+      case "itemDelete":
+        return mocks.itemDelete;
       case "handoff":
         return mocks.handoff;
       case "itemReply":
@@ -539,11 +544,14 @@ const botGet: BotGetResult = {
   memory: homeFile("memory", 1, "memory text"),
 };
 
-function render() {
+function render(extraParams?: {
+  readonly itemId?: string;
+  readonly tab?: "chat" | "home" | "automations" | "chats" | "files";
+}) {
   act(() =>
     root.render(
       <RegistryContext.Provider value={appAtomRegistry}>
-        <SettingsBotHomeRouteScreen route={{ params: { environmentId, botId } }} />
+        <SettingsBotHomeRouteScreen route={{ params: { environmentId, botId, ...extraParams } }} />
       </RegistryContext.Provider>,
     ),
   );
@@ -554,6 +562,14 @@ function button(label: string): HTMLButtonElement {
     (element) => element.textContent === label,
   );
   if (matches.length === 0) throw new Error(`Missing button: ${label}`);
+  return matches[0]!;
+}
+
+function buttonContaining(text: string): HTMLButtonElement {
+  const matches = Array.from(container.querySelectorAll("button")).filter((element) =>
+    element.textContent?.includes(text),
+  );
+  if (matches.length === 0) throw new Error(`Missing button containing: ${text}`);
   return matches[0]!;
 }
 
@@ -587,6 +603,7 @@ beforeEach(() => {
   mocks.send.mockReset();
   mocks.write.mockReset();
   mocks.itemUpsert.mockReset();
+  mocks.itemDelete.mockReset();
   mocks.handoff.mockReset();
   mocks.switchAgent.mockReset();
   mocks.upsertBot.mockReset();
@@ -607,6 +624,7 @@ beforeEach(() => {
   mocks.toolPolicySet.mockReset();
   mocks.refresh.mockReset();
   mocks.selectDetail.mockReset();
+  mocks.setParams.mockReset();
   mocks.items = [];
   mocks.replies = [];
   mocks.handoffs = [];
@@ -788,7 +806,7 @@ describe("bot home", () => {
 
   it("lists home, worker, and scheduled threads and opens one", () => {
     render();
-    act(() => button("Chat").click());
+    act(() => button("Chats").click());
     expect(container.textContent).toContain("Home chats");
     expect(container.textContent).toContain("Worker chats");
     expect(container.textContent).toContain("Scheduled sync");
@@ -808,7 +826,9 @@ describe("bot home", () => {
   it("offers a reload after a soul revision conflict", async () => {
     mocks.write.mockResolvedValue(failure(new BotError({ reason: "revision_conflict" })));
     render();
-    act(() => button("Soul & memory").click());
+    act(() => button("Files").click());
+    expect(container.textContent).toContain("soul text");
+    act(() => button("Edit").click());
 
     act(() => input("Soul (soul.md)").onChangeText("new soul"));
     await act(async () => buttonInSection("Soul (soul.md)", "Save").click());
@@ -848,6 +868,8 @@ describe("bot home phase 2 sections", () => {
       }),
     );
     render();
+    act(() => button("Home (1)").click());
+    act(() => buttonContaining("Approve deploy").click());
 
     await act(async () => button("staging").click());
     expect(mocks.reply).toHaveBeenCalledWith({
@@ -884,7 +906,9 @@ describe("bot home phase 2 sections", () => {
     );
     mocks.itemUpsert.mockResolvedValue(success({ item: open }));
     render();
+    act(() => button("Home").click());
     act(() => button("Planned 1").click());
+    act(() => buttonContaining("Approve deploy").click());
 
     await act(async () => button("Hand off to user").click());
     expect(mocks.handoff).toHaveBeenCalledWith({
@@ -892,6 +916,7 @@ describe("bot home phase 2 sections", () => {
       input: { itemId: open.id, to: "user", clientRequestId: expect.any(String) },
     });
 
+    act(() => button("← Home · Triage").click());
     act(() => input("Item title").onChangeText("Check logs"));
     act(() => input("Item notes").onChangeText("Look at CI"));
     await act(async () => button("Add item").click());
@@ -912,7 +937,8 @@ describe("bot home phase 2 sections", () => {
       success({ bot: botGet.bot, threadId: null, appliedToThread: false }),
     );
     render();
-    act(() => button("Settings").click());
+    act(() => button("Files").click());
+    act(() => buttonContaining("Bot configuration").click());
 
     act(() => button("Change agent").click());
     await act(async () => button("Codex · GPT-5.6").click());
@@ -967,6 +993,7 @@ describe("bot home phase 2 sections", () => {
     mocks.setTaskEnabled.mockResolvedValue(success({ task: mocks.tasks[0] }));
     mocks.runTaskNow.mockResolvedValue(success({}));
     render();
+    act(() => button("Automations").click());
 
     expect(container.textContent).toContain("Morning triage");
     expect(mocks.scheduledTaskListInputs).toContainEqual({
@@ -986,7 +1013,7 @@ describe("bot home phase 2 sections", () => {
       environmentId,
       input: { id: "task-1", capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
     });
-    act(() => button("Settings").click());
+    act(() => button("Chats").click());
     expect(container.textContent).toContain("Provider timed out");
   });
 
@@ -1038,6 +1065,7 @@ describe("bot home phase 2 sections", () => {
       },
     ];
     render();
+    act(() => button("Automations").click());
 
     const automations = section("Automations");
     expect(automations.textContent).toContain("Skipped");
@@ -1046,7 +1074,7 @@ describe("bot home phase 2 sections", () => {
       "Precheck: test -f ready · timeout 5000 ms · max output 4096 bytes",
     );
     expect(automations.textContent).toContain("Precheck exited 3");
-    act(() => button("Settings").click());
+    act(() => button("Chats").click());
     const runs = section("Run history");
     expect(runs.textContent).toContain("Look around");
     expect(runs.textContent).toContain("Skipped");
@@ -1069,7 +1097,7 @@ describe("bot home phase 3 sections", () => {
       }),
     );
     render();
-    act(() => button("Settings").click());
+    act(() => button("Automations").click());
 
     act(() => buttonInSection("Look around", "Enabled").click());
     await act(async () => buttonInSection("Look around", "Save").click());
@@ -1109,6 +1137,7 @@ describe("bot home phase 3 sections", () => {
       }),
     );
     render();
+    act(() => button("Home").click());
 
     act(() => buttonInSection("Suggestions", "New suggestion").click());
     expect(section("New suggestion").textContent).not.toContain("Add a title.");
@@ -1180,7 +1209,7 @@ describe("bot home phase 3 sections", () => {
       }),
     );
     render();
-    act(() => button("Settings").click());
+    act(() => button("Automations").click());
 
     act(() => buttonInSection("Memory upkeep", "Enabled").click());
     await act(async () => buttonInSection("Memory upkeep", "Save").click());
@@ -1223,7 +1252,7 @@ describe("bot home phase 3 sections", () => {
     );
     mocks.upkeepApply.mockResolvedValue(failure(new BotError({ reason: "revision_conflict" })));
     render();
-    act(() => button("Settings").click());
+    act(() => button("Automations").click());
 
     await act(async () => buttonInSection("Memory upkeep", "Run check").click());
     act(() => input("Proposed memory.md").onChangeText("new memory"));
@@ -1252,7 +1281,7 @@ describe("bot home phase 3 sections", () => {
       }),
     );
     render();
-    act(() => button("Settings").click());
+    act(() => button("Automations").click());
 
     await act(async () => buttonInSection("Memory proposal", "Undo last upkeep").click());
     expect(mocks.upkeepUndo).toHaveBeenCalledWith({
@@ -1267,7 +1296,8 @@ describe("bot home phase 3 sections", () => {
     mocks.skillWrite.mockResolvedValue(success({}));
     mocks.skillDelete.mockResolvedValue(success({}));
     render();
-    act(() => button("Settings").click());
+    act(() => button("Files").click());
+    act(() => buttonContaining("Bot configuration").click());
 
     expect(section("Skills").textContent).toContain("Review checklist");
     act(() => buttonInSection("Skills", "Edit").click());
@@ -1302,7 +1332,8 @@ describe("bot home phase 3 sections", () => {
   it("shows the effective tool policy and saves an override", async () => {
     mocks.toolPolicySet.mockResolvedValue(success({}));
     render();
-    act(() => button("Settings").click());
+    act(() => button("Files").click());
+    act(() => buttonContaining("Bot configuration").click());
 
     const policy = section("Tool policy");
     expect(policy.textContent).toContain("Effective policy");
@@ -1338,6 +1369,7 @@ describe("bot home phase 3 sections", () => {
     const pending = deferred<unknown>();
     mocks.suggestionCreate.mockReturnValue(pending.promise);
     render();
+    act(() => button("Home").click());
 
     act(() => buttonInSection("Suggestions", "New suggestion").click());
     expect(buttonInSection("Suggestions", "New suggestion").disabled).toBe(true);
@@ -1361,6 +1393,7 @@ describe("bot home phase 3 sections", () => {
       { ...first, id: BotSuggestionId.make("suggestion-2"), title: "Second suggestion" },
     ];
     render();
+    act(() => button("Home").click());
 
     act(() => buttonInSection("Suggestions", "Edit").click());
     const editButtons = Array.from(section("Suggestions").querySelectorAll("button")).filter(
@@ -1381,7 +1414,8 @@ describe("bot home phase 3 sections", () => {
     const pending = deferred<unknown>();
     mocks.skillWrite.mockReturnValue(pending.promise);
     render();
-    act(() => button("Settings").click());
+    act(() => button("Files").click());
+    act(() => buttonContaining("Bot configuration").click());
 
     act(() => buttonInSection("Skills", "Edit").click());
     expect(input("Skill content").value).toBe("# Review");
@@ -1432,7 +1466,8 @@ describe("bot home phase 3 sections", () => {
       revision: 1,
     } satisfies BotSkillReadResult;
     render();
-    act(() => button("Settings").click());
+    act(() => button("Files").click());
+    act(() => buttonContaining("Bot configuration").click());
 
     act(() => buttonInSection("Skills", "Edit").click());
     const editButtons = Array.from(section("Skills").querySelectorAll("button")).filter(
@@ -1475,7 +1510,7 @@ describe("bot home phase 3 sections", () => {
       }),
     );
     render();
-    act(() => button("Settings").click());
+    act(() => button("Automations").click());
 
     expect(section("Look around").textContent).toContain("Look around failed");
     expect(section("Memory upkeep").textContent).toContain("Upkeep failed");
@@ -1500,6 +1535,7 @@ describe("bot home phase 3 sections", () => {
 
   it("does not show required-field errors on untouched proposal and suggestion forms", () => {
     render();
+    act(() => button("Home").click());
     expect(container.textContent).not.toContain("The memory proposal cannot be empty.");
     act(() => buttonInSection("Suggestions", "New suggestion").click());
     expect(section("New suggestion").textContent).not.toContain("Add a title.");
@@ -1520,7 +1556,7 @@ describe("bot home phase 3 sections", () => {
     expect(container.textContent).not.toContain("No active items right now.");
   });
 
-  it("shows Active Dispatch Strip in Chat and Decisions & memory log in Soul & memory", async () => {
+  it("opens Level-2 item detail with Activity & decisions and in-place reply from Active Dispatch Strip, and browses Files folder", async () => {
     const activeItem: BotItem = {
       id: "item-active" as BotItem["id"],
       botId,
@@ -1546,6 +1582,11 @@ describe("bot home phase 3 sections", () => {
       },
     ];
     mocks.revisions.memory = [revision("memory", 1, "agent")];
+    mocks.reply.mockResolvedValue(
+      success({
+        item: { ...activeItem, status: "in_progress", waitingReason: undefined },
+      }),
+    );
     mocks.lookAroundRun.mockResolvedValue(
       success({
         botId,
@@ -1560,17 +1601,54 @@ describe("bot home phase 3 sections", () => {
     );
 
     render();
+
+    // Chat is default and shows Active Dispatch Strip; tapping the item opens Level-2 detail in Home
+    expect(section("Active work").textContent).toContain("1 needs you");
+    expect(section("Active work").textContent).toContain("Fix flaky CI");
+    act(() => buttonInSection("Active work", "Fix flaky CI").click());
+
+    // Level-2 Item Detail shows Activity & decisions timeline and in-place reply composer
+    const activity = section("Activity & decisions");
+    expect(activity.textContent).toContain("Created item");
+    expect(activity.textContent).toContain("Approved 3 retries");
+    expect(activity.textContent).toContain("Waiting for your input");
+    expect(activity.textContent).toContain("Approve retry limit?");
+
+    act(() => input("Reply to item").onChangeText("Use 2 retries instead"));
+    await act(async () => buttonInSection("Reply", "Send").click());
+    expect(mocks.reply).toHaveBeenCalledWith({
+      environmentId,
+      input: {
+        itemId: activeItem.id,
+        text: "Use 2 retries instead",
+        clientRequestId: expect.any(String),
+      },
+    });
+
+    // Back to Home list shows Suggestions with Look around trigger
+    act(() => button("← Home · Triage").click());
     await act(async () => buttonInSection("Suggestions", "Look around").click());
     expect(mocks.lookAroundRun).toHaveBeenCalledWith({
       environmentId,
       input: { botId },
     });
 
-    act(() => button("Chat").click());
-    expect(section("Active work").textContent).toContain("1 needs you");
-    expect(section("Active work").textContent).toContain("Fix flaky CI");
+    // Files tab shows Bot folder with SOUL.md, MEMORY.md, skills, Decisions & activity log, Bot configuration
+    act(() => button("Files").click());
+    const folder = section("Bot folder");
+    expect(folder.textContent).toContain("SOUL.md");
+    expect(folder.textContent).toContain("MEMORY.md");
+    expect(folder.textContent).toContain("review");
+    expect(folder.textContent).toContain("Decisions & activity log");
+    expect(folder.textContent).toContain("Bot configuration");
+    expect(section("SOUL.md").textContent).toContain("soul text");
 
-    act(() => button("Soul & memory").click());
+    // Read-first skill preview
+    act(() => buttonContaining("review").click());
+    expect(section("skills/review/SKILL.md").textContent).toContain("# Review");
+
+    // Decisions & activity log
+    act(() => buttonContaining("Decisions & activity log").click());
     const log = section("Decisions & memory log");
     expect(log.textContent).toContain("Fix flaky CI");
     expect(log.textContent).toContain("Approved 3 retries");
@@ -1581,5 +1659,45 @@ describe("bot home phase 3 sections", () => {
       name: "Thread",
       params: { environmentId: "environment", threadId: "worker-thread" },
     });
+  });
+
+  it("syncs in-place route.params itemId and tab updates and clears consumed params", () => {
+    const activeItem: BotItem = {
+      id: "item-deeplink" as BotItem["id"],
+      botId,
+      title: "Approve rollout",
+      body: "Ready for release",
+      status: "needs_you",
+      suggestedReplies: [],
+      assignee: "user",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-02T00:00:00.000Z",
+    };
+    mocks.items = [activeItem];
+
+    // Mount on default Chat tab
+    render();
+    expect(mocks.setParams).not.toHaveBeenCalled();
+
+    // Update route.params in place with itemId -> switches to Home detail and clears params
+    render({ itemId: activeItem.id });
+    expect(container.textContent).toContain("Approve rollout");
+    expect(container.textContent).toContain("← Home · Triage");
+    expect(mocks.setParams).toHaveBeenLastCalledWith({ itemId: undefined, tab: undefined });
+
+    // Simulate cleared params, then tap ← Home · Triage to close detail
+    render();
+    act(() => button("← Home · Triage").click());
+    expect(container.textContent).not.toContain("← Home · Triage");
+
+    // Re-tapping the same itemId re-opens detail
+    render({ itemId: activeItem.id });
+    expect(container.textContent).toContain("← Home · Triage");
+
+    // Updating route.params with tab: "chats" switches to Chats tab and clears params
+    render();
+    render({ tab: "chats" });
+    expect(section("Home chat").textContent).toBeDefined();
+    expect(mocks.setParams).toHaveBeenLastCalledWith({ itemId: undefined, tab: undefined });
   });
 });
