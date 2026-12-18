@@ -1138,8 +1138,7 @@ describe("BotHomePage", () => {
     state.items = [needsYouItem];
     await using screen = await renderBotHomePage();
 
-    const strip = screen.getByTestId("bot-chat-dispatch-strip");
-    await expect.element(strip).toBeVisible();
+    expect(screen.getByTestId("bot-chat-dispatch-strip").query()).toBeNull();
     await expect.element(screen.getByTestId("bot-home-chat-view")).toBeVisible();
 
     const panel = screen.getByTestId("bot-right-panel");
@@ -1169,16 +1168,19 @@ describe("BotHomePage", () => {
     await userEvent.click(drawer.getByRole("button", { name: "Home · Triage" }));
     await expect.element(screen.getByTestId("bot-item-detail-drawer")).not.toBeInTheDocument();
 
-    // Clicking the dispatch strip chip opens the item detail drawer in place
-    await userEvent.click(strip.getByRole("button", { name: "Confirm migration plan" }));
-    await expect.element(screen.getByTestId("bot-item-detail-drawer")).toBeVisible();
-
-    // Toggling the panel closed hides the right panel and shows the needs-you count on the toggle button
+    // Toggling the panel closed hides the right panel and reveals the compact dispatch strip
     const toggle = screen.getByRole("button", { name: "Toggle bot panel" });
     await userEvent.click(toggle);
     await expect.element(screen.getByTestId("bot-right-panel")).not.toBeInTheDocument();
     await expect.element(toggle).toHaveTextContent("1");
+    const strip = screen.getByTestId("bot-chat-dispatch-strip");
+    await expect.element(strip).toBeVisible();
     await expect.element(screen.getByTestId("bot-home-chat-view")).toBeVisible();
+
+    // Clicking View in panel reopens the right panel straight to the needs_you item detail drawer
+    await userEvent.click(strip.getByRole("button", { name: "View in panel" }));
+    await expect.element(screen.getByTestId("bot-item-detail-drawer")).toBeVisible();
+    expect(screen.getByTestId("bot-chat-dispatch-strip").query()).toBeNull();
   });
 
   it("saves home files with the loaded revision, surfaces conflicts, and restores revisions", async () => {
@@ -1746,12 +1748,17 @@ describe("BotHomePage", () => {
     ];
     await using screen = await renderBotHomePage();
 
+    // Hidden while the right panel Home tab is already visible next to ChatView.
+    expect(screen.getByTestId("bot-chat-dispatch-strip").query()).toBeNull();
+
+    // Collapsing the right panel reveals the compact single-line summary strip.
+    await userEvent.click(screen.getByRole("button", { name: "Toggle bot panel" }));
     const strip = screen.getByTestId("bot-chat-dispatch-strip");
     await expect.element(strip).toBeVisible();
     await expect.element(strip.getByText("1 needs you")).toBeVisible();
     await expect.element(strip.getByText("1 in progress")).toBeVisible();
     await expect.element(strip.getByText("Confirm migration plan")).toBeVisible();
-    await expect.element(strip.getByText("Run integration suite")).toBeVisible();
+    await expect.element(strip.getByRole("button", { name: "View in panel" })).toBeVisible();
     await expect.element(screen.getByTestId("bot-home-chat-view")).toBeVisible();
   });
 

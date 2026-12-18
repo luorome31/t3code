@@ -20,12 +20,10 @@ import {
   type ServerProviderSkill,
   type ThreadId,
 } from "@t3tools/contracts";
-import { Link } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages } from "gt-react";
 import {
   AlertCircleIcon,
   ArrowUpIcon,
-  ArrowUpRightIcon,
   BotIcon,
   FolderGit2Icon,
   ShieldIcon,
@@ -48,7 +46,6 @@ import {
 } from "../../state/server";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import ChatView from "../ChatView";
 import {
   ComposerPromptEditorTiptap,
@@ -81,6 +78,8 @@ const LONG_HOME_SESSION_ITEM_THRESHOLD = 24;
 export function BotHomeChatPane({
   environmentId,
   bot,
+  hideDispatchStrip = false,
+  onOpenHomePanel,
   onBotChanged,
   onOpenConfig,
   onSelectItem,
@@ -90,6 +89,8 @@ export function BotHomeChatPane({
 }: {
   readonly environmentId: EnvironmentId;
   readonly bot: Bot;
+  readonly hideDispatchStrip?: boolean | undefined;
+  readonly onOpenHomePanel?: (() => void) | undefined;
   readonly onBotChanged: () => void;
   readonly onOpenConfig: () => void;
   readonly onSelectItem?: ((itemId: BotItemId) => void) | undefined;
@@ -121,11 +122,14 @@ export function BotHomeChatPane({
   if (activeHomeThreadId !== null) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <BotHomeActiveDispatchStrip
-          environmentId={environmentId}
-          bot={bot}
-          onSelectItem={onSelectItem}
-        />
+        {!hideDispatchStrip ? (
+          <BotHomeActiveDispatchStrip
+            environmentId={environmentId}
+            bot={bot}
+            onSelectItem={onSelectItem}
+            onOpenHomePanel={onOpenHomePanel}
+          />
+        ) : null}
         {showContextHygieneBanner ? (
           <div
             data-testid="bot-home-context-hygiene-banner"
@@ -184,16 +188,16 @@ export function BotHomeChatPane({
   );
 }
 
-const MAX_DISPATCH_CHIPS = 4;
-
 function BotHomeActiveDispatchStrip({
   environmentId,
   bot,
   onSelectItem,
+  onOpenHomePanel,
 }: {
   readonly environmentId: EnvironmentId;
   readonly bot: Bot;
   readonly onSelectItem?: ((itemId: BotItemId) => void) | undefined;
+  readonly onOpenHomePanel?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -208,33 +212,25 @@ function BotHomeActiveDispatchStrip({
   const threads = useThreadShells();
 
   const grouped = groupBotItems(itemsQuery.data?.items ?? []);
-  const activeItems = [...grouped.needsYou, ...grouped.inProgress, ...grouped.waiting];
+  const activeCount = grouped.needsYou.length + grouped.inProgress.length + grouped.waiting.length;
   const envThreads = threads.filter((thread) => thread.environmentId === environmentId);
   const botThreads = selectBotThreads(bot.id, botsQuery.data?.threads ?? [], envThreads);
   const runningWorkers = botThreads.workers.filter(
     (entry) => entry.thread?.runtime?.status === "running",
   );
 
-  if (activeItems.length === 0 && runningWorkers.length === 0) {
+  if (activeCount === 0 && runningWorkers.length === 0) {
     return null;
   }
 
-  const visibleItems = activeItems.slice(0, MAX_DISPATCH_CHIPS);
-  const linkedThreadIds = new Set<ThreadId>();
-  for (const item of visibleItems) {
-    if (item.workerThreadId) linkedThreadIds.add(item.workerThreadId);
-    if (item.runtimeRequestThreadId) linkedThreadIds.add(item.runtimeRequestThreadId);
-  }
-  const visibleWorkers = runningWorkers
-    .filter((entry) => !linkedThreadIds.has(entry.association.threadId))
-    .slice(0, Math.max(0, MAX_DISPATCH_CHIPS - visibleItems.length));
+  const primaryNeedsYou = grouped.needsYou[0] ?? null;
 
   return (
     <div
       data-testid="bot-chat-dispatch-strip"
-      className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-muted/20 px-4 py-2"
+      className="flex h-8 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-border/60 bg-muted/20 px-4"
     >
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
         {grouped.needsYou.length > 0 ? (
           <Badge variant="warning" size="sm">
             {gt("{count} needs you", { count: grouped.needsYou.length })}
@@ -255,40 +251,28 @@ function BotHomeActiveDispatchStrip({
             {gt("{count} running", { count: runningWorkers.length })}
           </Badge>
         ) : null}
+        {primaryNeedsYou !== null ? (
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            {primaryNeedsYou.title}
+          </span>
+        ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        {visibleItems.map((item) => (
-          <Button key={item.id} size="xs" variant="outline" onClick={() => onSelectItem?.(item.id)}>
-            {item.status === "needs_you" ? (
-              <AlertCircleIcon className="size-3 text-warning" />
-            ) : null}
-            <span className="max-w-44 truncate">{item.title}</span>
-          </Button>
-        ))}
-        {visibleWorkers.map((entry) => (
-          <Button
-            key={entry.association.threadId}
-            size="xs"
-            variant="outline"
-            render={
-              <Link
-                to="/$environmentId/$threadId"
-                params={buildThreadRouteParams(
-                  scopeThreadRef(environmentId, entry.association.threadId),
-                )}
-              />
+      <div className="shrink-0">
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() => {
+            if (primaryNeedsYou !== null && grouped.needsYou.length === 1 && onSelectItem) {
+              onSelectItem(primaryNeedsYou.id);
+              return;
             }
-          >
-            <ArrowUpRightIcon className="size-3" />
-            <span className="max-w-44 truncate">
-              {entry.thread?.title.trim() ||
-                (entry.association.kind === "scheduled"
-                  ? gt("Scheduled run")
-                  : gt("Worker thread"))}
-            </span>
-          </Button>
-        ))}
+            onOpenHomePanel?.();
+          }}
+        >
+          {primaryNeedsYou !== null ? <AlertCircleIcon className="size-3 text-warning" /> : null}
+          <T>View in panel</T>
+        </Button>
       </div>
     </div>
   );

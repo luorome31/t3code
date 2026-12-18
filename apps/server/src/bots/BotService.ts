@@ -672,6 +672,12 @@ const make = Effect.gen(function* () {
         );
       if (status === "succeeded" || status === "failed" || status === "cancelled") {
         yield* syncWorkerThreadRequests(input.threadId).pipe(Effect.ignore);
+        const derivedRunId = `bot-run-${(yield* hashKey(`bot-run:${input.commandId}`)).slice(0, 32)}`;
+        yield* closeFinishedItemlessRunItem({
+          botId: input.botId,
+          runId: derivedRunId,
+          runStatus: status,
+        }).pipe(Effect.ignore);
         yield* onBotRunTerminal(input.botId).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("Could not deliver queued bot handoffs after run finished.", {
@@ -960,6 +966,42 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const closeFinishedItemlessRunItem = Effect.fn("BotService.closeFinishedItemlessRunItem")(
+    function* (input: {
+      readonly botId: BotId;
+      readonly runId: string;
+      readonly runStatus: BotRunStatus;
+    }) {
+      const itemId = BotItemId.make(
+        `bot-item-${(yield* hashKey(`bot-run-item:${input.runId}`)).slice(0, 32)}`,
+      );
+      yield* itemReplyLocks.withLock(
+        itemId,
+        Effect.gen(function* () {
+          const existing = yield* store.findItem(itemId);
+          if (
+            existing === null ||
+            existing.botId !== input.botId ||
+            isTerminalItem(existing) ||
+            isWaitingItem(existing)
+          ) {
+            return;
+          }
+          yield* store.upsertItem({
+            id: existing.id,
+            botId: existing.botId,
+            title: existing.title,
+            status: input.runStatus === "cancelled" ? "closed" : "done",
+            ...(existing.body !== undefined ? { body: existing.body } : {}),
+            ...(existing.workerThreadId !== undefined
+              ? { workerThreadId: existing.workerThreadId }
+              : {}),
+          });
+        }),
+      );
+    },
+  );
+
   /**
    * A bot run with no Item (a direct message to its home thread, an automation) still has to
    * surface native approvals. The Item id derives from the run so replays and restarts reuse one
@@ -1027,6 +1069,17 @@ const make = Effect.gen(function* () {
     if (owner === null || owner.groupId !== null) return;
     let itemId = owner.itemId;
     if (itemId === null) {
+      if (
+        owner.runId !== null &&
+        (owner.status === "succeeded" || owner.status === "failed" || owner.status === "cancelled")
+      ) {
+        yield* closeFinishedItemlessRunItem({
+          botId: owner.botId ?? association.botId,
+          runId: owner.runId,
+          runStatus: owner.status,
+        }).pipe(Effect.ignore);
+        return;
+      }
       if (owner.runId === null || owner.status === null || !activeRunStatuses.has(owner.status)) {
         return;
       }
@@ -1116,6 +1169,21 @@ const make = Effect.gen(function* () {
           }
           for (const threadId of workerThreads) {
             yield* syncWorkerThreadRequests(threadId).pipe(Effect.ignore);
+          }
+          const runs = (yield* store.listRuns(
+            botId === undefined ? { limit: 200 } : { botId, limit: 200 },
+          )).runs;
+          for (const run of runs) {
+            if (
+              run.itemId === undefined &&
+              (run.status === "succeeded" || run.status === "failed" || run.status === "cancelled")
+            ) {
+              yield* closeFinishedItemlessRunItem({
+                botId: run.botId,
+                runId: run.id,
+                runStatus: run.status,
+              }).pipe(Effect.ignore);
+            }
           }
         }),
       );

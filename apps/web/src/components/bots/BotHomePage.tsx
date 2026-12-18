@@ -20,6 +20,7 @@ import {
   BOT_RIGHT_PANEL_MAX_WIDTH_PX,
   BOT_RIGHT_PANEL_MIN_WIDTH_PX,
   scopedBotKey,
+  selectBotRightPanelState,
   useBotRightPanelStore,
 } from "../../botRightPanelStore";
 import { buildBotHomeRouteParams, resolveBotPanelRouteIntent } from "../../botRoutes";
@@ -93,9 +94,13 @@ export function BotHomePage() {
     environment?.connection.phase === "connected" && environment.serverConfig !== null;
 
   const panelOpen = useBotRightPanelStore((state) => state.open);
+  const panelTab = useBotRightPanelStore(
+    (state) => selectBotRightPanelState(state.byBotKey, botKey).tab,
+  );
   const panelWidthPx = useBotRightPanelStore((state) => state.widthPx);
   const togglePanelOpen = useBotRightPanelStore((state) => state.toggleOpen);
   const setPanelOpen = useBotRightPanelStore((state) => state.setOpen);
+  const setBotTab = useBotRightPanelStore((state) => state.setBotTab);
   const setPanelWidthPx = useBotRightPanelStore((state) => state.setWidthPx);
   const openBotItem = useBotRightPanelStore((state) => state.openBotItem);
   const selectBotFile = useBotRightPanelStore((state) => state.selectBotFile);
@@ -498,6 +503,11 @@ export function BotHomePage() {
               key={`${botKey}:${sessionNonce}`}
               environmentId={environmentId}
               bot={bot}
+              hideDispatchStrip={panelOpen && panelTab === "home"}
+              onOpenHomePanel={() => {
+                setBotTab(botKey, "home");
+                setPanelOpen(true);
+              }}
               onBotChanged={() => botQuery.refresh()}
               onOpenConfig={() => selectBotFile(botKey, "config")}
               onSelectItem={(itemId) => openBotItem(botKey, itemId)}

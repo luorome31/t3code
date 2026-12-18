@@ -902,6 +902,25 @@ it.effect(
         yield* Queue.offer(eventQueue, { type: "runtime-request.updated", threadId: homeThreadId });
         yield* Deferred.await(resolvedSynced);
         yield* Fiber.interrupt(resolvedWatcher);
+
+        // Once the itemless run completes, reconciliation closes the temporary approval item to done.
+        yield* store.finishRun({
+          botId: botAlpha,
+          commandId: CommandId.make("cmd-live"),
+          status: "succeeded",
+          finishedAt: "2026-01-01T00:01:00.000Z",
+        });
+        const closedSynced = yield* Deferred.make<void>();
+        const closedWatcher = yield* service.subscribeItems({ botId: botAlpha }).pipe(
+          Stream.filter((list) =>
+            list.items.some((item) => item.id === items[0]?.id && item.status === "done"),
+          ),
+          Stream.runForEach(() => Deferred.succeed(closedSynced, undefined).pipe(Effect.asVoid)),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Queue.offer(eventQueue, { type: "runtime-request.updated", threadId: homeThreadId });
+        yield* Deferred.await(closedSynced);
+        yield* Fiber.interrupt(closedWatcher);
       }).pipe(
         Effect.provide(
           makeTestLayer({
