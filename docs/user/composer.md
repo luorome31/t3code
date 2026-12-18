@@ -384,6 +384,9 @@ Type `@` and part of a model or provider name, such as `@opus`, to name that mod
 agent, for example when delegating. It does not change the thread's model. Join words with
 `:`, `/` or `-`, as in `@opus:opencode`.
 
+When local bots are enabled for the environment, you can also type `@` followed by a bot's slug
+or name (such as `@issue-triage`) to address that bot in the thread. See [Local bots](./bots.md).
+
 Images keep their thumbnail shelf above the text and also get a chip at your cursor, so you can
 say exactly which image you mean. Deleting an image chip leaves the image on the shelf; removing
 the thumbnail asks first when the image is still mentioned in your text, then removes both. Files
