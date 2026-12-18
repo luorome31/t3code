@@ -666,6 +666,7 @@ const make = Effect.gen(function* () {
           ),
         );
       if (status === "succeeded" || status === "failed" || status === "cancelled") {
+        yield* syncWorkerThreadRequests(input.threadId).pipe(Effect.ignore);
         yield* onBotRunTerminal(input.botId).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("Could not deliver queued bot handoffs after run finished.", {
@@ -1007,6 +1008,16 @@ const make = Effect.gen(function* () {
   ) {
     const association = yield* store.findThreadAssociation(threadId);
     if (association === null || association.groupId !== undefined) return;
+    const boundItems = (yield* store.listItems({ botId: association.botId })).items;
+    for (const boundItem of boundItems) {
+      if (
+        !isTerminalItem(boundItem) &&
+        boundItem.runtimeRequestThreadId === threadId &&
+        boundItem.requestState === "pending"
+      ) {
+        yield* syncItemRequestAssociation(boundItem).pipe(Effect.ignore);
+      }
+    }
     const owner = yield* store.latestRunOwnerForThread(threadId);
     if (owner === null || owner.groupId !== null) return;
     let itemId = owner.itemId;
@@ -2671,14 +2682,17 @@ const make = Effect.gen(function* () {
               return completed;
             }
             if (lookup.status === "resolved") {
-              // Answered elsewhere (native UI); the run has already moved on.
-              if (structured) return yield* invalidReply;
+              // Answered elsewhere (native UI); reconcile the item first so stale controls clear.
               const reconciled = yield* store.reconcileItemRuntimeRequest({
                 itemId: item.id,
                 requestId: item.runtimeRequestId,
                 status: "in_progress",
               });
               if (reconciled !== null) item = reconciled;
+              if (structured && text.length === 0) {
+                return { item } satisfies BotItemReplyResult;
+              }
+              if (structured) return yield* invalidReply;
               resumeAfterResolved = true;
             } else {
               const stale = yield* store.markItemRuntimeRequestStale({

@@ -868,6 +868,40 @@ it.effect(
           )?.status,
           "needs_you",
         );
+
+        // Resolving the approval in the center Chat UI reconciles the itemless run's item immediately.
+        projections.set(homeThreadId, {
+          runtimeRequests: [
+            {
+              id: requestId,
+              nodeId: "node-1",
+              providerTurnId: null,
+              nativeRequestRef: null,
+              kind: "command",
+              status: "resolved",
+              responseCapability: { type: "live", providerSessionId: "s", supportsFeedback: false },
+              createdAt: { epochMillis: 1 },
+              resolvedAt: { epochMillis: 2 },
+            },
+          ],
+          turnItems: [],
+        });
+        const resolvedSynced = yield* Deferred.make<void>();
+        const resolvedWatcher = yield* service.subscribeItems({ botId: botAlpha }).pipe(
+          Stream.filter((list) =>
+            list.items.some(
+              (item) =>
+                item.id === items[0]?.id &&
+                item.status === "in_progress" &&
+                item.runtimeRequestId === undefined,
+            ),
+          ),
+          Stream.runForEach(() => Deferred.succeed(resolvedSynced, undefined).pipe(Effect.asVoid)),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Queue.offer(eventQueue, { type: "runtime-request.updated", threadId: homeThreadId });
+        yield* Deferred.await(resolvedSynced);
+        yield* Fiber.interrupt(resolvedWatcher);
       }).pipe(
         Effect.provide(
           makeTestLayer({

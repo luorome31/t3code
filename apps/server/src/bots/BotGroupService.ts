@@ -1843,8 +1843,7 @@ const make = Effect.gen(function* () {
             pending = lookup.pending;
             requestThreadId = association.threadId;
           } else if (lookup.status === "resolved") {
-            if (structured) return yield* new BotError({ reason: "invalid_reply" });
-            yield* groups.reconcileItemRuntimeRequest({
+            const reconciled = yield* groups.reconcileItemRuntimeRequest({
               itemId: item.id,
               requestId: association.requestId,
               status: "in_progress",
@@ -1852,6 +1851,10 @@ const make = Effect.gen(function* () {
             yield* bots
               .updateActiveRunStatusForThread({ threadId: association.threadId, status: "running" })
               .pipe(Effect.ignore);
+            if (structured && text.length === 0) {
+              return { item: reconciled ?? item } satisfies BotGroupItemReplyResult;
+            }
+            if (structured) return yield* new BotError({ reason: "invalid_reply" });
             resumeAfterResolved = true;
           } else {
             yield* groups.markItemRuntimeRequestStale({
