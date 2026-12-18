@@ -78,6 +78,7 @@ import {
 import {
   CheckIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   FolderIcon,
   ListFilterIcon,
   PlusIcon,
@@ -115,6 +116,8 @@ import { isMacPlatform } from "~/lib/utils";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
+import { BotAvatar } from "./bots/BotAvatar";
+import { BotGroupAvatar } from "./bots/BotGroupAvatar";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import { SidebarBotsSection, type SidebarBotsEnvironmentData } from "./sidebar/SidebarBotsSection";
 import {
@@ -1181,6 +1184,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     quietThreadKeys.size === 0
       ? threads
       : threads.filter((thread) => !quietThreadKeys.has(threadShellKey(thread)));
+  const [botInboxCollapsed, setBotInboxCollapsed] = useState(false);
   const botInboxEntries: Array<{
     readonly environmentId: EnvironmentId;
     readonly entry: BotInboxNeedsYouEntry;
@@ -3515,6 +3519,112 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               </p>
             )
           ) : null}
+          {!isSearchingThreads && botInboxEntries.length > 0 ? (
+            <div className="mb-2 px-1" data-testid="sidebar-bot-inbox">
+              <div className="flex items-center justify-between gap-1 px-1.5 py-1">
+                <button
+                  type="button"
+                  onClick={() => setBotInboxCollapsed((current) => !current)}
+                  aria-expanded={!botInboxCollapsed}
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded px-0.5 py-0.5 text-left text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:text-sidebar-foreground"
+                >
+                  {botInboxCollapsed ? (
+                    <ChevronRightIcon className="size-3 shrink-0" />
+                  ) : (
+                    <ChevronDownIcon className="size-3 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    <T>Inbox</T>
+                  </span>
+                  <span className="ml-1 shrink-0 rounded-full bg-warning/15 px-1.5 py-0.25 text-2xs font-medium text-warning">
+                    {botInboxEntries.length}
+                  </span>
+                </button>
+              </div>
+              {!botInboxCollapsed ? (
+                <ul className="space-y-0.5">
+                  {botInboxEntries.map(({ environmentId, entry }) => {
+                    const sourceLabel =
+                      entry.scope === "personal"
+                        ? (entry.bot?.name ?? gt("Bot"))
+                        : (entry.group?.name ?? gt("Bot group"));
+                    const groupMembers =
+                      entry.scope === "group" && entry.group
+                        ? (
+                            sidebarBotsEnvironments.find(
+                              (env) => env.environmentId === environmentId,
+                            )?.bots ?? []
+                          ).filter((candidate) => entry.group!.memberBotIds.includes(candidate.id))
+                        : [];
+                    return (
+                      <li key={`${environmentId}:${entry.dedupeKey}`}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (entry.scope === "personal") {
+                              void router.navigate({
+                                to: "/bots/$environmentId/$botId",
+                                params: buildBotHomeRouteParams(environmentId, entry.item.botId),
+                                search: { itemId: entry.item.id },
+                              });
+                            } else {
+                              void router.navigate({
+                                to: "/bots/groups/$environmentId/$groupId",
+                                params: buildBotGroupHomeRouteParams(
+                                  environmentId,
+                                  entry.item.groupId,
+                                ),
+                                search: {
+                                  tab: "home",
+                                  itemId: entry.item.id,
+                                },
+                              });
+                            }
+                          }}
+                          className="flex w-full cursor-pointer items-start gap-2 rounded-md border border-border/60 bg-sidebar-row-hover/40 px-2 py-1.5 text-left transition-colors hover:bg-sidebar-row-hover"
+                        >
+                          <div className="mt-0.5 shrink-0">
+                            {entry.scope === "personal" ? (
+                              <BotAvatar bot={entry.bot ?? null} size="xs" status="needs_you" />
+                            ) : (
+                              <BotGroupAvatar
+                                group={entry.group ?? null}
+                                members={groupMembers}
+                                size="xs"
+                                status="needs_you"
+                              />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate text-xs font-medium text-sidebar-foreground">
+                                {entry.item.title}
+                              </span>
+                              <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.25 text-2xs font-medium text-warning">
+                                {entry.isStale ? gt("Stale") : gt("Needs you")}
+                              </span>
+                            </div>
+                            <span className="block truncate text-2xs text-sidebar-muted-foreground">
+                              {sourceLabel}
+                              {entry.item.waitingReason ? ` · ${entry.item.waitingReason}` : ""}
+                            </span>
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+          {!isSearchingThreads && botsEnabledEnvironmentIds.length > 0 && sidebarBotsEnabled ? (
+            <SidebarBotsSection
+              environments={sidebarBotsEnvironments}
+              threads={threads}
+              scopedProjectKeys={chosenScopeProjectKeys}
+              pathname={currentPathname}
+            />
+          ) : null}
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
           {!isSearchingThreads &&
           !hasProjectFolders &&
@@ -3566,71 +3676,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               ) : (
                 <T>No threads yet</T>
               )}
-            </div>
-          ) : null}
-          {!isSearchingThreads && botsEnabledEnvironmentIds.length > 0 && sidebarBotsEnabled ? (
-            <SidebarBotsSection
-              environments={sidebarBotsEnvironments}
-              threads={threads}
-              scopedProjectKeys={chosenScopeProjectKeys}
-              pathname={currentPathname}
-            />
-          ) : null}
-          {!isSearchingThreads && botInboxEntries.length > 0 ? (
-            <div className="mb-2 space-y-1 px-1" data-testid="sidebar-bot-inbox">
-              <div className="px-2 py-0.5 text-2xs font-medium text-sidebar-muted-foreground">
-                <T>Bot items needing you</T> · {botInboxEntries.length}
-              </div>
-              <ul className="space-y-0.5">
-                {botInboxEntries.map(({ environmentId, entry }) => {
-                  const sourceLabel =
-                    entry.scope === "personal"
-                      ? (entry.bot?.name ?? gt("Bot"))
-                      : (entry.group?.name ?? gt("Bot group"));
-                  return (
-                    <li key={`${environmentId}:${entry.dedupeKey}`}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (entry.scope === "personal") {
-                            void router.navigate({
-                              to: "/bots/$environmentId/$botId",
-                              params: buildBotHomeRouteParams(environmentId, entry.item.botId),
-                              search: { itemId: entry.item.id },
-                            });
-                          } else {
-                            void router.navigate({
-                              to: "/bots/groups/$environmentId/$groupId",
-                              params: buildBotGroupHomeRouteParams(
-                                environmentId,
-                                entry.item.groupId,
-                              ),
-                              search: {
-                                tab: "home",
-                                itemId: entry.item.id,
-                              },
-                            });
-                          }
-                        }}
-                        className="flex w-full cursor-pointer flex-col gap-0.5 rounded-md border border-border/60 bg-sidebar-row-hover/40 px-2.5 py-1.5 text-left transition-colors hover:bg-sidebar-row-hover"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-xs font-medium text-sidebar-foreground">
-                            {entry.item.title}
-                          </span>
-                          <span className="shrink-0 text-2xs font-medium text-warning">
-                            {entry.isStale ? gt("Stale") : gt("Needs you")}
-                          </span>
-                        </div>
-                        <span className="truncate text-2xs text-sidebar-muted-foreground">
-                          {sourceLabel}
-                          {entry.item.waitingReason ? ` · ${entry.item.waitingReason}` : ""}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
             </div>
           ) : null}
           {!isSearchingThreads ? (

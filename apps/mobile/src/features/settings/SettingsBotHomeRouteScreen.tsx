@@ -229,6 +229,16 @@ function BotHome({
   );
   const [selectedItemId, setSelectedItemId] = useState<string | null>(focusedItemId ?? null);
   const [selectedFileId, setSelectedFileId] = useState<BotFolderEntryId>("soul");
+  const [rotatingSession, setRotatingSession] = useState(false);
+  const [rotateNotice, setRotateNotice] = useState<string | null>(null);
+  const [rotateError, setRotateError] = useState<string | null>(null);
+  const canRotateHomeSession = useAtomValue(
+    serverEnvironment.rotateBotHomeSession.permissionAtom(environmentId),
+  );
+  const rotateBotHomeSession = useAtomCommand(serverEnvironment.rotateBotHomeSession, {
+    label: "bot rotate home session",
+    reportFailure: false,
+  });
 
   if (routeIntentKey !== appliedRouteIntentKey) {
     setAppliedRouteIntentKey(routeIntentKey);
@@ -296,6 +306,36 @@ function BotHome({
     });
   };
 
+  const handleRotateHomeSession = async () => {
+    if (
+      rotatingSession ||
+      !canRotateHomeSession ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    ) {
+      return;
+    }
+    setRotatingSession(true);
+    setRotateError(null);
+    setRotateNotice(null);
+    const response = await rotateBotHomeSession({
+      environmentId,
+      input: {
+        botId,
+        clientRequestId: uuidv4(),
+        distillMemory: true,
+      },
+    });
+    setRotatingSession(false);
+    if (response._tag === "Failure") {
+      if (!isAtomCommandInterrupted(response)) {
+        setRotateError(errorDisplayMessage(squashAtomCommandFailure(response), m));
+      }
+      return;
+    }
+    setRotateNotice(gt("Started a fresh Home session. Previous chat is saved in Chats."));
+    botQuery.refresh();
+  };
+
   const body = (
     <ScrollView
       keyboardShouldPersistTaps="handled"
@@ -323,10 +363,15 @@ function BotHome({
             slug={slug}
             projectTitle={project?.title ?? null}
             homeThreadId={workSummary.homeThreadId}
+            canRotateHomeSession={canRotateHomeSession}
+            rotatingSession={rotatingSession}
+            rotateNotice={rotateNotice}
+            rotateError={rotateError}
             onOpenChat={() => {
               if (workSummary.homeThreadId) openThread(workSummary.homeThreadId);
               else setActiveTab("chat");
             }}
+            onRotateHomeSession={() => void handleRotateHomeSession()}
             onEdit={openEditor}
           />
 
@@ -474,7 +519,12 @@ function BotWorkHeaderCard(props: {
   readonly slug: string | null;
   readonly projectTitle: string | null;
   readonly homeThreadId: ThreadId | null;
+  readonly canRotateHomeSession: boolean;
+  readonly rotatingSession: boolean;
+  readonly rotateNotice: string | null;
+  readonly rotateError: string | null;
   readonly onOpenChat: () => void;
+  readonly onRotateHomeSession: () => void;
   readonly onEdit: () => void;
 }) {
   const gt = useGT();
@@ -557,8 +607,18 @@ function BotWorkHeaderCard(props: {
               onPress={props.onOpenChat}
             />
           ) : null}
+          {props.homeThreadId && props.canRotateHomeSession ? (
+            <Button
+              size="compact"
+              label={gt("New session")}
+              disabled={props.rotatingSession}
+              onPress={props.onRotateHomeSession}
+            />
+          ) : null}
           <Button size="compact" label={gt("Edit bot")} onPress={props.onEdit} />
         </View>
+        {props.rotateNotice ? <Notice message={props.rotateNotice} /> : null}
+        {props.rotateError ? <Notice tone="danger" message={props.rotateError} /> : null}
       </View>
     </SettingsSection>
   );

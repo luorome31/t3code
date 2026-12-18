@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { BotId, EnvironmentId, ScopedProjectRef, ThreadId } from "@t3tools/contracts";
+import type { BotId, EnvironmentId, ScopedProjectRef } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react-native";
@@ -113,7 +113,6 @@ export function WorkspaceBotsSection(props: {
   const navigation = useNavigation();
   const selectDetail = useSelectWorkspaceDetail();
   const [collapsed, setCollapsed] = useState(false);
-  const [expandedWorkers, setExpandedWorkers] = useState<ReadonlySet<string>>(() => new Set());
   const { sections, enabledEnvironmentIds } = useWorkspaceBotSections({
     threads: props.threads,
     selectedEnvironmentId: props.selectedEnvironmentId,
@@ -137,22 +136,6 @@ export function WorkspaceBotsSection(props: {
         botId: String(botId),
         ...(itemId ? { itemId } : {}),
       },
-    });
-  };
-
-  const openThread = (environmentId: EnvironmentId, threadId: ThreadId) => {
-    selectDetail({
-      name: "Thread",
-      params: { environmentId: String(environmentId), threadId: String(threadId) },
-    });
-  };
-
-  const toggleWorkers = (key: string) => {
-    setExpandedWorkers((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
     });
   };
 
@@ -358,10 +341,7 @@ export function WorkspaceBotsSection(props: {
                     key={`${row.environmentId}:${row.bot.id}`}
                     row={row}
                     showTopDivider={index > 0}
-                    workersExpanded={expandedWorkers.has(`${row.environmentId}:${row.bot.id}`)}
-                    onToggleWorkers={() => toggleWorkers(`${row.environmentId}:${row.bot.id}`)}
                     onOpenHome={() => openBotHome(row.environmentId, row.bot.id)}
-                    onOpenThread={(threadId) => openThread(row.environmentId, threadId)}
                   />
                 ))
               )}
@@ -443,10 +423,7 @@ export function WorkspaceBotsSection(props: {
 function WorkspaceBotRow(props: {
   readonly row: WorkspaceBotRowModel;
   readonly showTopDivider: boolean;
-  readonly workersExpanded: boolean;
-  readonly onToggleWorkers: () => void;
   readonly onOpenHome: () => void;
-  readonly onOpenThread: (threadId: ThreadId) => void;
 }) {
   const gt = useGT();
   const { row } = props;
@@ -465,115 +442,61 @@ function WorkspaceBotRow(props: {
 
   return (
     <View className={props.showTopDivider ? "border-t border-border-subtle" : undefined}>
-      <View className="flex-row items-center gap-2.5 px-3 py-2.5">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={row.bot.name}
-          onPress={props.onOpenHome}
-          className="min-w-0 flex-1 flex-row items-center gap-2.5 active:opacity-70"
-        >
-          <BotAvatarBadge
-            bot={row.bot}
-            avatar={row.avatar}
-            size="md"
-            status={row.itemCounts.needsYou > 0 ? "needs_you" : activeCount > 0 ? "running" : null}
-          />
-          <View className="min-w-0 flex-1">
-            <View className="flex-row items-center gap-1.5">
-              <Text className="shrink text-sm font-t3-semibold text-foreground" numberOfLines={1}>
-                {row.bot.name}
-              </Text>
-              {row.bot.allProjects === true ? (
-                <View className="rounded-full bg-subtle px-1.5 py-0.5">
-                  <Text className="text-2xs font-t3-medium text-foreground-muted">
-                    <T>All projects</T>
-                  </Text>
-                </View>
-              ) : extraProjectCount > 0 ? (
-                <View className="rounded-full bg-subtle px-1.5 py-0.5">
-                  <Text className="text-2xs font-t3-medium text-foreground-muted">
-                    {gt("+{count} projects", { count: extraProjectCount })}
-                  </Text>
-                </View>
-              ) : null}
-              {row.itemCounts.needsYou > 0 ? (
-                <View className="rounded-full bg-warning/20 px-1.5 py-0.5">
-                  <Text className="text-2xs font-t3-semibold tabular-nums text-warning-foreground">
-                    {row.itemCounts.needsYou}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-            {subtitleParts.length > 0 ? (
-              <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-                {subtitleParts.join(" · ")}
-              </Text>
-            ) : row.bot.purpose.trim().length > 0 ? (
-              <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-                {row.bot.purpose.trim()}
-              </Text>
-            ) : null}
-          </View>
-        </Pressable>
-
-        {row.workerCount > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: props.workersExpanded }}
-            accessibilityLabel={gt(
-              "{count, plural, one {{count} worker} other {{count} workers}}",
-              {
-                count: row.workerCount,
-              },
-            )}
-            onPress={props.onToggleWorkers}
-            className="flex-row items-center gap-1 rounded-full bg-subtle px-2 py-1 active:opacity-70"
-          >
-            <Text className="text-2xs font-t3-medium tabular-nums text-foreground-muted">
-              {gt("{count}w", { count: row.workerCount })}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={row.bot.name}
+        onPress={props.onOpenHome}
+        className="flex-row items-center gap-2.5 px-3 py-2.5 active:opacity-70"
+      >
+        <BotAvatarBadge
+          bot={row.bot}
+          avatar={row.avatar}
+          size="md"
+          status={row.itemCounts.needsYou > 0 ? "needs_you" : activeCount > 0 ? "running" : null}
+        />
+        <View className="min-w-0 flex-1">
+          <View className="flex-row items-center gap-1.5">
+            <Text className="shrink text-sm font-t3-semibold text-foreground" numberOfLines={1}>
+              {row.bot.name}
             </Text>
-            <SymbolView
-              name={props.workersExpanded ? "chevron.down" : "chevron.right"}
-              size={9}
-              tintColorClassName="accent-foreground-muted"
-              type="monochrome"
-            />
-          </Pressable>
-        ) : null}
-      </View>
-
-      {props.workersExpanded && row.workers.length > 0 ? (
-        <View className="border-t border-border-subtle/60 bg-subtle/30 py-1 pl-11 pr-3">
-          {row.workers.map(({ association, thread }) => (
-            <Pressable
-              key={association.threadId}
-              accessibilityRole="button"
-              onPress={() => props.onOpenThread(association.threadId)}
-              className="flex-row items-center justify-between gap-2 py-1.5 active:opacity-70"
-            >
-              <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
-                <SymbolView
-                  name={association.kind === "scheduled" ? "clock" : "text.bubble"}
-                  size={12}
-                  tintColorClassName="accent-foreground-muted"
-                  type="monochrome"
-                />
-                <Text
-                  className="min-w-0 flex-1 text-xs text-foreground-secondary"
-                  numberOfLines={1}
-                >
-                  {thread?.title.trim() || gt("Untitled thread")}
+            {row.bot.allProjects === true ? (
+              <View className="rounded-full bg-subtle px-1.5 py-0.5">
+                <Text className="text-2xs font-t3-medium text-foreground-muted">
+                  <T>All projects</T>
                 </Text>
               </View>
-              {association.kind === "scheduled" ? (
-                <Text className="text-2xs text-foreground-muted">
-                  <T>Scheduled</T>
+            ) : extraProjectCount > 0 ? (
+              <View className="rounded-full bg-subtle px-1.5 py-0.5">
+                <Text className="text-2xs font-t3-medium text-foreground-muted">
+                  {gt("+{count} projects", { count: extraProjectCount })}
                 </Text>
-              ) : null}
-            </Pressable>
-          ))}
+              </View>
+            ) : null}
+            {row.itemCounts.needsYou > 0 ? (
+              <View className="rounded-full bg-warning/20 px-1.5 py-0.5">
+                <Text className="text-2xs font-t3-semibold tabular-nums text-warning-foreground">
+                  {row.itemCounts.needsYou}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          {subtitleParts.length > 0 ? (
+            <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+              {subtitleParts.join(" · ")}
+            </Text>
+          ) : row.bot.purpose.trim().length > 0 ? (
+            <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+              {row.bot.purpose.trim()}
+            </Text>
+          ) : null}
         </View>
-      ) : null}
+        <SymbolView
+          name="chevron.right"
+          size={11}
+          tintColorClassName="accent-foreground-muted"
+          type="monochrome"
+        />
+      </Pressable>
     </View>
   );
 }

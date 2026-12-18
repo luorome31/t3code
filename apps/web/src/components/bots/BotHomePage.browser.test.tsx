@@ -227,6 +227,7 @@ const state = vi.hoisted(() => ({
   write: vi.fn(),
   send: vi.fn(),
   switchAgent: vi.fn(),
+  rotateHomeSession: vi.fn(),
   upsert: vi.fn(),
   setLookAround: vi.fn(),
   runLookAround: vi.fn(),
@@ -349,6 +350,13 @@ function setup(initialSearch: BotHomeSearch = {}) {
   state.write.mockReset().mockReturnValue(Effect.succeed(state.soul));
   state.send.mockReset().mockReturnValue(Effect.succeed(sendResult));
   state.switchAgent.mockReset().mockReturnValue(Effect.succeed({ bot }));
+  state.rotateHomeSession.mockReset().mockReturnValue(
+    Effect.succeed({
+      bot: { ...bot, homeThreadId: null },
+      previousHomeThreadId: homeThreadId,
+      memoryUpkeepTriggered: true,
+    }),
+  );
   state.upsert.mockReset().mockReturnValue(Effect.succeed({ bot }));
   state.setLookAround.mockReset().mockImplementation(
     (
@@ -753,6 +761,11 @@ vi.mock(import("../../state/server"), async (original) => {
         ...actual.serverEnvironment.switchBotAgent,
         permissionAtom: perm,
         run: state.switchAgent,
+      },
+      rotateBotHomeSession: {
+        ...actual.serverEnvironment.rotateBotHomeSession,
+        permissionAtom: perm,
+        run: state.rotateHomeSession,
       },
       writeBotHomeFile: {
         ...actual.serverEnvironment.writeBotHomeFile,
@@ -1879,6 +1892,40 @@ describe("BotHomePage", () => {
         input: expect.objectContaining({
           id: botId,
           avatar: expect.stringMatching(/^mascot:owl-scout:[a-z]+:glasses$/),
+        }),
+      }),
+    );
+  });
+
+  it("rotates the Home Chat session via the New session menu", async () => {
+    setup();
+    state.bots = [{ ...bot, homeThreadId }];
+    await using screen = await renderBotHomePage();
+
+    const newSessionButton = screen.getByRole("button", {
+      name: "Start fresh Home session",
+      exact: true,
+    });
+    await expect.element(newSessionButton).toBeVisible();
+    await userEvent.click(newSessionButton);
+
+    const distillAndFresh = page.getByRole("menuitem", {
+      name: "Distill memory & start fresh",
+      exact: true,
+    });
+    await expect.element(distillAndFresh).toBeVisible();
+    await userEvent.click(distillAndFresh);
+
+    await vi.waitFor(() => {
+      expect(state.rotateHomeSession).toHaveBeenCalledTimes(1);
+    });
+    expect(state.rotateHomeSession).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        environmentId: state.environmentId,
+        input: expect.objectContaining({
+          botId,
+          distillMemory: true,
         }),
       }),
     );

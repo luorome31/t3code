@@ -4,7 +4,6 @@ import {
   countBotItems,
   selectBotThreads,
 } from "@t3tools/client-runtime/bots";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -28,7 +27,6 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   EyeOffIcon,
-  HomeIcon,
   LayoutTemplateIcon,
   Link2Icon,
   MoreHorizontalIcon,
@@ -51,7 +49,6 @@ import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import { BotAvatar } from "../bots/BotAvatar";
 import { BotGroupAvatar } from "../bots/BotGroupAvatar";
 import { BotGroupEditorDialog } from "../bots/BotGroupEditorDialog";
@@ -77,14 +74,6 @@ interface SidebarBotEntry {
   readonly needsYouCount: number;
   readonly openCount: number;
   readonly isRunning: boolean;
-  readonly homeThread: {
-    readonly association: BotThreadAssociation;
-    readonly thread: EnvironmentThreadShell | null;
-  } | null;
-  readonly workerThreads: ReadonlyArray<{
-    readonly association: BotThreadAssociation;
-    readonly thread: EnvironmentThreadShell | null;
-  }>;
 }
 
 interface SidebarBotGroupEntry {
@@ -98,8 +87,6 @@ interface SidebarBotGroupEntry {
   readonly needsYouCount: number;
   readonly isRunning: boolean;
 }
-
-const MAX_EXPANDED_WORKER_THREADS = 5;
 
 export function SidebarBotsSection({
   environments,
@@ -115,7 +102,6 @@ export function SidebarBotsSection({
   const gt = useGT();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
-  const [expandedBotKeys, setExpandedBotKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [expandedGroupKeys, setExpandedGroupKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [createDialogEnvId, setCreateDialogEnvId] = useState<EnvironmentId | null>(null);
   const [createGroupDialogEnvId, setCreateGroupDialogEnvId] = useState<EnvironmentId | null>(null);
@@ -227,7 +213,6 @@ export function SidebarBotsSection({
       const botItems = botItemsForBot(env.items, bot.id);
       const counts = countBotItems(botItems);
       totalNeedsYou += counts.needsYou;
-      const grouped = selectBotThreads(bot.id, env.associations, envThreads);
       const isRunning = botRunningById.get(bot.id) ?? false;
       botEntries.push({
         environmentId: env.environmentId,
@@ -235,8 +220,6 @@ export function SidebarBotsSection({
         needsYouCount: counts.needsYou,
         openCount: counts.open,
         isRunning,
-        homeThread: grouped.home[0] ?? null,
-        workerThreads: grouped.workers.slice(0, MAX_EXPANDED_WORKER_THREADS),
       });
     }
   }
@@ -254,18 +237,6 @@ export function SidebarBotsSection({
       Number(right.isRunning) - Number(left.isRunning) ||
       left.group.name.localeCompare(right.group.name),
   );
-
-  const toggleBotExpanded = (botKey: string) => {
-    setExpandedBotKeys((current) => {
-      const next = new Set(current);
-      if (next.has(botKey)) {
-        next.delete(botKey);
-      } else {
-        next.add(botKey);
-      }
-      return next;
-    });
-  };
 
   const toggleGroupExpanded = (groupKey: string) => {
     setExpandedGroupKeys((current) => {
@@ -436,155 +407,55 @@ export function SidebarBotsSection({
                   entry.environmentId,
                   entry.bot.id,
                 );
-                const hasThreads = entry.homeThread !== null || entry.workerThreads.length > 0;
-                const isExpanded = hasThreads && expandedBotKeys.has(botKey);
                 const additionalProjectCount = botAdditionalManagedProjectCount(entry.bot);
 
                 return (
                   <li key={botKey}>
-                    <div
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void navigate({
+                          to: "/bots/$environmentId/$botId",
+                          params: buildBotHomeRouteParams(entry.environmentId, entry.bot.id),
+                        })
+                      }
                       className={cn(
-                        "flex items-center gap-1 rounded-md px-1.5 py-1 transition-colors",
+                        "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left transition-colors",
                         isActive
                           ? "bg-sidebar-row-selected text-sidebar-foreground"
                           : "text-sidebar-foreground hover:bg-sidebar-row-hover",
                       )}
                     >
-                      {hasThreads ? (
-                        <button
-                          type="button"
-                          aria-label={
-                            isExpanded
-                              ? gt("Collapse threads for {name}", { name: entry.bot.name })
-                              : gt("Expand threads for {name}", { name: entry.bot.name })
-                          }
-                          aria-expanded={isExpanded}
-                          onClick={() => toggleBotExpanded(botKey)}
-                          className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-sidebar-muted-foreground hover:text-sidebar-foreground"
-                        >
-                          {isExpanded ? (
-                            <ChevronDownIcon className="size-3" />
-                          ) : (
-                            <ChevronRightIcon className="size-3" />
-                          )}
-                        </button>
-                      ) : (
-                        <span className="inline-block size-4 shrink-0" aria-hidden="true" />
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void navigate({
-                            to: "/bots/$environmentId/$botId",
-                            params: buildBotHomeRouteParams(entry.environmentId, entry.bot.id),
-                          })
+                      <BotAvatar
+                        bot={entry.bot}
+                        size="xs"
+                        status={
+                          entry.needsYouCount > 0 ? "needs_you" : entry.isRunning ? "running" : null
                         }
-                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
-                      >
-                        <BotAvatar
-                          bot={entry.bot}
-                          size="xs"
-                          status={
-                            entry.needsYouCount > 0
-                              ? "needs_you"
-                              : entry.isRunning
-                                ? "running"
-                                : null
-                          }
-                        />
-                        <span className="min-w-0 flex-1 truncate text-xs font-medium">
-                          {entry.bot.name}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-xs font-medium">
+                        {entry.bot.name}
+                      </span>
+                      {entry.bot.allProjects === true ? (
+                        <span className="shrink-0 rounded-full bg-sidebar-row-hover px-1.5 py-0.25 text-2xs text-sidebar-muted-foreground">
+                          <T>All projects</T>
                         </span>
-                        {entry.bot.allProjects === true ? (
-                          <span className="shrink-0 rounded-full bg-sidebar-row-hover px-1.5 py-0.25 text-2xs text-sidebar-muted-foreground">
-                            <T>All projects</T>
-                          </span>
-                        ) : additionalProjectCount > 0 ? (
-                          <span className="shrink-0 rounded-full bg-sidebar-row-hover px-1.5 py-0.25 text-2xs text-sidebar-muted-foreground">
-                            {gt("+{count} projects", { count: additionalProjectCount })}
-                          </span>
-                        ) : null}
-                        {entry.needsYouCount > 0 ? (
-                          <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.25 text-2xs font-medium text-warning">
-                            {gt("{count} needs you", { count: entry.needsYouCount })}
-                          </span>
-                        ) : entry.isRunning ? (
-                          <span
-                            className="size-2 shrink-0 rounded-full bg-info"
-                            aria-label={gt("Running")}
-                          />
-                        ) : entry.workerThreads.length > 0 ? (
-                          <span className="shrink-0 text-2xs text-sidebar-muted-foreground">
-                            {entry.workerThreads.length}
-                          </span>
-                        ) : null}
-                      </button>
-                    </div>
-
-                    {isExpanded ? (
-                      <ul className="mt-0.5 space-y-0.5 pl-6">
-                        {entry.homeThread ? (
-                          <li>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void navigate({
-                                  to: "/$environmentId/$threadId",
-                                  params: buildThreadRouteParams(
-                                    scopeThreadRef(
-                                      entry.environmentId,
-                                      entry.homeThread!.association.threadId,
-                                    ),
-                                  ),
-                                })
-                              }
-                              className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-left text-2xs text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                            >
-                              <HomeIcon className="size-3 shrink-0" />
-                              <span className="min-w-0 flex-1 truncate">
-                                <T>Home Chat</T>
-                              </span>
-                              {entry.homeThread.thread?.runtime?.status === "running" ? (
-                                <span
-                                  className="size-1.5 shrink-0 rounded-full bg-info"
-                                  aria-label={gt("Running")}
-                                />
-                              ) : null}
-                            </button>
-                          </li>
-                        ) : null}
-                        {entry.workerThreads.map(({ association, thread }) => (
-                          <li key={association.threadId}>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void navigate({
-                                  to: "/$environmentId/$threadId",
-                                  params: buildThreadRouteParams(
-                                    scopeThreadRef(entry.environmentId, association.threadId),
-                                  ),
-                                })
-                              }
-                              className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-left text-2xs text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                            >
-                              <span className="min-w-0 flex-1 truncate">
-                                {thread?.title.trim() ||
-                                  (association.kind === "scheduled"
-                                    ? gt("Scheduled run")
-                                    : gt("Worker thread"))}
-                              </span>
-                              {thread?.runtime?.status === "running" ? (
-                                <span
-                                  className="size-1.5 shrink-0 rounded-full bg-info"
-                                  aria-label={gt("Running")}
-                                />
-                              ) : null}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
+                      ) : additionalProjectCount > 0 ? (
+                        <span className="shrink-0 rounded-full bg-sidebar-row-hover px-1.5 py-0.25 text-2xs text-sidebar-muted-foreground">
+                          {gt("+{count} projects", { count: additionalProjectCount })}
+                        </span>
+                      ) : null}
+                      {entry.needsYouCount > 0 ? (
+                        <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.25 text-2xs font-medium text-warning">
+                          {gt("{count} needs you", { count: entry.needsYouCount })}
+                        </span>
+                      ) : entry.isRunning ? (
+                        <span
+                          className="size-2 shrink-0 rounded-full bg-info"
+                          aria-label={gt("Running")}
+                        />
+                      ) : null}
+                    </button>
                   </li>
                 );
               })}

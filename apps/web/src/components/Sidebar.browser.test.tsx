@@ -636,10 +636,12 @@ describe("sidebar bots section", () => {
     await expect.element(screen.getByText("Butler Home Thread")).not.toBeInTheDocument();
     await expect.element(screen.getByText("Butler Worker Thread")).not.toBeInTheDocument();
 
-    // Expanding the bot under Bots reveals its Home Chat and Worker thread.
-    await userEvent.click(botsSection.getByRole("button", { name: "Expand threads for Butler" }));
-    await expect.element(botsSection.getByText("Home Chat")).toBeVisible();
-    await expect.element(botsSection.getByText("Butler Worker Thread")).toBeVisible();
+    // Standalone Bots render as crisp single-row entries with no worker thread sub-tree.
+    await expect
+      .element(botsSection.getByRole("button", { name: "Expand threads for Butler" }))
+      .not.toBeInTheDocument();
+    await expect.element(botsSection.getByText("Home Chat")).not.toBeInTheDocument();
+    await expect.element(botsSection.getByText("Butler Worker Thread")).not.toBeInTheDocument();
   });
 
   it("keeps live needs_you bot items visible in sidebar-bot-inbox when sidebarBotsEnabled is false", async () => {

@@ -29,6 +29,7 @@ import {
   BotIcon,
   FolderGit2Icon,
   ShieldIcon,
+  XIcon,
 } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -75,6 +76,8 @@ const INTERACTION_MODE_LABELS = {
   plan: msg("Plan", { $context: "bot interaction mode" }),
 } as const;
 
+const LONG_HOME_SESSION_ITEM_THRESHOLD = 24;
+
 export function BotHomeChatPane({
   environmentId,
   bot,
@@ -82,6 +85,8 @@ export function BotHomeChatPane({
   onOpenConfig,
   onSelectItem,
   onChatStarted,
+  onRotateHomeSession,
+  rotatingSession = false,
 }: {
   readonly environmentId: EnvironmentId;
   readonly bot: Bot;
@@ -89,8 +94,14 @@ export function BotHomeChatPane({
   readonly onOpenConfig: () => void;
   readonly onSelectItem?: ((itemId: BotItemId) => void) | undefined;
   readonly onChatStarted?: (() => void) | undefined;
+  readonly onRotateHomeSession?:
+    | ((options: { readonly distillMemory: boolean }) => void | Promise<void>)
+    | undefined;
+  readonly rotatingSession?: boolean | undefined;
 }) {
+  const gt = useGT();
   const [createdHomeThreadId, setCreatedHomeThreadId] = useState<ThreadId | null>(null);
+  const [dismissedHygieneThreadId, setDismissedHygieneThreadId] = useState<ThreadId | null>(null);
   const candidateThreadId = createdHomeThreadId ?? bot.homeThreadId ?? null;
   const homeThreadShell = useQuietThreadShell(
     candidateThreadId ? scopeThreadRef(environmentId, candidateThreadId) : null,
@@ -100,6 +111,12 @@ export function BotHomeChatPane({
     createdHomeThreadId,
     threadShell: homeThreadShell,
   });
+  const homeActivityCount = homeThreadShell?.visibleItemCount ?? homeThreadShell?.itemCount ?? 0;
+  const showContextHygieneBanner =
+    activeHomeThreadId !== null &&
+    homeActivityCount >= LONG_HOME_SESSION_ITEM_THRESHOLD &&
+    dismissedHygieneThreadId !== activeHomeThreadId &&
+    onRotateHomeSession !== undefined;
 
   if (activeHomeThreadId !== null) {
     return (
@@ -109,6 +126,37 @@ export function BotHomeChatPane({
           bot={bot}
           onSelectItem={onSelectItem}
         />
+        {showContextHygieneBanner ? (
+          <div
+            data-testid="bot-home-context-hygiene-banner"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-4 py-2 text-xs text-muted-foreground"
+          >
+            <span className="min-w-0 flex-1">
+              <T>
+                Long Home session: distill lasting notes to MEMORY.md and start fresh to prevent
+                context rot.
+              </T>
+            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={rotatingSession}
+                onClick={() => void onRotateHomeSession({ distillMemory: true })}
+              >
+                <T>Distill & start fresh</T>
+              </Button>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt("Dismiss session hygiene hint")}
+                onClick={() => setDismissedHygieneThreadId(activeHomeThreadId)}
+              >
+                <XIcon className="size-3.5" />
+              </Button>
+            </div>
+          </div>
+        ) : null}
         <ChatView
           key={`${environmentId}:${activeHomeThreadId}`}
           environmentId={environmentId}

@@ -43,6 +43,7 @@ const { Children, inputs, mocks } = vi.hoisted(() => ({
     handoff: vi.fn(),
     reply: vi.fn(),
     switchAgent: vi.fn(),
+    rotateHomeSession: vi.fn(),
     upsertBot: vi.fn(),
     setTaskEnabled: vi.fn(),
     runTaskNow: vi.fn(),
@@ -375,6 +376,7 @@ vi.mock("../../state/server", () => ({
     handoffBotItem: { kind: "handoff", permissionAtom: () => Atom.make(true) },
     replyToBotItem: { kind: "itemReply", permissionAtom: () => Atom.make(true) },
     switchBotAgent: { kind: "switchAgent", permissionAtom: () => Atom.make(true) },
+    rotateBotHomeSession: { kind: "rotateHomeSession", permissionAtom: () => Atom.make(true) },
     upsertBot: { kind: "upsertBot", permissionAtom: () => Atom.make(true) },
     setScheduledTaskEnabled: { kind: "setTaskEnabled", permissionAtom: () => Atom.make(true) },
     runScheduledTaskNow: { kind: "runTaskNow", permissionAtom: () => Atom.make(true) },
@@ -409,6 +411,8 @@ vi.mock("../../state/use-atom-command", () => ({
         return mocks.reply;
       case "switchAgent":
         return mocks.switchAgent;
+      case "rotateHomeSession":
+        return mocks.rotateHomeSession;
       case "upsertBot":
         return mocks.upsertBot;
       case "setTaskEnabled":

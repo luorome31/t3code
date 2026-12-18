@@ -1,4 +1,9 @@
 import { botUpdateInput } from "@t3tools/client-runtime/bots";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
@@ -8,7 +13,7 @@ import {
 } from "@t3tools/contracts";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon, BotIcon, PanelRightIcon, SettingsIcon } from "lucide-react";
+import { ArrowLeftIcon, BotIcon, PanelRightIcon, RotateCcwIcon, SettingsIcon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import {
@@ -20,6 +25,7 @@ import {
 import { buildBotHomeRouteParams, resolveBotPanelRouteIntent } from "../../botRoutes";
 import { isElectron } from "../../env";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { m } from "../../i18n/messages";
 import { randomUUID } from "../../lib/utils";
 import { useEnvironment, useEnvironments } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
@@ -30,6 +36,8 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { useNavigateToMainApp } from "../sidebar/mainAppLocation";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   Empty,
   EmptyContent,
@@ -123,11 +131,72 @@ export function BotHomePage() {
   const [importing, setImporting] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [savingAvatar, setSavingAvatar] = useState(false);
+  const [sessionNonce, setSessionNonce] = useState(0);
+  const [hasStartedSession, setHasStartedSession] = useState(false);
+  const [rotatingSession, setRotatingSession] = useState(false);
   const canUpdateBot = useAtomValue(serverEnvironment.upsertBot.permissionAtom(environmentId));
+  const canRotateHomeSession = useAtomValue(
+    serverEnvironment.rotateBotHomeSession.permissionAtom(environmentId),
+  );
   const upsertBot = useAtomCommand(serverEnvironment.upsertBot, {
     label: "bot avatar update",
     reportFailure: false,
   });
+  const rotateBotHomeSession = useAtomCommand(serverEnvironment.rotateBotHomeSession, {
+    label: "bot rotate home session",
+    reportFailure: false,
+  });
+
+  const handleRotateHomeSession = async (options?: { readonly distillMemory?: boolean }) => {
+    if (
+      bot === null ||
+      rotatingSession ||
+      !canRotateHomeSession ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    ) {
+      return;
+    }
+    const distillMemory = options?.distillMemory === true;
+    setRotatingSession(true);
+    const result = await rotateBotHomeSession({
+      environmentId,
+      input: {
+        botId: bot.id,
+        clientRequestId: randomUUID(),
+        distillMemory,
+      },
+    });
+    setRotatingSession(false);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        const cause = squashAtomCommandFailure(result);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: gt("Could not start a new session"),
+            description:
+              cause instanceof Error
+                ? (thrownErrorMessage(cause, m) ?? cause.message)
+                : String(cause),
+          }),
+        );
+      }
+      return;
+    }
+    setHasStartedSession(false);
+    setSessionNonce((previous) => previous + 1);
+    botQuery.refresh();
+    toastManager.add(
+      stackedThreadToast({
+        type: "success",
+        title: gt("Started fresh Home session"),
+        description:
+          distillMemory && result.value.memoryUpkeepTriggered
+            ? gt("Memory distillation ran and the previous chat is saved in Chats.")
+            : gt("The previous Home chat is saved in Chats."),
+      }),
+    );
+  };
 
   const handleAvatarSave = async (nextAvatar: string) => {
     if (
@@ -226,6 +295,7 @@ export function BotHomePage() {
 
   const handle = bot ? botHandleLabel(bot) : "";
   const additionalProjectCount = bot ? botAdditionalManagedProjectCount(bot) : 0;
+  const hasHomeSession = Boolean(bot?.homeThreadId) || hasStartedSession;
 
   return (
     <SidebarInset className="flex h-dvh min-h-0 flex-col overflow-hidden">
@@ -299,6 +369,39 @@ export function BotHomePage() {
               <T>Settings</T>
             </span>
           </Button>
+          {bot && hasHomeSession && canRotateHomeSession ? (
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    disabled={rotatingSession}
+                    aria-label={gt("Start fresh Home session")}
+                  />
+                }
+              >
+                <RotateCcwIcon className="size-3.5" />
+                <span className="hidden md:inline">
+                  <T>New session</T>
+                </span>
+              </MenuTrigger>
+              <MenuPopup align="end">
+                <MenuItem
+                  disabled={rotatingSession}
+                  onClick={() => void handleRotateHomeSession({ distillMemory: false })}
+                >
+                  <T>Start fresh session</T>
+                </MenuItem>
+                <MenuItem
+                  disabled={rotatingSession}
+                  onClick={() => void handleRotateHomeSession({ distillMemory: true })}
+                >
+                  <T>Distill memory & start fresh</T>
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          ) : null}
           {bot ? (
             <Button
               size="xs"
@@ -392,11 +495,15 @@ export function BotHomePage() {
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
             <BotHomeChatPane
+              key={`${botKey}:${sessionNonce}`}
               environmentId={environmentId}
               bot={bot}
               onBotChanged={() => botQuery.refresh()}
               onOpenConfig={() => selectBotFile(botKey, "config")}
               onSelectItem={(itemId) => openBotItem(botKey, itemId)}
+              onChatStarted={() => setHasStartedSession(true)}
+              onRotateHomeSession={canRotateHomeSession ? handleRotateHomeSession : undefined}
+              rotatingSession={rotatingSession}
             />
           </div>
 
