@@ -14,6 +14,7 @@ import {
   AuthOrchestrationOperateScope,
   isBotError,
   type Bot,
+  type BotItemId,
   type EnvironmentId,
   type ModelSelection,
   type ServerProviderSkill,
@@ -30,8 +31,6 @@ import {
   ShieldIcon,
 } from "lucide-react";
 import { useRef, useState } from "react";
-
-import { buildBotHomeRouteParams } from "../../botRoutes";
 
 import { composerSubmissionIntentForKey } from "../../composer-logic";
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
@@ -81,12 +80,14 @@ export function BotHomeChatPane({
   bot,
   onBotChanged,
   onOpenConfig,
+  onSelectItem,
   onChatStarted,
 }: {
   readonly environmentId: EnvironmentId;
   readonly bot: Bot;
   readonly onBotChanged: () => void;
   readonly onOpenConfig: () => void;
+  readonly onSelectItem?: ((itemId: BotItemId) => void) | undefined;
   readonly onChatStarted?: (() => void) | undefined;
 }) {
   const [createdHomeThreadId, setCreatedHomeThreadId] = useState<ThreadId | null>(null);
@@ -103,7 +104,11 @@ export function BotHomeChatPane({
   if (activeHomeThreadId !== null) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <BotHomeActiveDispatchStrip environmentId={environmentId} bot={bot} />
+        <BotHomeActiveDispatchStrip
+          environmentId={environmentId}
+          bot={bot}
+          onSelectItem={onSelectItem}
+        />
         <ChatView
           key={`${environmentId}:${activeHomeThreadId}`}
           environmentId={environmentId}
@@ -136,9 +141,11 @@ const MAX_DISPATCH_CHIPS = 4;
 function BotHomeActiveDispatchStrip({
   environmentId,
   bot,
+  onSelectItem,
 }: {
   readonly environmentId: EnvironmentId;
   readonly bot: Bot;
+  readonly onSelectItem?: ((itemId: BotItemId) => void) | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -203,46 +210,14 @@ function BotHomeActiveDispatchStrip({
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
-        {visibleItems.map((item) => {
-          const workerThreadId = item.workerThreadId ?? item.runtimeRequestThreadId ?? null;
-          if (item.status === "needs_you" || workerThreadId === null) {
-            return (
-              <Button
-                key={item.id}
-                size="xs"
-                variant="outline"
-                render={
-                  <Link
-                    to="/bots/$environmentId/$botId"
-                    params={buildBotHomeRouteParams(environmentId, bot.id)}
-                    search={{ view: "overview", itemId: item.id }}
-                  />
-                }
-              >
-                {item.status === "needs_you" ? (
-                  <AlertCircleIcon className="size-3 text-warning" />
-                ) : null}
-                <span className="max-w-44 truncate">{item.title}</span>
-              </Button>
-            );
-          }
-          return (
-            <Button
-              key={item.id}
-              size="xs"
-              variant="outline"
-              render={
-                <Link
-                  to="/$environmentId/$threadId"
-                  params={buildThreadRouteParams(scopeThreadRef(environmentId, workerThreadId))}
-                />
-              }
-            >
-              <ArrowUpRightIcon className="size-3" />
-              <span className="max-w-44 truncate">{item.title}</span>
-            </Button>
-          );
-        })}
+        {visibleItems.map((item) => (
+          <Button key={item.id} size="xs" variant="outline" onClick={() => onSelectItem?.(item.id)}>
+            {item.status === "needs_you" ? (
+              <AlertCircleIcon className="size-3 text-warning" />
+            ) : null}
+            <span className="max-w-44 truncate">{item.title}</span>
+          </Button>
+        ))}
         {visibleWorkers.map((entry) => (
           <Button
             key={entry.association.threadId}

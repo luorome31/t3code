@@ -13,6 +13,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RuntimeRequestId,
   ThreadId,
   type Bot,
   type BotHandoff,
@@ -37,6 +38,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
+import { BOT_RIGHT_PANEL_DEFAULT_WIDTH_PX, useBotRightPanelStore } from "../../botRightPanelStore";
 import type { BotHomeSearch } from "../../botRoutes";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { SidebarProvider } from "../ui/sidebar";
@@ -239,6 +241,7 @@ const state = vi.hoisted(() => ({
   writeSkill: vi.fn(),
   deleteSkill: vi.fn(),
   setToolPolicy: vi.fn(),
+  replyItem: vi.fn(),
   queryVersion: 0,
   queryListeners: new Set<() => void>(),
 }));
@@ -270,6 +273,11 @@ const providersAtom = Atom.make([
 const permissions = new Map<string, Atom.Writable<boolean>>();
 
 function setup(initialSearch: BotHomeSearch = {}) {
+  useBotRightPanelStore.setState({
+    open: true,
+    widthPx: BOT_RIGHT_PANEL_DEFAULT_WIDTH_PX,
+    byBotKey: {},
+  });
   state.environmentId = environmentId;
   state.botId = botId;
   state.routeSearch = initialSearch;
@@ -610,6 +618,28 @@ function setup(initialSearch: BotHomeSearch = {}) {
       return Effect.succeed(state.toolPolicy);
     },
   );
+  state.replyItem.mockReset().mockImplementation(
+    (
+      _context: unknown,
+      payload: {
+        readonly input: {
+          readonly itemId: BotItemId;
+          readonly text?: string;
+        };
+      },
+    ) => {
+      const reply: BotItemReplyRecord = {
+        id: `reply-${state.replies.length + 1}`,
+        itemId: payload.input.itemId,
+        botId,
+        text: payload.input.text ?? "",
+        createdAt: "2026-09-17T05:30:00.000Z",
+      };
+      state.replies = [...state.replies, reply];
+      notifyQueryChange();
+      return Effect.succeed({ item: state.items[0], reply });
+    },
+  );
   permissions.clear();
   permissions.set(environmentId, Atom.make(true));
 }
@@ -749,6 +779,7 @@ vi.mock(import("../../state/server"), async (original) => {
       replyToBotItem: {
         ...actual.serverEnvironment.replyToBotItem,
         permissionAtom: perm,
+        run: state.replyItem,
       },
       setScheduledTaskEnabled: {
         ...actual.serverEnvironment.setScheduledTaskEnabled,
@@ -1014,21 +1045,23 @@ async function renderBotHomePage() {
 }
 
 describe("BotHomePage", () => {
-  it("shows associated threads in History and starts the first home chat message", async () => {
+  it("keeps center chat mounted alongside the right panel, lists threads in Chats, and starts the first home chat message", async () => {
     setup();
     await using screen = await renderBotHomePage();
 
-    await expect.element(screen.getByRole("heading", { name: "Triage" })).toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "Triage", level: 1 })).toBeVisible();
     await expect.element(screen.getByText("Watch issues")).toBeVisible();
+    await expect.element(screen.getByText("First conversation")).toBeVisible();
+    await expect.element(screen.getByTestId("bot-right-panel")).toBeVisible();
 
-    await userEvent.click(screen.getByRole("button", { name: "History", exact: true }).first());
-    await expect.element(screen.getByRole("link", { name: "Home chat" })).toBeVisible();
+    await userEvent.click(screen.getByRole("tab", { name: "Chats", exact: true }));
+    await expect
+      .element(screen.getByRole("heading", { name: "Home chat", exact: true }))
+      .toBeVisible();
     await expect.element(screen.getByRole("link", { name: "Worker chat" })).toBeVisible();
     await expect.element(screen.getByRole("link", { name: /^Nightly check/ })).toBeVisible();
     await expect.element(screen.getByText("Scheduled")).toBeVisible();
 
-    await userEvent.click(screen.getByRole("button", { name: "Chat", exact: true }));
-    await expect.element(screen.getByText("First conversation")).toBeVisible();
     const editor = screen.getByRole("textbox", { name: "Message Triage" });
     await userEvent.click(editor);
     await userEvent.type(editor, "Hello bot");
@@ -1050,7 +1083,7 @@ describe("BotHomePage", () => {
     expect(state.refresh).toHaveBeenCalled();
   });
 
-  it("switches between Home, Soul & memory, History, and Configure sections cleanly", async () => {
+  it("switches between Home, Automations, Chats, and Files tabs in the right panel", async () => {
     setup();
     await using screen = await renderBotHomePage();
 
@@ -1058,27 +1091,89 @@ describe("BotHomePage", () => {
       .element(screen.getByRole("heading", { name: "Suggestions", exact: true }))
       .toBeVisible();
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "Soul & memory", exact: true }).first(),
-    );
-    const soul = screen.getByRole("textbox", { name: /^Soul \(soul\.md\)/ });
-    await expect.element(soul).toHaveValue("Soul v2");
+    await userEvent.click(screen.getByRole("tab", { name: "Files", exact: true }));
+    await expect.element(screen.getByText("Soul v2")).toBeVisible();
 
-    await userEvent.click(screen.getByRole("button", { name: "Configure", exact: true }).first());
+    await userEvent.click(screen.getByRole("tab", { name: "Automations", exact: true }));
     await expect
       .element(screen.getByRole("heading", { name: "Look around", exact: true }))
       .toBeVisible();
-    await expect.element(soul).not.toBeInTheDocument();
+    await expect.element(screen.getByText("Soul v2")).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Home", exact: true }).first());
+    await userEvent.click(screen.getByRole("tab", { name: "Home", exact: true }));
     await expect
       .element(screen.getByRole("heading", { name: "Suggestions", exact: true }))
       .toBeVisible();
   });
 
+  it("opens Level-2 item detail from Home or dispatch strip and submits a reply in place", async () => {
+    setup();
+    state.bots = [{ ...bot, homeThreadId }];
+    const needsYouItem: BotItem = {
+      id: BotItemId.make("item-needs-you"),
+      botId,
+      title: "Confirm migration plan",
+      body: "Needs sign-off before running.",
+      status: "needs_you",
+      waitingReason: "Should we run the backfill now?",
+      workerThreadId,
+      suggestedReplies: ["Run it now"],
+      assignee: "user",
+      createdAt: "2026-09-17T04:00:00.000Z",
+      updatedAt: "2026-09-17T04:10:00.000Z",
+    };
+    state.items = [needsYouItem];
+    await using screen = await renderBotHomePage();
+
+    const strip = screen.getByTestId("bot-chat-dispatch-strip");
+    await expect.element(strip).toBeVisible();
+    await expect.element(screen.getByTestId("bot-home-chat-view")).toBeVisible();
+
+    const panel = screen.getByTestId("bot-right-panel");
+    await userEvent.click(panel.getByRole("button", { name: /Confirm migration plan/ }));
+
+    const drawer = screen.getByTestId("bot-item-detail-drawer");
+    await expect.element(drawer).toBeVisible();
+    await expect.element(drawer.getByText("Activity & decisions")).toBeVisible();
+    await expect.element(drawer.getByText("Needs sign-off before running.")).toBeVisible();
+
+    const replyInput = drawer.getByRole("textbox", { name: "Reply to item" });
+    await userEvent.fill(replyInput, "Proceed with backfill");
+    await userEvent.click(drawer.getByRole("button", { name: "Send", exact: true }));
+
+    await vi.waitFor(() =>
+      expect(state.replyItem).toHaveBeenCalledWith(expect.anything(), {
+        environmentId,
+        input: {
+          itemId: needsYouItem.id,
+          text: "Proceed with backfill",
+          clientRequestId: expect.any(String),
+        },
+      }),
+    );
+    await expect.element(drawer.getByText("Proceed with backfill")).toBeVisible();
+
+    await userEvent.click(drawer.getByRole("button", { name: "Home · Triage" }));
+    await expect.element(screen.getByTestId("bot-item-detail-drawer")).not.toBeInTheDocument();
+
+    // Clicking the dispatch strip chip opens the item detail drawer in place
+    await userEvent.click(strip.getByRole("button", { name: "Confirm migration plan" }));
+    await expect.element(screen.getByTestId("bot-item-detail-drawer")).toBeVisible();
+
+    // Toggling the panel closed hides the right panel and shows the needs-you count on the toggle button
+    const toggle = screen.getByRole("button", { name: "Toggle bot panel" });
+    await userEvent.click(toggle);
+    await expect.element(screen.getByTestId("bot-right-panel")).not.toBeInTheDocument();
+    await expect.element(toggle).toHaveTextContent("1");
+    await expect.element(screen.getByTestId("bot-home-chat-view")).toBeVisible();
+  });
+
   it("saves home files with the loaded revision, surfaces conflicts, and restores revisions", async () => {
     setup({ view: "files" });
     await using screen = await renderBotHomePage();
+
+    await expect.element(screen.getByText("Soul v2")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Edit", exact: true }));
 
     const soul = screen.getByRole("textbox", { name: /^Soul \(soul\.md\)/ });
     await expect.element(soul).toHaveValue("Soul v2");
@@ -1121,7 +1216,7 @@ describe("BotHomePage", () => {
   });
 
   it("keeps home chat and file editors read-only when the caller cannot operate", async () => {
-    setup({ view: "chat" });
+    setup();
     state.environmentId = "laptop-readonly";
     permissions.set(EnvironmentId.make(state.environmentId), Atom.make(false));
     await using screen = await renderBotHomePage();
@@ -1130,9 +1225,8 @@ describe("BotHomePage", () => {
       .element(screen.getByRole("button", { name: "Start chat", exact: true }))
       .toBeDisabled();
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "Soul & memory", exact: true }).first(),
-    );
+    await userEvent.click(screen.getByRole("tab", { name: "Files", exact: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Edit", exact: true }));
     const soul = screen.getByRole("textbox", { name: /^Soul \(soul\.md\)/ });
     await expect.element(soul).toHaveAttribute("readonly");
     const soulSection = page.elementLocator(soul.element().closest("section")!);
@@ -1142,7 +1236,7 @@ describe("BotHomePage", () => {
   });
 
   it("runs look around, manages suggestions, and saves look around settings", async () => {
-    setup({ view: "config" });
+    setup({ tab: "automations" });
     await using screen = await renderBotHomePage();
 
     const lookAroundSection = page.elementLocator(
@@ -1182,22 +1276,17 @@ describe("BotHomePage", () => {
     );
     await expect.element(lookAroundSection.getByText("1 suggestion created.")).toBeVisible();
 
-    await userEvent.click(screen.getByRole("button", { name: "Home", exact: true }).first());
-    const suggestionsSection = page.elementLocator(
-      screen
-        .getByRole("heading", { name: "Suggestions", exact: true })
-        .element()
-        .closest("section")!,
-    );
-    await expect.element(suggestionsSection.getByText("Review failing CI")).toBeVisible();
-    await expect.element(suggestionsSection.getByText("Dismissed idea")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Home", exact: true }));
+    const panel = screen.getByTestId("bot-right-panel");
+    await expect.element(panel.getByText("Review failing CI")).toBeVisible();
+    await expect.element(panel.getByText("Dismissed idea")).not.toBeInTheDocument();
 
-    await userEvent.click(suggestionsSection.getByRole("button", { name: /^Dismissed \d+$/ }));
-    await expect.element(suggestionsSection.getByText("Dismissed idea")).toBeVisible();
-    await userEvent.click(suggestionsSection.getByRole("button", { name: /^New \d+$/ }));
+    await userEvent.click(panel.getByRole("button", { name: /^Dismissed \d+$/ }));
+    await expect.element(panel.getByText("Dismissed idea")).toBeVisible();
+    await userEvent.click(panel.getByRole("button", { name: /^New \d+$/ }));
 
     const suggestionArticle = page.elementLocator(
-      suggestionsSection.getByText("Review failing CI").element().closest("article")!,
+      panel.getByText("Review failing CI").element().closest("article")!,
     );
     await userEvent.click(suggestionArticle.getByRole("button", { name: "Edit", exact: true }));
     let nested = page.getByRole("dialog").last();
@@ -1222,11 +1311,11 @@ describe("BotHomePage", () => {
         },
       }),
     );
-    await expect.element(suggestionsSection.getByText("Suggestion updated.")).toBeVisible();
-    await expect.element(suggestionsSection.getByText("Updated CI review")).toBeVisible();
+    await expect.element(panel.getByText("Suggestion updated.")).toBeVisible();
+    await expect.element(panel.getByText("Updated CI review")).toBeVisible();
 
     const updatedArticle = page.elementLocator(
-      suggestionsSection.getByText("Updated CI review").element().closest("article")!,
+      panel.getByText("Updated CI review").element().closest("article")!,
     );
     await userEvent.click(updatedArticle.getByRole("button", { name: "Convert", exact: true }));
     nested = page.getByRole("dialog").last();
@@ -1246,12 +1335,12 @@ describe("BotHomePage", () => {
     await expect.element(screen.getByText("Suggestion converted")).toBeVisible();
     await expect.element(screen.getByText("Created item: Updated CI review")).toBeVisible();
 
-    await userEvent.click(suggestionsSection.getByRole("button", { name: /^Converted \d+$/ }));
-    await expect.element(suggestionsSection.getByText("Converted to item")).toBeVisible();
-    await userEvent.click(suggestionsSection.getByRole("button", { name: /^New \d+$/ }));
+    await userEvent.click(panel.getByRole("button", { name: /^Converted \d+$/ }));
+    await expect.element(panel.getByText("Converted to item")).toBeVisible();
+    await userEvent.click(panel.getByRole("button", { name: /^New \d+$/ }));
 
     const otherArticle = page.elementLocator(
-      suggestionsSection.getByText("Follow up later").element().closest("article")!,
+      panel.getByText("Follow up later").element().closest("article")!,
     );
     await userEvent.click(otherArticle.getByRole("button", { name: "Dismiss", exact: true }));
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
@@ -1262,22 +1351,15 @@ describe("BotHomePage", () => {
         input: { suggestionId: otherSuggestionId },
       }),
     );
-    await expect.element(suggestionsSection.getByText("Suggestion dismissed.")).toBeVisible();
+    await expect.element(panel.getByText("Suggestion dismissed.")).toBeVisible();
   });
 
   it("validates new suggestions and converts a suggestion to a thread", async () => {
     setup();
     await using screen = await renderBotHomePage();
 
-    const suggestionsSection = page.elementLocator(
-      screen
-        .getByRole("heading", { name: "Suggestions", exact: true })
-        .element()
-        .closest("section")!,
-    );
-    await userEvent.click(
-      suggestionsSection.getByRole("button", { name: "New suggestion", exact: true }),
-    );
+    const panel = screen.getByTestId("bot-right-panel");
+    await userEvent.click(panel.getByRole("button", { name: "New suggestion", exact: true }));
     const nested = page.getByRole("dialog").last();
     await userEvent.click(nested.getByRole("button", { name: "Create suggestion", exact: true }));
     await expect.element(nested.getByText("Add a title.")).toBeVisible();
@@ -1299,11 +1381,11 @@ describe("BotHomePage", () => {
         },
       }),
     );
-    await expect.element(suggestionsSection.getByText("Suggestion created.")).toBeVisible();
-    await expect.element(suggestionsSection.getByText("Check flaky tests")).toBeVisible();
+    await expect.element(panel.getByText("Suggestion created.")).toBeVisible();
+    await expect.element(panel.getByText("Check flaky tests")).toBeVisible();
 
     const otherArticle = page.elementLocator(
-      suggestionsSection.getByText("Follow up later").element().closest("article")!,
+      panel.getByText("Follow up later").element().closest("article")!,
     );
     await userEvent.click(otherArticle.getByRole("button", { name: "Convert", exact: true }));
     const convertDialog = page.getByRole("dialog").last();
@@ -1326,7 +1408,7 @@ describe("BotHomePage", () => {
   });
 
   it("saves memory upkeep settings, applies a proposal, and undoes the last upkeep", async () => {
-    setup({ view: "config" });
+    setup({ tab: "automations" });
     await using screen = await renderBotHomePage();
 
     const upkeepSection = page.elementLocator(
@@ -1528,23 +1610,22 @@ describe("BotHomePage", () => {
     state.skillsLoading = true;
     await using screen = await renderBotHomePage();
 
-    await expect
-      .element(screen.getByRole("heading", { name: "Skills", exact: true }))
-      .toBeVisible();
-    const newSkill = screen.getByRole("button", { name: "New skill", exact: true });
-    await expect.element(screen.getByText("Loading skills…")).toBeVisible();
+    const panel = screen.getByTestId("bot-right-panel");
+    await expect.element(panel.getByRole("heading", { name: "Skills", exact: true })).toBeVisible();
+    const newSkill = panel.getByRole("button", { name: "New skill", exact: true }).last();
+    await expect.element(panel.getByText("Loading skills…")).toBeVisible();
     await expect.element(newSkill).toBeDisabled();
 
     state.skillsLoading = false;
     state.skillsError = "Skills are unavailable.";
     state.refresh();
-    await expect.element(screen.getByText("Skills are unavailable.")).toBeVisible();
+    await expect.element(panel.getByText("Skills are unavailable.")).toBeVisible();
     await expect.element(newSkill).toBeDisabled();
 
     state.skillsError = null;
     state.refresh();
     await expect.element(newSkill).toBeEnabled();
-    await expect.element(screen.getByText("Review skill")).toBeVisible();
+    await expect.element(panel.getByText("Review skill")).toBeVisible();
 
     await userEvent.click(newSkill);
     const nested = page.getByRole("dialog").last();
@@ -1576,8 +1657,8 @@ describe("BotHomePage", () => {
       .not.toBeInTheDocument();
   });
 
-  it("renders Decisions & memory log entries in the Soul & memory view", async () => {
-    setup({ view: "files" });
+  it("renders Decisions & memory log entries in the Files view", async () => {
+    setup({ tab: "files", file: "decisions-log" });
     state.items = [
       {
         id: BotItemId.make("item-approve"),
@@ -1653,5 +1734,84 @@ describe("BotHomePage", () => {
     await expect.element(strip.getByText("Confirm migration plan")).toBeVisible();
     await expect.element(strip.getByText("Run integration suite")).toBeVisible();
     await expect.element(screen.getByTestId("bot-home-chat-view")).toBeVisible();
+  });
+
+  it("consumes and clears one-shot ?itemId= search params so closing and re-opening the same item works", async () => {
+    const itemId = BotItemId.make("item-deeplink");
+    setup({ itemId });
+    state.items = [
+      {
+        id: itemId,
+        botId,
+        title: "Review deep-linked item",
+        body: "Needs a quick look.",
+        status: "needs_you",
+        suggestedReplies: [],
+        assignee: "user",
+        createdAt: "2026-09-17T04:00:00.000Z",
+        updatedAt: "2026-09-17T04:10:00.000Z",
+      },
+    ];
+    await using screen = await renderBotHomePage();
+
+    // Deep link opens the item detail drawer and strips ?itemId= from the URL search params
+    await expect.element(screen.getByTestId("bot-item-detail-drawer")).toBeVisible();
+    await vi.waitFor(() => expect(state.routeSearch).toEqual({}));
+
+    // Closing the drawer returns to the Home list
+    await userEvent.click(screen.getByRole("button", { name: /Home · Triage/ }));
+    await expect.element(screen.getByTestId("bot-item-detail-drawer")).not.toBeInTheDocument();
+
+    // Re-navigating to the same ?itemId= re-opens the drawer and clears the URL again
+    state.routeSearch = { itemId };
+    notifyQueryChange();
+    await expect.element(screen.getByTestId("bot-item-detail-drawer")).toBeVisible();
+    await vi.waitFor(() => expect(state.routeSearch).toEqual({}));
+  });
+
+  it("keeps replyDraft on failed reply and hides duplicate reply form on stale runtime requests", async () => {
+    const itemId = BotItemId.make("item-reply-guard");
+    setup({ itemId });
+    state.items = [
+      {
+        id: itemId,
+        botId,
+        title: "Confirm deployment",
+        body: "Waiting for your reply.",
+        status: "needs_you",
+        suggestedReplies: [],
+        assignee: "user",
+        createdAt: "2026-09-17T04:00:00.000Z",
+        updatedAt: "2026-09-17T04:10:00.000Z",
+      },
+    ];
+    state.replyItem.mockReturnValueOnce(
+      Effect.fail(new BotError({ reason: "revision_conflict", botId })),
+    );
+    await using screen = await renderBotHomePage();
+
+    const drawer = screen.getByTestId("bot-item-detail-drawer");
+    const replyInput = drawer.getByLabelText("Reply to item");
+    await userEvent.fill(replyInput, "Hold off until Friday");
+    await userEvent.click(drawer.getByRole("button", { name: "Send", exact: true }));
+    await expect.element(drawer.getByRole("alert")).toBeVisible();
+    await expect.element(replyInput).toHaveValue("Hold off until Friday");
+
+    // Stale runtime request already renders interactive controls, so no bottom reply form is shown
+    state.items = [
+      {
+        ...state.items[0]!,
+        requestKind: "approval",
+        requestPrompt: "Run database migration?",
+        runtimeRequestId: RuntimeRequestId.make("req-stale-1"),
+        requestState: "stale",
+        workerThreadId,
+      },
+    ];
+    notifyQueryChange();
+    await expect.element(drawer.getByPlaceholder("Optional note or reply…")).toBeVisible();
+    await expect
+      .element(drawer.getByPlaceholder("Reply in your own words…"))
+      .not.toBeInTheDocument();
   });
 });

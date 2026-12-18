@@ -42,10 +42,12 @@ export function BotHomeFileEditor({
   environmentId,
   botId,
   kind,
+  onSaved,
 }: {
   readonly environmentId: EnvironmentId;
   readonly botId: Bot["id"];
   readonly kind: BotHomeFileKind;
+  readonly onSaved?: (() => void) | undefined;
 }) {
   const messages = useMessages();
   const fileQuery = useEnvironmentQuery(
@@ -81,6 +83,7 @@ export function BotHomeFileEditor({
             fileQuery.refresh();
             revisionsQuery.refresh();
           }}
+          onSaved={onSaved}
         />
       )}
     </section>
@@ -95,6 +98,7 @@ function BotHomeFileEditorBody({
   revisions,
   revisionsError,
   onRefresh,
+  onSaved,
 }: {
   readonly environmentId: EnvironmentId;
   readonly botId: Bot["id"];
@@ -103,6 +107,7 @@ function BotHomeFileEditorBody({
   readonly revisions: ReadonlyArray<BotHomeFileRevision> | undefined;
   readonly revisionsError: string | null;
   readonly onRefresh: () => void;
+  readonly onSaved?: (() => void) | undefined;
 }) {
   const messages = useMessages();
   const gt = useGT();
@@ -152,6 +157,7 @@ function BotHomeFileEditorBody({
       return;
     }
     onRefresh();
+    onSaved?.();
   };
   const revisionsToShow = revisions?.slice(0, 10) ?? [];
   return (

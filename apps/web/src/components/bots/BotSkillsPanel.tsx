@@ -259,7 +259,7 @@ export function BotSkillsPanel({
   );
 }
 
-function BotSkillEditorDialog({
+export function BotSkillEditorDialog({
   environmentId,
   botId,
   skill,

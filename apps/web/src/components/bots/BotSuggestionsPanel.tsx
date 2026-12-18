@@ -133,9 +133,11 @@ function convertIssueText(issue: BotSuggestionConvertIssue, gt: ReturnType<typeo
 export function BotSuggestionsPanel({
   environmentId,
   bot,
+  compact = false,
 }: {
   readonly environmentId: EnvironmentId;
   readonly bot: Bot;
+  readonly compact?: boolean | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -254,15 +256,23 @@ export function BotSuggestionsPanel({
   };
 
   return (
-    <section className="space-y-4">
+    <section className={compact ? "space-y-3" : "space-y-4"}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-1">
-          <h3 className="text-sm font-medium">
+          <h3
+            className={
+              compact ? "text-xs font-medium text-muted-foreground" : "text-sm font-medium"
+            }
+          >
             <T>Suggestions</T>
           </h3>
-          <p className="text-xs text-muted-foreground">
-            <T>Follow-up ideas from look around or the bot. Convert one into an item or thread.</T>
-          </p>
+          {compact ? null : (
+            <p className="text-xs text-muted-foreground">
+              <T>
+                Follow-up ideas from look around or the bot. Convert one into an item or thread.
+              </T>
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <Button
