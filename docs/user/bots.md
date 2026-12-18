@@ -18,9 +18,11 @@ can be used from web, desktop, mobile, and the CLI.
      (**Home project only**, **Selected projects**, or **All projects (Butler)**
      so a Butler bot can work across and be `@mentioned` in every project in the
      environment), and optional purpose. Under **More options**, configure an
-     optional `@slug` handle, avatar, workspace strategy (project checkout, new
-     worktree, or specific checkout), default model, runtime mode, and busy
-     follow-up policy (`steer` by default, or `queue`).
+     optional `@slug` handle, avatar (choose a character mascot with custom
+     color and accessory, upload a picture, or pick an icon/emoji), workspace
+     strategy (project checkout, new worktree, or specific checkout), default
+     model, runtime mode, and busy follow-up policy (`steer` by default, or
+     `queue`).
    - **From template** — preview starter `soul.md`, skills, and scheduled tasks
      before creating. Template automations are created paused so you can review
      them before turning them on.
@@ -87,12 +89,17 @@ approval, a structured question, or a freeform reply).
 
 ## Local bot groups
 
-Create a local bot group in **Settings → Bots** and open its workspace from
-**Settings → Bots** or the **Bot groups** view to coordinate multiple bots in
-shared rooms.
+Create a local bot group in **Settings → Bots** (or from the **Bots** section)
+and open it directly from the inline **Bots** list to coordinate multiple bots
+in shared rooms. Each group displays a composite avatar of its members by
+default, or you can set a custom group avatar.
 
+- Opening a group shows its **Main chat** and room tabs in the center alongside
+  the collapsible group panel (**Members**, **Items**, and **Automations**), or
+  switches between tabs on mobile. You can designate any room as the group's
+  **Main chat**.
 - Groups are **mention-only** and **quiet by default**: bots only respond when
-  mentioned with `@bot` unless you turn off mention-only mode.
+  mentioned with `@bot` (or `@all`) unless you turn off mention-only mode.
 - Follow-up behavior (`steer` or `queue`) can be set on the group and optionally
   overridden per room.
 - Rooms share a group **Items** list with user-to-bot and bot-to-bot handoffs,
