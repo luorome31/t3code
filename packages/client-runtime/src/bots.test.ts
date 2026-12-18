@@ -3,6 +3,7 @@ import {
   BotGroupId,
   BotGroupItemId,
   BotGroupRoomId,
+  BotHandoffId,
   BotId,
   BotItemId,
   BotRunId,
@@ -32,8 +33,11 @@ import { expect, it } from "vite-plus/test";
 import {
   BOT_GROUP_MEMBER_EXECUTION_STATUSES,
   BOT_TOOL_CAPABILITIES,
+  allBotOwnedThreadIds,
   botAutomationLastRun,
+  botCoversProject,
   botForThread,
+  buildBotDecisionTimeline,
   botGroupItemsAssignedToBot,
   botGroupItemsForGroup,
   botGroupItemsForRoom,
@@ -45,6 +49,7 @@ import {
   botHomeFileCharCount,
   botHomeFileMaxChars,
   botItemCanResume,
+  botItemHandoffBotTargets,
   botItemHandoffInput,
   botItemHandoffTargets,
   botItemHasLiveRuntimeRequest,
@@ -905,4 +910,148 @@ it("projects and deduplicates personal and group needs_you items for the Inbox",
 
   const liveOnlyThreads = botNeedsYouThreadIds([liveNativeItem], bots);
   expect(liveOnlyThreads.size).toBe(0);
+});
+
+it("returns every bot-owned thread id, supports multi-project bot targets, and builds a newest-first decision ledger", () => {
+  const homeId = ThreadId.make("thread-home");
+  const workerId = ThreadId.make("thread-worker");
+  const scheduledId = ThreadId.make("thread-scheduled");
+  const owned = allBotOwnedThreadIds([
+    { threadId: homeId },
+    { threadId: workerId },
+    { threadId: scheduledId },
+  ]);
+  expect([...owned].sort()).toEqual([homeId, scheduledId, workerId]);
+
+  const p1 = ProjectId.make("project-1");
+  const p2 = ProjectId.make("project-2");
+  const baseBot: Bot = {
+    id: bot,
+    name: "Butler",
+    purpose: "Helps everywhere",
+    homeProjectId: p1,
+    managedProjectIds: [p2],
+    allProjects: true,
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+    runtimeMode: "approval-required",
+    interactionMode: "default",
+    workspaceStrategy: { type: "root" },
+    homeThreadId: homeId,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+  expect(botCoversProject(baseBot, p2)).toBe(true);
+  expect(botUpdateInput(baseBot)).toMatchObject({
+    managedProjectIds: [p2],
+    allProjects: true,
+  });
+  expect(botUpdateInput(baseBot, { managedProjectIds: null, allProjects: false })).toMatchObject({
+    managedProjectIds: null,
+    allProjects: false,
+  });
+
+  const p3 = ProjectId.make("project-3");
+  const specialistP2: Bot = {
+    ...baseBot,
+    id: otherBot,
+    name: "P2 Specialist",
+    homeProjectId: p2,
+    managedProjectIds: undefined,
+    allProjects: undefined,
+  };
+  const specialistP3: Bot = {
+    ...baseBot,
+    id: BotId.make("bot-c"),
+    name: "P3 Specialist",
+    homeProjectId: p3,
+    managedProjectIds: undefined,
+    allProjects: undefined,
+  };
+  const handoffItem = item({
+    id: BotItemId.make("item-ledger"),
+    botId: bot,
+    title: "Deploy release",
+    status: "in_progress",
+    workerThreadId: workerId,
+  });
+  expect(
+    botItemHandoffBotTargets(handoffItem, [baseBot, specialistP2, specialistP3]).map((b) => b.id),
+  ).toEqual([]);
+  expect(
+    botItemHandoffBotTargets(handoffItem, [baseBot, specialistP2, specialistP3], p2).map(
+      (b) => b.id,
+    ),
+  ).toEqual([otherBot]);
+
+  const timeline = buildBotDecisionTimeline({
+    items: [handoffItem],
+    replies: [
+      {
+        id: "reply-1",
+        itemId: handoffItem.id,
+        botId: bot,
+        text: "Proceed with canary",
+        resolvedRuntimeRequestId: RuntimeRequestId.make("req-42"),
+        createdAt: "2026-01-02T03:00:00.000Z",
+      },
+    ],
+    memoryRevisions: [
+      {
+        revision: 2,
+        content: "Remember canary first",
+        source: "agent",
+        threadId: homeId,
+        createdAt: "2026-01-02T04:00:00.000Z",
+      },
+    ],
+    soulRevisions: [
+      {
+        revision: 1,
+        content: "Be concise",
+        source: "user",
+        createdAt: "2026-01-02T01:00:00.000Z",
+      },
+    ],
+    handoffs: [
+      {
+        id: BotHandoffId.make("handoff-1"),
+        itemId: handoffItem.id,
+        botId: bot,
+        fromBotId: bot,
+        targetBotId: otherBot,
+        from: "bot",
+        to: "bot",
+        status: "delivered",
+        note: "Please verify P2",
+        targetThreadId: workerId,
+        createdAt: "2026-01-02T02:00:00.000Z",
+      },
+    ],
+    botNamesById: new Map([
+      [bot, "Butler"],
+      [otherBot, "P2 Specialist"],
+    ]),
+  });
+
+  expect(timeline.map((entry) => entry.kind)).toEqual(["memory", "decision", "handoff", "soul"]);
+  expect(timeline[0]).toMatchObject({
+    kind: "memory",
+    revision: 2,
+    source: "agent",
+    bytes: 21,
+  });
+  expect(timeline[1]).toMatchObject({
+    kind: "decision",
+    itemTitle: "Deploy release",
+    replyText: "Proceed with canary",
+    answeredRuntimeRequest: true,
+    threadId: workerId,
+  });
+  expect(timeline[2]).toMatchObject({
+    kind: "handoff",
+    fromLabel: "Butler",
+    toLabel: "P2 Specialist",
+    note: "Please verify P2",
+    status: "delivered",
+  });
 });

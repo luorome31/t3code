@@ -1,6 +1,7 @@
 import {
   BOT_MEMORY_MAX_CHARS,
   BOT_SOUL_MAX_CHARS,
+  botCoversProject,
   type Bot,
   type BotAutomationRunStatus,
   type BotFollowUpPolicy,
@@ -13,17 +14,24 @@ import {
   type BotGroupMemberExecutionStatus,
   type BotGroupRoom,
   type BotGroupRoomId,
+  type BotHandoff,
+  type BotHandoffId,
+  type BotHandoffStatus,
   type BotHomeFileKind,
+  type BotHomeFileRevision,
   type BotId,
   type BotItem,
   type BotItemAssignee,
   type BotItemHandoffInput,
+  type BotItemId,
   type BotItemReplyInput,
+  type BotItemReplyRecord,
   type BotItemStatus,
   type BotItemUpsertInput,
   type BotLookAroundCadence,
   type BotLookAroundConfig,
   type BotRun,
+  type BotRunId,
   type BotRunStatus,
   type BotSkillSummary,
   type BotSuggestion,
@@ -37,11 +45,14 @@ import {
   type BotUpkeepFrequency,
   type BotUpsertInput,
   type EffectiveBotToolPolicy,
+  type ProjectId,
   type ProviderApprovalDecision,
   type ProviderUserInputAnswers,
   type RuntimeRequestId,
   type ThreadId,
 } from "@t3tools/contracts";
+
+export { botCoversProject };
 
 export interface BotThreadEntry<TThread> {
   readonly association: BotThreadAssociation;
@@ -563,13 +574,15 @@ export function botItemHandoffTargets(
 export function botItemHandoffBotTargets(
   item: Pick<BotItem, "botId" | "status">,
   bots: ReadonlyArray<Bot>,
+  effectiveProjectId?: ProjectId,
 ): ReadonlyArray<Bot> {
   if (botItemIsTerminal(item)) return [];
   const owner = bots.find((candidate) => candidate.id === item.botId);
   if (!owner) return [];
+  const targetProjectId = effectiveProjectId ?? owner.homeProjectId;
   return bots
     .filter(
-      (candidate) => candidate.id !== owner.id && candidate.homeProjectId === owner.homeProjectId,
+      (candidate) => candidate.id !== owner.id && botCoversProject(candidate, targetProjectId),
     )
     .sort((left, right) => left.name.localeCompare(right.name));
 }
@@ -619,6 +632,8 @@ export interface BotUpdateOverrides {
   readonly name?: Bot["name"];
   readonly purpose?: Bot["purpose"];
   readonly homeProjectId?: Bot["homeProjectId"];
+  readonly managedProjectIds?: ReadonlyArray<ProjectId> | null;
+  readonly allProjects?: boolean | null;
   readonly modelSelection?: Bot["modelSelection"];
   readonly runtimeMode?: Bot["runtimeMode"];
   readonly interactionMode?: Bot["interactionMode"];
@@ -635,6 +650,9 @@ export function botUpdateInput(
 ): BotUpsertInput {
   const followUpPolicy = overrides.followUpPolicy ?? bot.followUpPolicy;
   const settings = overrides.settings ?? bot.settings;
+  const managedProjectIds =
+    overrides.managedProjectIds !== undefined ? overrides.managedProjectIds : bot.managedProjectIds;
+  const allProjects = overrides.allProjects !== undefined ? overrides.allProjects : bot.allProjects;
   return {
     id: bot.id,
     requireExisting: true,
@@ -642,6 +660,8 @@ export function botUpdateInput(
     name: overrides.name ?? bot.name,
     purpose: overrides.purpose ?? bot.purpose,
     homeProjectId: overrides.homeProjectId ?? bot.homeProjectId,
+    ...(managedProjectIds === undefined ? {} : { managedProjectIds }),
+    ...(allProjects === undefined ? {} : { allProjects }),
     modelSelection: overrides.modelSelection ?? bot.modelSelection,
     runtimeMode: overrides.runtimeMode ?? bot.runtimeMode,
     interactionMode: overrides.interactionMode ?? bot.interactionMode,
@@ -707,6 +727,13 @@ export function quietBotThreadIds(
       .filter((association) => associationIsQuiet(association))
       .map((association) => association.threadId),
   );
+}
+
+/** Every thread owned by any bot (`home`, `worker`, and `scheduled`). */
+export function allBotOwnedThreadIds(
+  associations: ReadonlyArray<Pick<BotThreadAssociation, "threadId">>,
+): ReadonlySet<ThreadId> {
+  return new Set(associations.map((association) => association.threadId));
 }
 
 /** Bot worker threads launched from a source thread (mentions), newest first. */
@@ -1130,4 +1157,169 @@ export function parseBotGroupMentions(
   }
   const ids = new Set(matched.map((entry) => entry.botId));
   return members.map((member) => member.botId).filter((botId) => ids.has(botId));
+}
+
+export type BotDecisionTimelineRevisionInput = Pick<
+  BotHomeFileRevision,
+  "revision" | "content" | "createdAt" | "threadId"
+> & {
+  readonly source: string;
+  readonly runId?: BotRunId | undefined;
+  readonly bytes?: number | undefined;
+};
+
+export type BotDecisionTimelineEntry =
+  | {
+      readonly id: string;
+      readonly kind: "decision";
+      readonly itemId: BotItemId;
+      readonly itemTitle: string;
+      readonly prompt?: string | undefined;
+      readonly replyText: string;
+      readonly answeredRuntimeRequest: boolean;
+      readonly resolvedRuntimeRequestId?: RuntimeRequestId | undefined;
+      readonly threadId: ThreadId | null;
+      readonly createdAt: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "memory" | "soul";
+      readonly revision: number;
+      readonly source: string;
+      readonly threadId?: ThreadId | undefined;
+      readonly runId?: BotRunId | undefined;
+      readonly bytes: number;
+      readonly createdAt: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "handoff";
+      readonly handoffId: BotHandoffId;
+      readonly itemId: BotItemId;
+      readonly itemTitle: string;
+      readonly fromLabel: string;
+      readonly toLabel: string;
+      readonly note?: string | undefined;
+      readonly status?: BotHandoffStatus | undefined;
+      readonly targetThreadId?: ThreadId | undefined;
+      readonly createdAt: string;
+    };
+
+/** Hermes-compatible UTF-8 byte counter (no TextEncoder dependency). */
+function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        index += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+function resolveHandoffParticipantLabel(
+  assignee: BotItemAssignee,
+  botId: BotId | undefined,
+  botNamesById?: ReadonlyMap<BotId, string>,
+): string {
+  if (assignee === "user") return "user";
+  if (botId !== undefined) return botNamesById?.get(botId) ?? botId;
+  return "bot";
+}
+
+/**
+ * Produces a newest-first ledger of collaboration milestones with a bot:
+ * user decisions/replies, memory/soul revisions, and item handoffs.
+ */
+export function buildBotDecisionTimeline(input: {
+  readonly items: ReadonlyArray<BotItem>;
+  readonly replies?: ReadonlyArray<BotItemReplyRecord> | undefined;
+  readonly handoffs?: ReadonlyArray<BotHandoff> | undefined;
+  readonly memoryRevisions?: ReadonlyArray<BotDecisionTimelineRevisionInput> | undefined;
+  readonly soulRevisions?: ReadonlyArray<BotDecisionTimelineRevisionInput> | undefined;
+  readonly botNamesById?: ReadonlyMap<BotId, string> | undefined;
+}): ReadonlyArray<BotDecisionTimelineEntry> {
+  const itemsById = new Map(input.items.map((item) => [item.id, item] as const));
+  const entries: BotDecisionTimelineEntry[] = [];
+
+  for (const reply of input.replies ?? []) {
+    const item = itemsById.get(reply.itemId);
+    const prompt = item?.requestPrompt ?? item?.waitingReason;
+    entries.push({
+      id: `decision:${reply.id}`,
+      kind: "decision",
+      itemId: reply.itemId,
+      itemTitle: item?.title ?? reply.itemId,
+      ...(prompt === undefined ? {} : { prompt }),
+      replyText: reply.text,
+      answeredRuntimeRequest: reply.resolvedRuntimeRequestId !== undefined,
+      ...(reply.resolvedRuntimeRequestId === undefined
+        ? {}
+        : { resolvedRuntimeRequestId: reply.resolvedRuntimeRequestId }),
+      threadId: item === undefined ? null : botItemTargetThreadId(item),
+      createdAt: reply.createdAt,
+    });
+  }
+
+  for (const revision of input.memoryRevisions ?? []) {
+    entries.push({
+      id: `memory:${revision.revision}:${revision.createdAt}`,
+      kind: "memory",
+      revision: revision.revision,
+      source: revision.source,
+      ...(revision.threadId === undefined ? {} : { threadId: revision.threadId }),
+      ...(revision.runId === undefined ? {} : { runId: revision.runId }),
+      bytes: revision.bytes ?? utf8ByteLength(revision.content),
+      createdAt: revision.createdAt,
+    });
+  }
+
+  for (const revision of input.soulRevisions ?? []) {
+    entries.push({
+      id: `soul:${revision.revision}:${revision.createdAt}`,
+      kind: "soul",
+      revision: revision.revision,
+      source: revision.source,
+      ...(revision.threadId === undefined ? {} : { threadId: revision.threadId }),
+      ...(revision.runId === undefined ? {} : { runId: revision.runId }),
+      bytes: revision.bytes ?? utf8ByteLength(revision.content),
+      createdAt: revision.createdAt,
+    });
+  }
+
+  for (const handoff of input.handoffs ?? []) {
+    const item = itemsById.get(handoff.itemId);
+    const fromBotId = handoff.from === "bot" ? (handoff.fromBotId ?? handoff.botId) : undefined;
+    const toBotId = handoff.to === "bot" ? (handoff.targetBotId ?? handoff.botId) : undefined;
+    entries.push({
+      id: `handoff:${handoff.id}`,
+      kind: "handoff",
+      handoffId: handoff.id,
+      itemId: handoff.itemId,
+      itemTitle: item?.title ?? handoff.itemId,
+      fromLabel: resolveHandoffParticipantLabel(handoff.from, fromBotId, input.botNamesById),
+      toLabel: resolveHandoffParticipantLabel(handoff.to, toBotId, input.botNamesById),
+      ...(handoff.note === undefined ? {} : { note: handoff.note }),
+      ...(handoff.status === undefined ? {} : { status: handoff.status }),
+      ...(handoff.targetThreadId === undefined ? {} : { targetThreadId: handoff.targetThreadId }),
+      createdAt: handoff.createdAt,
+    });
+  }
+
+  return [...entries].sort((left, right) => {
+    const created = right.createdAt.localeCompare(left.createdAt);
+    return created !== 0 ? created : right.id.localeCompare(left.id);
+  });
 }

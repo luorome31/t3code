@@ -27,7 +27,9 @@ import {
   BotImportInspectInput,
   BotItem,
   BotItemHandoffInput,
+  BotItemListResult,
   BotItemReplyInput,
+  BotItemReplyRecord,
   BotItemUpsertInput,
   BotMemoryAppendInput,
   BotMentionInput,
@@ -37,6 +39,7 @@ import {
   BotSlug,
   BotThreadAssociation,
   BotUpsertInput,
+  botCoversProject,
   botModelSelectionEquals,
   resolveBotReference,
   slugifyBotName,
@@ -49,6 +52,7 @@ import {
   BotGroupRoomId,
   BotId,
   BotItemId,
+  ProjectId,
 } from "./baseSchemas.ts";
 import { ScheduledTask, ScheduledTaskUpsertInput } from "./scheduledTask.ts";
 
@@ -63,6 +67,8 @@ const decodeScheduledTask = Schema.decodeSync(ScheduledTask);
 const decodeScheduledTaskUpsertInput = Schema.decodeSync(ScheduledTaskUpsertInput);
 const decodeBotItem = Schema.decodeSync(BotItem);
 const decodeBotItemUnknown = Schema.decodeUnknownSync(BotItem);
+const decodeBotItemListResult = Schema.decodeSync(BotItemListResult);
+const decodeBotItemReplyRecord = Schema.decodeSync(BotItemReplyRecord);
 const decodeBotHandoffUnknown = Schema.decodeUnknownSync(BotHandoff);
 const decodeBotItemHandoffInputUnknown = Schema.decodeUnknownSync(BotItemHandoffInput);
 const decodeBotItemReplyInputUnknown = Schema.decodeUnknownSync(BotItemReplyInput);
@@ -868,5 +874,54 @@ describe("bot contracts", () => {
       conflictStrategy: "keep_local",
       overwritePaths: ["soul.md"],
     });
+  });
+
+  it("supports multi-project butler scope, home_thread_protected, and item reply records", () => {
+    const p1 = ProjectId.make("project-1");
+    const p2 = ProjectId.make("project-2");
+    const p3 = ProjectId.make("project-3");
+    const single = { homeProjectId: p1 };
+    expect(botCoversProject(single, p1)).toBe(true);
+    expect(botCoversProject(single, p2)).toBe(false);
+
+    const multi = { homeProjectId: p1, managedProjectIds: [p2] };
+    expect(botCoversProject(multi, p1)).toBe(true);
+    expect(botCoversProject(multi, p2)).toBe(true);
+    expect(botCoversProject(multi, p3)).toBe(false);
+
+    const butler = { homeProjectId: p1, allProjects: true };
+    expect(botCoversProject(butler, p3)).toBe(true);
+
+    expect(new BotError({ reason: "home_thread_protected" }).message).toBe(
+      "A bot's home chat stays open permanently and cannot be settled, snoozed, or archived.",
+    );
+
+    const now = "2026-11-01T00:00:00.000Z";
+    const decodedList = decodeBotItemListResult({
+      items: [],
+      handoffs: [],
+      replies: [
+        decodeBotItemReplyRecord({
+          id: "reply-1",
+          itemId: "item-1",
+          botId: "bot-1",
+          text: "  Approved  ",
+          resolvedRuntimeRequestId: "req-1",
+          createdAt: now,
+        }),
+      ],
+    });
+    expect(decodedList.replies).toEqual([
+      {
+        id: "reply-1",
+        itemId: "item-1",
+        botId: "bot-1",
+        text: "Approved",
+        resolvedRuntimeRequestId: "req-1",
+        createdAt: now,
+      },
+    ]);
+    // Backward-compatible without replies
+    expect(decodeBotItemListResult({ items: [], handoffs: [] }).replies).toBeUndefined();
   });
 });

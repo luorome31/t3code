@@ -23,6 +23,7 @@ import {
   ScheduledTaskId,
   ThreadId,
   TrimmedNonEmptyString,
+  TrimmedString,
 } from "./baseSchemas.ts";
 import { ScheduledTask } from "./scheduledTask.ts";
 import { ModelSelection } from "./modelSelection.ts";
@@ -189,6 +190,8 @@ export const Bot = Schema.Struct({
   avatar: Schema.optional(BotAvatar),
   purpose: Schema.String.check(Schema.isMaxLength(4_000)),
   homeProjectId: ProjectId,
+  managedProjectIds: Schema.optional(Schema.Array(ProjectId)),
+  allProjects: Schema.optional(Schema.Boolean),
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
@@ -200,6 +203,17 @@ export const Bot = Schema.Struct({
   updatedAt: IsoDateTime,
 });
 export type Bot = typeof Bot.Type;
+
+export function botCoversProject(
+  bot: Pick<Bot, "homeProjectId" | "managedProjectIds" | "allProjects">,
+  projectId: ProjectId,
+): boolean {
+  return (
+    bot.allProjects === true ||
+    bot.homeProjectId === projectId ||
+    (bot.managedProjectIds?.includes(projectId) ?? false)
+  );
+}
 
 export const BotThreadAssociation = Schema.Struct({
   botId: BotId,
@@ -282,6 +296,8 @@ export const BotUpsertInput = Schema.Struct({
   avatar: Schema.optional(Schema.NullOr(BotAvatar)),
   purpose: Schema.String.check(Schema.isMaxLength(4_000)),
   homeProjectId: ProjectId,
+  managedProjectIds: Schema.optional(Schema.NullOr(Schema.Array(ProjectId))),
+  allProjects: Schema.optional(Schema.NullOr(Schema.Boolean)),
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
@@ -606,12 +622,23 @@ export const BotHandoff = Schema.Struct({
 });
 export type BotHandoff = typeof BotHandoff.Type;
 
+export const BotItemReplyRecord = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  itemId: BotItemId,
+  botId: BotId,
+  text: TrimmedString,
+  resolvedRuntimeRequestId: Schema.optional(RuntimeRequestId),
+  createdAt: IsoDateTime,
+});
+export type BotItemReplyRecord = typeof BotItemReplyRecord.Type;
+
 export const BotItemListInput = Schema.Struct({ botId: Schema.optional(BotId) });
 export type BotItemListInput = typeof BotItemListInput.Type;
 
 export const BotItemListResult = Schema.Struct({
   items: ForwardCompatibleArray(BotItem),
   handoffs: ForwardCompatibleArray(BotHandoff),
+  replies: Schema.optional(ForwardCompatibleArray(BotItemReplyRecord)),
 });
 export type BotItemListResult = typeof BotItemListResult.Type;
 
@@ -775,6 +802,7 @@ export const BotErrorReason = Schema.Literals([
   "bot_loop_detected",
   "slug_conflict",
   "ambiguous_bot",
+  "home_thread_protected",
 ]);
 export type BotErrorReason = typeof BotErrorReason.Type;
 
@@ -893,6 +921,8 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
         return "A bot with this slug already exists.";
       case "ambiguous_bot":
         return "Multiple bots matched that reference. Use the bot's slug or id.";
+      case "home_thread_protected":
+        return "A bot's home chat stays open permanently and cannot be settled, snoozed, or archived.";
     }
   }
 }
@@ -1329,6 +1359,8 @@ export const BotTemplateCreateInput = Schema.Struct({
   slug: Schema.optional(BotSlug),
   avatar: Schema.optional(BotAvatar),
   homeProjectId: ProjectId,
+  managedProjectIds: Schema.optional(Schema.NullOr(Schema.Array(ProjectId))),
+  allProjects: Schema.optional(Schema.NullOr(Schema.Boolean)),
   modelSelection: ModelSelection,
   runtimeMode: Schema.optional(RuntimeMode),
   interactionMode: Schema.optional(ProviderInteractionMode),
