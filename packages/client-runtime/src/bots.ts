@@ -56,6 +56,7 @@ import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
 export { botCoversProject, canHandoffBotItemBetween };
+export * from "./botAvatars.ts";
 
 export interface BotThreadEntry<TThread> {
   readonly association: BotThreadAssociation;
@@ -1136,27 +1137,47 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Mirrors the server's @name parsing so composer previews match the members a send triggers. */
+const BOT_GROUP_ALL_MENTION_PATTERN = /(^|[^A-Za-z0-9_.-])@(?:all|everyone)(?![A-Za-z0-9_.-])/i;
+
+export function parseBotGroupAllMention(text: string): boolean {
+  return BOT_GROUP_ALL_MENTION_PATTERN.test(text);
+}
+
+/** Mirrors the server's @name / @slug parsing so composer previews match the members a send triggers. */
 export function parseBotGroupMentions(
   text: string,
-  members: ReadonlyArray<Pick<BotGroupMember, "botId" | "name">>,
+  members: ReadonlyArray<
+    Pick<BotGroupMember, "botId" | "name"> & { readonly slug?: string | undefined }
+  >,
 ): ReadonlyArray<BotId> {
-  const sorted = [...members].sort((left, right) => right.name.length - left.name.length);
+  const tokens: Array<{ readonly botId: BotId; readonly token: string }> = [];
+  for (const member of members) {
+    const name = member.name.trim();
+    if (name.length > 0) {
+      tokens.push({ botId: member.botId, token: name });
+    }
+    const slug = member.slug?.trim();
+    if (slug && slug.length > 0 && slug.toLowerCase() !== name.toLowerCase()) {
+      tokens.push({ botId: member.botId, token: slug });
+    }
+  }
+  tokens.sort((left, right) => right.token.length - left.token.length);
   const matched: Array<{
     readonly botId: BotId;
     readonly start: number;
     readonly end: number;
   }> = [];
-  for (const member of sorted) {
-    const name = member.name.trim();
-    if (name.length === 0) continue;
-    const pattern = new RegExp(`(^|[^A-Za-z0-9_.-])@${escapeRegExp(name)}(?![A-Za-z0-9_.-])`, "gi");
+  for (const entry of tokens) {
+    const pattern = new RegExp(
+      `(^|[^A-Za-z0-9_.-])@${escapeRegExp(entry.token)}(?![A-Za-z0-9_.-])`,
+      "gi",
+    );
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(text)) !== null) {
       const start = match.index + match[1]!.length;
-      const end = start + 1 + name.length;
+      const end = start + 1 + entry.token.length;
       if (matched.some((existing) => start < existing.end && end > existing.start)) continue;
-      matched.push({ botId: member.botId, start, end });
+      matched.push({ botId: entry.botId, start, end });
     }
   }
   const ids = new Set(matched.map((entry) => entry.botId));
@@ -1669,4 +1690,20 @@ export function findBotThreadOwnership(input: {
   }
 
   return { bot, association, item };
+}
+
+/**
+ * Resolves a group's main room: returns the room matching `group.mainRoomId` if present in `rooms`,
+ * otherwise falls back to the first room (`rooms[0] ?? null`).
+ */
+export function resolveBotGroupMainRoom<TRoom extends Pick<BotGroupRoom, "id">>(
+  group: Pick<BotGroup, "mainRoomId"> | null | undefined,
+  rooms: ReadonlyArray<TRoom>,
+): TRoom | null {
+  if (rooms.length === 0) return null;
+  if (group?.mainRoomId !== undefined) {
+    const explicit = rooms.find((room) => room.id === group.mainRoomId);
+    if (explicit !== undefined) return explicit;
+  }
+  return rooms[0] ?? null;
 }

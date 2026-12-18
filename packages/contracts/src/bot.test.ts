@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import {
+  BOT_AVATAR_MAX_CHARS,
   BOT_ITEM_SUGGESTED_REPLIES_MAX,
   BOT_ITEM_SUGGESTED_REPLY_MAX_CHARS,
   BOT_MEMORY_APPEND_MAX_CHARS,
@@ -15,6 +16,7 @@ import {
   BotGroupItem,
   BotGroupItemReplyInput,
   BotGroupItemUpsertInput,
+  BotGroupMember,
   BotGroupMentionInput,
   BotGroupMessage,
   BotGroupMessageSendInput,
@@ -81,6 +83,8 @@ const decodeBotAgentSwitchServiceInput = Schema.decodeUnknownSync(BotAgentSwitch
 const decodeBot = Schema.decodeUnknownSync(Bot);
 const decodeBotThreadAssociation = Schema.decodeUnknownSync(BotThreadAssociation);
 const decodeBotGroupUnknown = Schema.decodeUnknownSync(BotGroup);
+const decodeBotGroupMemberUnknown = Schema.decodeUnknownSync(BotGroupMember);
+const decodeBotAvatar = Schema.decodeSync(BotAvatar);
 const decodeBotGroupUpsertInputUnknown = Schema.decodeUnknownSync(BotGroupUpsertInput);
 const decodeBotGroupRoomUnknown = Schema.decodeUnknownSync(BotGroupRoom);
 const decodeBotGroupRoomUpsertInputUnknown = Schema.decodeUnknownSync(BotGroupRoomUpsertInput);
@@ -809,6 +813,59 @@ describe("bot contracts", () => {
       settings: { followUpPolicy: null },
     });
     expect(groupReset.settings?.followUpPolicy).toBeNull();
+
+    const groupWithMeta = decodeBotGroupUnknown({
+      id: "group-1",
+      name: "Crew",
+      avatar: "mascot:owl-scout:indigo:glasses",
+      mainRoomId: "room-main",
+      homeProjectId: "project-1",
+      memberBotIds: ["bot-1"],
+      settings: { mentionOnly: true, quietByDefault: true },
+      createdAt: "2026-11-01T00:00:00.000Z",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+    });
+    expect(groupWithMeta.avatar).toBe("mascot:owl-scout:indigo:glasses");
+    expect(groupWithMeta.mainRoomId).toBe("room-main");
+
+    const groupUpsertWithNulls = decodeBotGroupUpsertInputUnknown({
+      name: "Crew",
+      homeProjectId: "project-1",
+      avatar: null,
+      mainRoomId: null,
+    });
+    expect(groupUpsertWithNulls.avatar).toBeNull();
+    expect(groupUpsertWithNulls.mainRoomId).toBeNull();
+
+    const groupUpsertWithValues = decodeBotGroupUpsertInputUnknown({
+      name: "Crew",
+      homeProjectId: "project-1",
+      avatar: "data:image/webp;base64," + "A".repeat(40_000),
+      mainRoomId: "room-main",
+    });
+    expect(groupUpsertWithValues.avatar?.length).toBeGreaterThan(32_768);
+    expect(groupUpsertWithValues.mainRoomId).toBe("room-main");
+    expect(BOT_AVATAR_MAX_CHARS).toBe(196_608);
+    expect(() =>
+      decodeBotAvatar("data:image/webp;base64," + "A".repeat(BOT_AVATAR_MAX_CHARS)),
+    ).toThrow();
+
+    const memberWithIdentity = decodeBotGroupMemberUnknown({
+      botId: "bot-1",
+      name: "Reviewer",
+      slug: "code-reviewer",
+      avatar: "mascot:owl-scout:indigo:glasses",
+      addedAt: "2026-11-01T00:00:00.000Z",
+    });
+    expect(memberWithIdentity.slug).toBe("code-reviewer");
+    expect(memberWithIdentity.avatar).toBe("mascot:owl-scout:indigo:glasses");
+    const legacyMember = decodeBotGroupMemberUnknown({
+      botId: "bot-2",
+      name: "Legacy",
+      addedAt: "2026-11-01T00:00:00.000Z",
+    });
+    expect(legacyMember.slug).toBeUndefined();
+    expect(legacyMember.avatar).toBeUndefined();
 
     const roomReset = decodeBotGroupRoomUpsertInputUnknown({
       groupId: BotGroupId.make("group-1"),

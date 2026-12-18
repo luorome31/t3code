@@ -1,6 +1,7 @@
 import {
   BOT_GROUP_MAX_MEMBERS,
   BOT_HANDOFF_NOTE_MAX_CHARS,
+  BotAvatar,
   BotError,
   BotGroupId,
   BotGroupItemHandoffId,
@@ -10,6 +11,7 @@ import {
   BotGroupItemReplyResult,
   BotGroupRoomSettings,
   BotGroupSettings,
+  BotSlug,
   botGroupItemAssigneeEquals,
   botItemValidationMessage,
   isBotError,
@@ -365,8 +367,97 @@ const isBotGroupError = isBotError;
 const storageError = (cause: unknown) => new BotError({ reason: "storage", cause });
 const mapBotError = (cause: unknown) => (isBotGroupError(cause) ? cause : storageError(cause));
 
-const decodeSettingsJson = Schema.decodeUnknownEffect(Schema.fromJsonString(BotGroupSettings));
-const encodeSettingsJson = Schema.encodeEffect(Schema.fromJsonString(BotGroupSettings));
+const GROUP_META_SETTINGS_KEY = "__t3GroupMeta";
+const BOT_IDENTITY_SETTINGS_KEY = "__t3BotIdentity";
+
+const decodeJsonRecord = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+const decodeJsonRecordOption = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+const encodeJsonRecord = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+const decodeGroupSettings = Schema.decodeUnknownEffect(BotGroupSettings);
+const encodeGroupSettings = Schema.encodeEffect(BotGroupSettings);
+const decodeBotAvatarOption = Schema.decodeUnknownOption(BotAvatar);
+const decodeBotGroupRoomIdOption = Schema.decodeUnknownOption(BotGroupRoomId);
+const decodeBotSlugOption = Schema.decodeUnknownOption(BotSlug);
+
+const decodeGroupSettingsAndMeta = Effect.fnUntraced(function* (settingsJson: string) {
+  const raw = yield* decodeJsonRecord(settingsJson);
+  const publicRaw: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === GROUP_META_SETTINGS_KEY) continue;
+    publicRaw[key] = value;
+  }
+  const settings = yield* decodeGroupSettings(publicRaw);
+  const metaRaw = raw[GROUP_META_SETTINGS_KEY];
+  if (metaRaw === null || typeof metaRaw !== "object" || Array.isArray(metaRaw)) {
+    return { settings } as {
+      readonly settings: BotGroupSettings;
+      readonly avatar?: BotAvatar;
+      readonly mainRoomId?: BotGroupRoomId;
+    };
+  }
+  const meta = metaRaw as Record<string, unknown>;
+  const decodedAvatar = decodeBotAvatarOption(meta.avatar);
+  const decodedMainRoomId = decodeBotGroupRoomIdOption(meta.mainRoomId);
+  return {
+    settings,
+    ...(decodedAvatar._tag === "Some" ? { avatar: decodedAvatar.value } : {}),
+    ...(decodedMainRoomId._tag === "Some" ? { mainRoomId: decodedMainRoomId.value } : {}),
+  } as {
+    readonly settings: BotGroupSettings;
+    readonly avatar?: BotAvatar;
+    readonly mainRoomId?: BotGroupRoomId;
+  };
+});
+
+const encodeGroupSettingsAndMeta = Effect.fnUntraced(function* (
+  settings: BotGroupSettings,
+  meta: {
+    readonly avatar?: BotAvatar;
+    readonly mainRoomId?: BotGroupRoomId;
+  },
+) {
+  const encodedSettings = (yield* encodeGroupSettings(settings)) as Record<string, unknown>;
+  const record: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(encodedSettings)) {
+    if (key === GROUP_META_SETTINGS_KEY) continue;
+    record[key] = value;
+  }
+  const metaPayload: Record<string, string> = {};
+  if (meta.avatar !== undefined) metaPayload.avatar = meta.avatar;
+  if (meta.mainRoomId !== undefined) metaPayload.mainRoomId = meta.mainRoomId;
+  if (Object.keys(metaPayload).length > 0) {
+    record[GROUP_META_SETTINGS_KEY] = metaPayload;
+  }
+  return yield* encodeJsonRecord(record);
+});
+
+const extractMemberIdentityFromBotSettingsJson = (
+  settingsJson: string | null,
+): {
+  readonly slug?: BotSlug;
+  readonly avatar?: BotAvatar;
+} => {
+  if (settingsJson === null) return {};
+  const decoded = decodeJsonRecordOption(settingsJson);
+  if (decoded._tag !== "Some") return {};
+  const identityRaw = decoded.value[BOT_IDENTITY_SETTINGS_KEY];
+  if (identityRaw === null || typeof identityRaw !== "object" || Array.isArray(identityRaw)) {
+    return {};
+  }
+  const identity = identityRaw as Record<string, unknown>;
+  const decodedSlug = decodeBotSlugOption(identity.slug);
+  const decodedAvatar = decodeBotAvatarOption(identity.avatar);
+  return {
+    ...(decodedSlug._tag === "Some" ? { slug: decodedSlug.value } : {}),
+    ...(decodedAvatar._tag === "Some" ? { avatar: decodedAvatar.value } : {}),
+  };
+};
 const decodeRoomSettingsJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(BotGroupRoomSettings),
 );
@@ -613,10 +704,12 @@ const make = Effect.gen(function* () {
     `.pipe(NodeSqliteClient.readOnly);
 
   const toGroup = Effect.fnUntraced(function* (row: GroupRow, memberBotIds: ReadonlyArray<BotId>) {
-    const settings = yield* decodeSettingsJson(row.settings_json);
+    const { settings, avatar, mainRoomId } = yield* decodeGroupSettingsAndMeta(row.settings_json);
     return {
       id: row.group_id as BotGroupId,
       name: row.name,
+      ...(avatar === undefined ? {} : { avatar }),
+      ...(mainRoomId === undefined ? {} : { mainRoomId }),
       homeProjectId: row.home_project_id as ProjectId,
       memberBotIds,
       settings,
@@ -789,14 +882,43 @@ const make = Effect.gen(function* () {
           const now = yield* DateTime.now.pipe(Effect.map(iso));
           const existingRows = yield* selectGroupRow(input.id);
           const existingRow = existingRows[0];
+          const existingMeta =
+            existingRow === undefined
+              ? undefined
+              : yield* decodeGroupSettingsAndMeta(existingRow.settings_json);
+          if (
+            existingRow !== undefined &&
+            input.mainRoomId !== undefined &&
+            input.mainRoomId !== null
+          ) {
+            const roomRows = yield* sql<{ readonly group_id: string }>`
+              SELECT group_id FROM bot_group_rooms WHERE room_id = ${input.mainRoomId}
+            `.pipe(NodeSqliteClient.readOnly);
+            if (roomRows[0] === undefined || roomRows[0].group_id !== input.id) {
+              return yield* new BotError({ reason: "room_not_found" });
+            }
+          }
+          const nextAvatar: BotAvatar | undefined =
+            input.avatar === undefined
+              ? existingMeta?.avatar
+              : input.avatar === null
+                ? undefined
+                : input.avatar;
+          const nextMainRoomId: BotGroupRoomId | undefined =
+            input.mainRoomId === undefined
+              ? existingMeta?.mainRoomId
+              : input.mainRoomId === null
+                ? undefined
+                : input.mainRoomId;
           const existingMembers = (yield* selectMemberRows(input.id)).map(
             (member) => member.bot_id as BotId,
           );
           const nextMemberSet = new Set(memberBotIds);
           const removed = existingMembers.filter((botId) => !nextMemberSet.has(botId));
-          const settingsJson = yield* encodeSettingsJson(input.settings).pipe(
-            Effect.mapError(() => new BotError({ reason: "invalid_group" })),
-          );
+          const settingsJson = yield* encodeGroupSettingsAndMeta(input.settings, {
+            ...(nextAvatar === undefined ? {} : { avatar: nextAvatar }),
+            ...(nextMainRoomId === undefined ? {} : { mainRoomId: nextMainRoomId }),
+          }).pipe(Effect.mapError(() => new BotError({ reason: "invalid_group" })));
           const createdAt = existingRow?.created_at ?? now;
           const interrupted = yield* sql
             .withTransaction(
@@ -1027,19 +1149,25 @@ const make = Effect.gen(function* () {
       const rows = yield* sql<{
         readonly bot_id: string;
         readonly name: string;
+        readonly settings_json: string | null;
         readonly created_at: string;
       }>`
-        SELECT m.bot_id, COALESCE(b.name, m.member_name) AS name, m.created_at
+        SELECT m.bot_id, COALESCE(b.name, m.member_name) AS name, b.settings_json, m.created_at
         FROM bot_group_members m
         LEFT JOIN bots b ON b.bot_id = m.bot_id
         WHERE m.group_id = ${groupId}
         ORDER BY m.sort_order ASC, m.created_at ASC, m.bot_id ASC
       `.pipe(NodeSqliteClient.readOnly);
-      return rows.map((row) => ({
-        botId: row.bot_id as BotId,
-        name: row.name,
-        addedAt: row.created_at,
-      })) satisfies ReadonlyArray<BotGroupMember>;
+      return rows.map((row) => {
+        const identity = extractMemberIdentityFromBotSettingsJson(row.settings_json);
+        return {
+          botId: row.bot_id as BotId,
+          name: row.name,
+          ...(identity.slug === undefined ? {} : { slug: identity.slug }),
+          ...(identity.avatar === undefined ? {} : { avatar: identity.avatar }),
+          addedAt: row.created_at,
+        };
+      }) satisfies ReadonlyArray<BotGroupMember>;
     },
     (effect) => effect.pipe(Effect.mapError(mapBotError)),
   );
@@ -1192,9 +1320,34 @@ const make = Effect.gen(function* () {
                 UPDATE bot_group_items SET room_id = NULL, updated_at = ${now}
                 WHERE room_id = ${input.roomId}
               `;
-                yield* sql`
-                UPDATE bot_groups SET updated_at = ${now} WHERE group_id = ${room.groupId}
-              `;
+                const groupRows = yield* selectGroupRow(room.groupId);
+                const groupRow = groupRows[0];
+                if (groupRow !== undefined) {
+                  const currentGroupMeta = yield* decodeGroupSettingsAndMeta(
+                    groupRow.settings_json,
+                  );
+                  if (currentGroupMeta.mainRoomId === input.roomId) {
+                    const nextSettingsJson = yield* encodeGroupSettingsAndMeta(
+                      currentGroupMeta.settings,
+                      currentGroupMeta.avatar === undefined
+                        ? {}
+                        : { avatar: currentGroupMeta.avatar },
+                    );
+                    yield* sql`
+                      UPDATE bot_groups
+                      SET settings_json = ${nextSettingsJson}, updated_at = ${now}
+                      WHERE group_id = ${room.groupId}
+                    `;
+                  } else {
+                    yield* sql`
+                      UPDATE bot_groups SET updated_at = ${now} WHERE group_id = ${room.groupId}
+                    `;
+                  }
+                } else {
+                  yield* sql`
+                    UPDATE bot_groups SET updated_at = ${now} WHERE group_id = ${room.groupId}
+                  `;
+                }
                 yield* sql`DELETE FROM bot_group_rooms WHERE room_id = ${input.roomId}`;
                 return effects;
               }),
@@ -1481,7 +1634,11 @@ const make = Effect.gen(function* () {
       const rows = yield* sql<{ readonly count: number }>`
       SELECT COUNT(*) AS count FROM bot_group_messages
       WHERE root_message_id = ${rootMessageId} AND sender_kind = 'bot'
-        AND (client_request_id IS NULL OR client_request_id NOT LIKE ${replyLike})
+        AND (
+          client_request_id IS NULL
+          OR client_request_id NOT LIKE ${replyLike}
+          OR target_bot_ids_json != '[]'
+        )
     `.pipe(NodeSqliteClient.readOnly);
       return rows[0]?.count ?? 0;
     },
@@ -1497,7 +1654,11 @@ const make = Effect.gen(function* () {
       SELECT sender_bot_id FROM bot_group_messages
       WHERE root_message_id = ${rootMessageId} AND sender_kind = 'bot'
         AND sender_bot_id IS NOT NULL
-        AND (client_request_id IS NULL OR client_request_id NOT LIKE ${replyLike})
+        AND (
+          client_request_id IS NULL
+          OR client_request_id NOT LIKE ${replyLike}
+          OR target_bot_ids_json != '[]'
+        )
     `.pipe(NodeSqliteClient.readOnly);
       return rows.map((row) => row.sender_bot_id as BotId);
     },

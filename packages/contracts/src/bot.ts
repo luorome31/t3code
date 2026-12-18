@@ -65,7 +65,7 @@ export const BOT_IMPORT_MAX_FILES = 200;
 export const BOT_IMPORT_MAX_FILE_BYTES = 1_000_000;
 export const BOT_IMPORT_MAX_TOTAL_BYTES = 5_000_000;
 export const BOT_SLUG_MAX_CHARS = 64;
-const BOT_AVATAR_MAX_CHARS = 32_768;
+export const BOT_AVATAR_MAX_CHARS = 196_608;
 export const BOT_GROUP_NAME_MAX_CHARS = 100;
 export const BOT_GROUP_MESSAGE_MAX_CHARS = 120_000;
 export const BOT_GROUP_MAX_MEMBERS = 20;
@@ -1707,6 +1707,8 @@ const BotGroupMemberBotIds = Schema.Array(BotId).check(Schema.isMaxLength(BOT_GR
 export const BotGroup = Schema.Struct({
   id: BotGroupId,
   name: BotGroupName,
+  avatar: Schema.optional(BotAvatar),
+  mainRoomId: Schema.optional(BotGroupRoomId),
   homeProjectId: ProjectId,
   memberBotIds: BotGroupMemberBotIds,
   settings: BotGroupSettings,
@@ -1718,6 +1720,8 @@ export type BotGroup = typeof BotGroup.Type;
 export const BotGroupMember = Schema.Struct({
   botId: BotId,
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+  slug: Schema.optional(BotSlug),
+  avatar: Schema.optional(BotAvatar),
   addedAt: IsoDateTime,
 });
 export type BotGroupMember = typeof BotGroupMember.Type;
@@ -1754,6 +1758,8 @@ export const BotGroupUpsertInput = Schema.Struct({
   id: Schema.optional(BotGroupId),
   clientRequestId: Schema.optional(BotClientRequestId),
   name: BotGroupName,
+  avatar: Schema.optional(Schema.NullOr(BotAvatar)),
+  mainRoomId: Schema.optional(Schema.NullOr(BotGroupRoomId)),
   homeProjectId: ProjectId,
   memberBotIds: Schema.optional(BotGroupMemberBotIds),
   settings: Schema.optional(BotGroupSettingsInput),

@@ -19,7 +19,13 @@ export function formatBotGroupRoomPrompt(input: BotGroupRoomPromptInput): string
   const members =
     input.members.length === 0
       ? "(none)"
-      : input.members.map((member) => `@${member.name} (${member.botId})`).join(", ");
+      : input.members
+          .map((member) =>
+            member.slug
+              ? `@${member.name} / @${member.slug} (${member.botId})`
+              : `@${member.name} (${member.botId})`,
+          )
+          .join(", ");
   return [
     "# Bot Group Room",
     "",
@@ -27,7 +33,7 @@ export function formatBotGroupRoomPrompt(input: BotGroupRoomPromptInput): string
     `Room: ${input.room.name} (${input.room.id})`,
     `Members: ${members}`,
     `Sender: ${input.senderLabel}`,
-    `To mention another member in this room, call bot_group_mention with roomId "${input.room.id}" and mentionBotIds.`,
+    `To mention another member in this room, write @name or @slug in your reply, or call bot_group_mention with roomId "${input.room.id}" and mentionBotIds.`,
     "",
     "## Room message",
     input.text,
@@ -64,26 +70,44 @@ export function formatBotGroupTaskPrompt(input: BotGroupTaskPromptInput): string
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+const ALL_MENTION_PATTERN = /(^|[^A-Za-z0-9_.-])@(?:all|everyone)(?![A-Za-z0-9_.-])/i;
+
+export function parseBotGroupAllMention(text: string): boolean {
+  return ALL_MENTION_PATTERN.test(text);
+}
+
 export function parseBotGroupMentions(
   text: string,
   members: ReadonlyArray<BotGroupMember>,
 ): ReadonlyArray<BotId> {
-  const sorted = [...members].sort((left, right) => right.name.length - left.name.length);
+  const tokens: Array<{ readonly botId: BotId; readonly token: string }> = [];
+  for (const member of members) {
+    const name = member.name.trim();
+    if (name.length > 0) {
+      tokens.push({ botId: member.botId, token: name });
+    }
+    const slug = member.slug?.trim();
+    if (slug && slug.length > 0 && slug.toLowerCase() !== name.toLowerCase()) {
+      tokens.push({ botId: member.botId, token: slug });
+    }
+  }
+  tokens.sort((left, right) => right.token.length - left.token.length);
   const matched: Array<{
     readonly botId: BotId;
     readonly start: number;
     readonly end: number;
   }> = [];
-  for (const member of sorted) {
-    const name = member.name.trim();
-    if (name.length === 0) continue;
-    const pattern = new RegExp(`(^|[^A-Za-z0-9_.-])@${escapeRegExp(name)}(?![A-Za-z0-9_.-])`, "gi");
+  for (const entry of tokens) {
+    const pattern = new RegExp(
+      `(^|[^A-Za-z0-9_.-])@${escapeRegExp(entry.token)}(?![A-Za-z0-9_.-])`,
+      "gi",
+    );
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(text)) !== null) {
       const start = match.index + match[1]!.length;
-      const end = start + 1 + name.length;
+      const end = start + 1 + entry.token.length;
       if (matched.some((existing) => start < existing.end && end > existing.start)) continue;
-      matched.push({ botId: member.botId, start, end });
+      matched.push({ botId: entry.botId, start, end });
     }
   }
   const ids = new Set(matched.map((entry) => entry.botId));

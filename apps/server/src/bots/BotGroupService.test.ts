@@ -2538,7 +2538,7 @@ it.effect(
               id: "item-alpha-1",
               runId: alphaRunId,
               type: "assistant_message",
-              text: "LGTM from @Beta perspective — all checks green.",
+              text: "LGTM from @Alpha perspective — all checks green.",
             },
           ],
           runtimeRequests: [],
@@ -2578,7 +2578,7 @@ it.effect(
         const reply = firstList.messages.find((m) => m.id !== sent.message.id)!;
         assert.equal(reply.senderKind, "bot");
         assert.equal(reply.senderBotId, alpha);
-        assert.equal(reply.text, "LGTM from @Beta perspective — all checks green.");
+        assert.equal(reply.text, "LGTM from @Alpha perspective — all checks green.");
         assert.equal(reply.replyToMessageId, sent.message.id);
         assert.equal(reply.rootMessageId, sent.message.id);
         assert.equal(reply.sourceThreadId, alphaDelivery.threadId);
@@ -2586,7 +2586,7 @@ it.effect(
         assert.equal(reply.sourceBotRunId, alphaRun.id);
         assert.equal(reply.sourceKind, "reply");
         assert.equal(reply.status, "succeeded");
-        // Strict loop prevention: backfilled replies never mention or target bots.
+        // Strict loop prevention: self-mentions in backfilled replies never target the sender.
         assert.deepEqual(reply.mentionBotIds, []);
         assert.deepEqual(reply.targetBotIds, []);
         assert.equal(captures.launches.length, launchesAfterSend);
@@ -3028,6 +3028,274 @@ it.effect(
           .pipe(Effect.flip);
         assert.isTrue(isBotError(err));
         if (isBotError(err)) assert.equal(err.reason, "invalid_reply");
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect(
+  "persists group avatar and mainRoomId without leaking internal metadata, clears mainRoomId on room delete, and projects member slug/avatar",
+  () =>
+    Effect.gen(function* () {
+      const { layer } = makeLayer();
+      return yield* Effect.gen(function* () {
+        const groups = yield* BotGroupService.BotGroupService;
+        const store = yield* BotStore.BotStore;
+        const alpha = BotId.make("bot-meta-alpha");
+        const beta = BotId.make("bot-meta-beta");
+        yield* store.upsert({
+          ...botInput(alpha, "Alpha"),
+          id: alpha,
+          slug: "alpha-scout",
+          avatar: "mascot:owl-scout:indigo:glasses",
+        });
+        yield* store.upsert({
+          ...botInput(beta, "Beta"),
+          id: beta,
+          slug: "beta-ops",
+          avatar: "mascot:octo-ops:teal:wrench",
+        });
+
+        const groupId = BotGroupId.make("group-meta");
+        const created = yield* groups.upsert({
+          id: groupId,
+          name: "Crew",
+          avatar: "mascot:dragon-forge:amber:crown",
+          homeProjectId: projectId,
+          memberBotIds: [alpha, beta],
+        });
+        assert.equal(created.group.avatar, "mascot:dragon-forge:amber:crown");
+        assert.isUndefined(created.group.mainRoomId);
+        assert.notProperty(created.group.settings, "__t3GroupMeta");
+
+        const { room: room1 } = yield* groups.roomUpsert({ groupId, name: "General" });
+        const { room: room2 } = yield* groups.roomUpsert({ groupId, name: "Triage" });
+
+        // Setting mainRoomId to a room belonging to this group succeeds; undefined avatar preserves existing avatar.
+        const updatedMain = yield* groups.upsert({
+          id: groupId,
+          name: "Crew",
+          mainRoomId: room2.id,
+          homeProjectId: projectId,
+          memberBotIds: [alpha, beta],
+        });
+        assert.equal(updatedMain.group.avatar, "mascot:dragon-forge:amber:crown");
+        assert.equal(updatedMain.group.mainRoomId, room2.id);
+        assert.notProperty(updatedMain.group.settings, "__t3GroupMeta");
+
+        // Rejects mainRoomId that does not belong to the group.
+        const missingRoomErr = yield* groups
+          .upsert({
+            id: groupId,
+            name: "Crew",
+            mainRoomId: BotGroupRoomId.make("room-does-not-exist"),
+            homeProjectId: projectId,
+          })
+          .pipe(Effect.flip);
+        assert.isTrue(isBotError(missingRoomErr));
+        if (isBotError(missingRoomErr)) assert.equal(missingRoomErr.reason, "room_not_found");
+
+        // list, get, and subscribe project avatar, mainRoomId, and member slug/avatar without leaking __t3GroupMeta.
+        const listed = yield* groups.list();
+        const listedGroup = listed.groups.find((entry) => entry.id === groupId);
+        assert.equal(listedGroup?.avatar, "mascot:dragon-forge:amber:crown");
+        assert.equal(listedGroup?.mainRoomId, room2.id);
+        assert.notProperty(listedGroup?.settings ?? {}, "__t3GroupMeta");
+
+        const detail = yield* groups.get({ groupId });
+        assert.equal(detail.group.avatar, "mascot:dragon-forge:amber:crown");
+        assert.equal(detail.group.mainRoomId, room2.id);
+        assert.deepEqual(
+          detail.members.map((member) => ({
+            botId: member.botId,
+            slug: member.slug,
+            avatar: member.avatar,
+          })),
+          [
+            { botId: alpha, slug: "alpha-scout", avatar: "mascot:owl-scout:indigo:glasses" },
+            { botId: beta, slug: "beta-ops", avatar: "mascot:octo-ops:teal:wrench" },
+          ],
+        );
+
+        // Deleting the room referenced by mainRoomId clears mainRoomId while preserving avatar.
+        yield* groups.roomDelete({ roomId: room2.id });
+        const afterRoomDelete = yield* groups.get({ groupId });
+        assert.isUndefined(afterRoomDelete.group.mainRoomId);
+        assert.equal(afterRoomDelete.group.avatar, "mascot:dragon-forge:amber:crown");
+
+        // Setting mainRoomId to room1 then explicitly clearing both avatar and mainRoomId with null.
+        yield* groups.upsert({
+          id: groupId,
+          name: "Crew",
+          mainRoomId: room1.id,
+          homeProjectId: projectId,
+        });
+        const cleared = yield* groups.upsert({
+          id: groupId,
+          name: "Crew",
+          avatar: null,
+          mainRoomId: null,
+          homeProjectId: projectId,
+        });
+        assert.isUndefined(cleared.group.avatar);
+        assert.isUndefined(cleared.group.mainRoomId);
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect(
+  "parses @slug and @all mentions and auto-chains plain-text peer mentions with loop guards",
+  () =>
+    Effect.gen(function* () {
+      const projections = new Map<ThreadId, Record<string, unknown>>();
+      const { layer, captures } = makeLayer({
+        getThreadProjection: (threadId) =>
+          Effect.succeed(
+            projections.get(threadId) ?? {
+              id: threadId,
+              runs: [],
+              messages: [],
+              turnItems: [],
+              runtimeRequests: [],
+            },
+          ),
+      });
+      return yield* Effect.gen(function* () {
+        const groups = yield* BotGroupService.BotGroupService;
+        const store = yield* BotStore.BotStore;
+        const alpha = BotId.make("bot-chain-alpha");
+        const beta = BotId.make("bot-chain-beta");
+        yield* store.upsert({
+          ...botInput(alpha, "Alpha Reviewer"),
+          id: alpha,
+          slug: "alpha-rev",
+        });
+        yield* store.upsert({
+          ...botInput(beta, "Beta Ops"),
+          id: beta,
+          slug: "beta-ops",
+        });
+
+        const groupId = BotGroupId.make("group-natural-mentions");
+        yield* groups.upsert({
+          id: groupId,
+          name: "Ops Crew",
+          homeProjectId: projectId,
+          memberBotIds: [alpha, beta],
+          settings: { mentionOnly: true },
+        });
+        const { room } = yield* groups.roomUpsert({ groupId, name: "General" });
+
+        // @all in a mentionOnly room wakes all members up to BOT_GROUP_MAX_FANOUT.
+        const allSent = yield* groups.sendMessage({
+          roomId: room.id,
+          text: "@all quick standup check",
+          clientRequestId: "natural-all-1",
+        });
+        assert.deepEqual(allSent.message.targetBotIds, [alpha, beta]);
+
+        // @slug mention wakes only the matching member.
+        const slugSent = yield* groups.sendMessage({
+          roomId: room.id,
+          text: "Hey @alpha-rev please inspect the diff",
+          clientRequestId: "natural-slug-1",
+        });
+        assert.deepEqual(slugSent.message.mentionBotIds, [alpha]);
+        assert.deepEqual(slugSent.message.targetBotIds, [alpha]);
+        const alphaDelivery = slugSent.deliveries.find((d) => d.botId === alpha)!;
+        assert.isDefined(alphaDelivery.threadId);
+        const alphaRuns = (yield* store.listRuns({ botId: alpha, limit: 10 })).runs;
+        const alphaRun = alphaRuns.find((r) => r.groupMessageId === slugSent.message.id)!;
+
+        // Alpha finishes and mentions @beta-ops in plain text -> auto-chains to Beta.
+        const alphaRunId = RunId.make("orch-natural-alpha-1");
+        projections.set(alphaDelivery.threadId!, {
+          id: alphaDelivery.threadId!,
+          runs: [
+            {
+              id: alphaRunId,
+              ordinal: 1,
+              userMessageId: alphaRun.sourceMessageId,
+              status: "completed",
+            },
+          ],
+          messages: [],
+          turnItems: [
+            {
+              id: "item-natural-alpha-1",
+              runId: alphaRunId,
+              type: "assistant_message",
+              text: "Diff looks solid. @beta-ops please run the smoke check.",
+            },
+          ],
+          runtimeRequests: [],
+        });
+        const sendsBeforeChain = captures.sends.length + captures.launches.length;
+        yield* store.finishRun({
+          botId: alpha,
+          commandId: alphaRun.commandId,
+          status: "succeeded",
+          finishedAt: "2026-06-17T01:00:00.000Z",
+        });
+
+        const afterAlpha = yield* groups.messagesList({ roomId: room.id });
+        const alphaReply = afterAlpha.messages.find(
+          (m) =>
+            m.senderKind === "bot" &&
+            m.senderBotId === alpha &&
+            m.replyToMessageId === slugSent.message.id,
+        )!;
+        assert.isDefined(alphaReply);
+        assert.deepEqual(alphaReply.mentionBotIds, [beta]);
+        assert.deepEqual(alphaReply.targetBotIds, [beta]);
+        assert.equal(alphaReply.chainDepth, 1);
+        assert.isAbove(captures.sends.length + captures.launches.length, sendsBeforeChain);
+
+        // Beta finishes and mentions @alpha-rev back -> loop guard blocks re-waking Alpha.
+        const betaRuns = (yield* store.listRuns({ botId: beta, limit: 10 })).runs;
+        const betaRun = betaRuns.find((r) => r.groupMessageId === alphaReply.id)!;
+        assert.isDefined(betaRun);
+        assert.isDefined(betaRun.threadId);
+        const betaRunId = RunId.make("orch-natural-beta-1");
+        projections.set(betaRun.threadId!, {
+          id: betaRun.threadId!,
+          runs: [
+            {
+              id: betaRunId,
+              ordinal: 1,
+              userMessageId: betaRun.sourceMessageId,
+              status: "completed",
+            },
+          ],
+          messages: [],
+          turnItems: [
+            {
+              id: "item-natural-beta-1",
+              runId: betaRunId,
+              type: "assistant_message",
+              text: "Smoke check passed! Thanks @alpha-rev.",
+            },
+          ],
+          runtimeRequests: [],
+        });
+        const sendsBeforeBetaBackfill = captures.sends.length + captures.launches.length;
+        yield* store.finishRun({
+          botId: beta,
+          commandId: betaRun.commandId,
+          status: "succeeded",
+          finishedAt: "2026-06-17T01:01:00.000Z",
+        });
+
+        const afterBeta = yield* groups.messagesList({ roomId: room.id });
+        const betaReply = afterBeta.messages.find(
+          (m) =>
+            m.senderKind === "bot" &&
+            m.senderBotId === beta &&
+            m.replyToMessageId === alphaReply.id,
+        )!;
+        assert.isDefined(betaReply);
+        assert.deepEqual(betaReply.mentionBotIds, []);
+        assert.deepEqual(betaReply.targetBotIds, []);
+        assert.equal(captures.sends.length + captures.launches.length, sendsBeforeBetaBackfill);
       }).pipe(Effect.provide(layer));
     }),
 );

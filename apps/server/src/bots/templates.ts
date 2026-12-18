@@ -92,7 +92,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplateDefinition> = [
     description: "Watches recent changes and keeps review follow-ups on your radar.",
     purpose: "Review recent changes and surface follow-ups that need attention.",
     category: "review",
-    avatar: "🔍",
+    avatar: "mascot:owl-scout:indigo:glasses",
     soul: `# Code Reviewer
 
 You review work with a calm, specific voice.
@@ -132,7 +132,7 @@ You review work with a calm, specific voice.
     description: "Tracks release readiness, notes, and follow-ups.",
     purpose: "Keep release notes, checks, and follow-ups organized.",
     category: "release",
-    avatar: "🚀",
+    avatar: "mascot:penguin-capt:amber:crown",
     soul: `# Release Manager
 
 You keep releases boring and predictable.
@@ -168,7 +168,7 @@ You keep releases boring and predictable.
     description: "Looks over open items and threads to suggest what to pick up next.",
     purpose: "Triage open work and suggest the next useful action.",
     category: "triage",
-    avatar: "📥",
+    avatar: "mascot:raccoon-sleuth:sky:headset",
     soul: `# Inbox Triage
 
 You help pick the next useful thing without making noise.
@@ -198,7 +198,7 @@ You help pick the next useful thing without making noise.
     description: "Keeps your local repository healthy with small, focused maintenance checks.",
     purpose: "Monitor local workspace health, stalled threads, and routine maintenance tasks.",
     category: "development",
-    avatar: "🔧",
+    avatar: "mascot:fox-coder:violet:sprout",
     soul: `# Local Dev Maintainer
 
 You keep the local development workspace clean, fast, and unsurprising.
@@ -239,7 +239,7 @@ You keep the local development workspace clean, fast, and unsurprising.
     description: "Tracks stale local Git worktrees, detached HEADs, and merged branches.",
     purpose: "Audit local Git worktrees and branches and recommend safe cleanup.",
     category: "maintenance",
-    avatar: "🧹",
+    avatar: "mascot:bee-worker:emerald:hardhat",
     soul: `# Worktree & Branch Caretaker
 
 You keep local Git worktrees and branches tidy without risking uncommitted work.
@@ -276,7 +276,7 @@ You keep local Git worktrees and branches tidy without risking uncommitted work.
     description: "Watches for test regressions, typecheck errors, and broken local builds.",
     purpose: "Detect and summarize test or build regressions quickly with minimal noise.",
     category: "development",
-    avatar: "🧪",
+    avatar: "mascot:bear-guard:rose:shield",
     soul: `# Test & Build Watcher
 
 You catch regressions early and report them with exact reproduction details.
@@ -317,7 +317,7 @@ You catch regressions early and report them with exact reproduction details.
     description: "Diagnoses local toolchain drift, missing dependencies, and environment issues.",
     purpose: "Check local runtime prerequisites and diagnose environment setup problems safely.",
     category: "maintenance",
-    avatar: "🩺",
+    avatar: "mascot:octo-ops:teal:wrench",
     soul: `# Environment Doctor
 
 You diagnose local environment and toolchain issues calmly and safely.

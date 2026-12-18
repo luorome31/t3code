@@ -54,6 +54,7 @@ import {
   botGroupsForBot,
   botHomeFileCharCount,
   botHomeFileMaxChars,
+  resolveBotGroupMainRoom,
   botItemCanResume,
   botItemHandoffBotTargets,
   botItemHandoffInput,
@@ -1387,4 +1388,17 @@ it("computes cross-bot handoff compatibility symmetrically and allows replying t
   expect(botItemCanReply({ status: "needs_you" })).toBe(true);
   expect(botItemCanReply({ status: "done" })).toBe(false);
   expect(botItemCanReply({ status: "closed" })).toBe(false);
+});
+
+it("resolves a group's main room with fallback to the first available room", () => {
+  const room1 = { id: BotGroupRoomId.make("room-1"), name: "General" };
+  const room2 = { id: BotGroupRoomId.make("room-2"), name: "Triage" };
+
+  expect(resolveBotGroupMainRoom({ mainRoomId: room2.id }, [room1, room2])).toBe(room2);
+  expect(
+    resolveBotGroupMainRoom({ mainRoomId: BotGroupRoomId.make("room-deleted") }, [room1, room2]),
+  ).toBe(room1);
+  expect(resolveBotGroupMainRoom({}, [room1, room2])).toBe(room1);
+  expect(resolveBotGroupMainRoom(null, [room1, room2])).toBe(room1);
+  expect(resolveBotGroupMainRoom({ mainRoomId: room1.id }, [])).toBeNull();
 });

@@ -88,6 +88,7 @@ import {
 } from "./itemReplyRuntime.ts";
 import {
   formatBotGroupRoomPrompt,
+  parseBotGroupAllMention,
   parseBotGroupMentions,
   resolveBotGroupFollowUpPolicy,
 } from "./groupContext.ts";
@@ -1177,113 +1178,10 @@ const make = Effect.gen(function* () {
     return { text, ...(sourceRunId === undefined ? {} : { sourceRunId }) };
   };
 
-  const reconcileGroupRunReplies = Effect.fn("BotGroupService.reconcileGroupRunReplies")(function* (
-    roomId?: BotGroupRoomId,
-  ) {
-    yield* replyBackfillLocks.withLock(
-      roomId ?? "all",
-      Effect.gen(function* () {
-        const candidates = yield* groups.listRunsMissingReplyBackfill(roomId);
-        for (const candidate of candidates) {
-          if (emptyReplyRunIds.has(candidate.id)) continue;
-          const projection = yield* readThreadProjection(candidate.threadId);
-          if (projection === null) continue;
-          const answer = extractRunFinalAnswer(projection, candidate.sourceMessageId);
-          if (answer === null) {
-            if (emptyReplyRunIds.size >= 500) {
-              const oldest = emptyReplyRunIds.values().next().value;
-              if (oldest !== undefined) emptyReplyRunIds.delete(oldest);
-            }
-            emptyReplyRunIds.add(candidate.id);
-            continue;
-          }
-          const parent =
-            candidate.groupMessageId === undefined
-              ? null
-              : yield* groups
-                  .findMessage(candidate.groupMessageId)
-                  .pipe(Effect.orElseSucceed(() => null));
-          const replyToMessageId = parent?.id ?? candidate.groupMessageId;
-          const rootMessageId = parent?.rootMessageId ?? parent?.id ?? candidate.groupMessageId;
-          const chainDepth = parent === null ? 0 : parent.chainDepth;
-          const clientRequestId = `${BotGroupStore.BOT_RUN_REPLY_CLIENT_REQUEST_PREFIX}${candidate.id}`;
-          const messageId = BotGroupMessageId.make(
-            `bot-group-reply-${(yield* hashKey(clientRequestId)).slice(0, 32)}`,
-          );
-          yield* groups
-            .insertMessage({
-              id: messageId,
-              groupId: candidate.groupId,
-              roomId: candidate.roomId,
-              senderKind: "bot",
-              senderBotId: candidate.botId,
-              text: answer.text,
-              mentionBotIds: [],
-              targetBotIds: [],
-              clientRequestId,
-              ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
-              ...(rootMessageId === undefined ? {} : { rootMessageId }),
-              chainDepth,
-              sourceThreadId: candidate.threadId,
-              ...(answer.sourceRunId === undefined ? {} : { sourceRunId: answer.sourceRunId }),
-            })
-            .pipe(
-              Effect.catchCause((cause) =>
-                Effect.logDebug("Could not backfill a bot group reply message.", {
-                  botRunId: candidate.id,
-                  roomId: candidate.roomId,
-                  cause,
-                }),
-              ),
-            );
-        }
-      }),
-    );
+  const botSenderLabel = Effect.fn("BotGroupService.botSenderLabel")(function* (botId: BotId) {
+    const bot = yield* bots.find(botId);
+    return `bot ${bot?.name ?? botId}`;
   });
-
-  const messagesList = Effect.fn("BotGroupService.messagesList")(function* (
-    input: BotGroupMessageListInput,
-  ) {
-    yield* reconcileGroupRunReplies(input.roomId).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logDebug("Could not reconcile completed bot group replies.", {
-          roomId: input.roomId,
-          cause,
-        }),
-      ),
-    );
-    return yield* groups.listMessages(input);
-  });
-
-  const messagesSubscribe = (
-    input: BotGroupMessageListInput,
-  ): Stream.Stream<BotGroupMessageListResult, BotError> =>
-    Stream.unwrap(
-      Effect.gen(function* () {
-        const room = yield* groups.findRoom(input.roomId);
-        const messageChanges = groups.subscribeMessages(input).pipe(
-          Stream.drop(1),
-          Stream.map(() => undefined),
-        );
-        const runChanges = bots
-          .subscribeRuns({
-            ...(room === null ? {} : { groupId: room.groupId }),
-            limit: 1,
-          })
-          .pipe(
-            Stream.drop(1),
-            Stream.map(() => undefined),
-          );
-        return Stream.concat(
-          Stream.fromEffect(messagesList(input)),
-          Stream.merge(messageChanges, runChanges).pipe(
-            Stream.mapEffect(() => messagesList(input)),
-          ),
-        ).pipe(
-          Stream.changesWith((left: BotGroupMessageListResult, right) => Equal.equals(left, right)),
-        );
-      }),
-    );
 
   const dispatchTargets = Effect.fn("BotGroupService.dispatchTargets")(function* (
     input: {
@@ -1335,6 +1233,198 @@ const make = Effect.gen(function* () {
     }
     return deliveries;
   });
+
+  const reconcileGroupRunReplies = Effect.fn("BotGroupService.reconcileGroupRunReplies")(function* (
+    roomId?: BotGroupRoomId,
+  ) {
+    yield* replyBackfillLocks.withLock(
+      "all",
+      Effect.gen(function* () {
+        const candidates = yield* groups.listRunsMissingReplyBackfill(roomId);
+        for (const candidate of candidates) {
+          if (emptyReplyRunIds.has(candidate.id)) continue;
+          const projection = yield* readThreadProjection(candidate.threadId);
+          if (projection === null) continue;
+          const answer = extractRunFinalAnswer(projection, candidate.sourceMessageId);
+          if (answer === null) {
+            if (emptyReplyRunIds.size >= 500) {
+              const oldest = emptyReplyRunIds.values().next().value;
+              if (oldest !== undefined) emptyReplyRunIds.delete(oldest);
+            }
+            emptyReplyRunIds.add(candidate.id);
+            continue;
+          }
+          const parent =
+            candidate.groupMessageId === undefined
+              ? null
+              : yield* groups
+                  .findMessage(candidate.groupMessageId)
+                  .pipe(Effect.orElseSucceed(() => null));
+          const replyToMessageId = parent?.id ?? candidate.groupMessageId;
+          const clientRequestId = `${BotGroupStore.BOT_RUN_REPLY_CLIENT_REQUEST_PREFIX}${candidate.id}`;
+          const messageId = BotGroupMessageId.make(
+            `bot-group-reply-${(yield* hashKey(clientRequestId)).slice(0, 32)}`,
+          );
+          const rootMessageId =
+            parent?.rootMessageId ?? parent?.id ?? candidate.groupMessageId ?? messageId;
+          const chainDepth = parent === null ? 0 : parent.chainDepth;
+
+          const group = yield* groups
+            .findGroup(candidate.groupId)
+            .pipe(Effect.orElseSucceed(() => null));
+          const room = yield* groups
+            .findRoom(candidate.roomId)
+            .pipe(Effect.orElseSucceed(() => null));
+          const members =
+            group === null
+              ? []
+              : yield* groups
+                  .getGroupMembers(group.id)
+                  .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<BotGroupMember>));
+
+          let autoChainTargets: ReadonlyArray<BotId> = [];
+          const nextChainDepth = chainDepth + 1;
+          if (
+            group !== null &&
+            room !== null &&
+            members.length > 0 &&
+            nextChainDepth <= BOT_GROUP_MAX_CHAIN_DEPTH
+          ) {
+            const parsedPeers = parseBotGroupMentions(answer.text, members).filter(
+              (botId) => botId !== candidate.botId,
+            );
+            if (parsedPeers.length > 0) {
+              const enabled = yield* botsEnabled();
+              const stillMember = enabled
+                ? yield* groups
+                    .isMember(group.id, candidate.botId)
+                    .pipe(Effect.orElseSucceed(() => false))
+                : false;
+              if (stillMember) {
+                const chainSenders = yield* groups
+                  .chainSenderBotIds(rootMessageId)
+                  .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<BotId>));
+                const botMessagesInChain = yield* groups
+                  .countBotMessagesInChain(rootMessageId)
+                  .pipe(Effect.orElseSucceed(() => BOT_GROUP_MAX_BOT_MESSAGES_PER_CHAIN));
+                if (
+                  !chainSenders.includes(candidate.botId) &&
+                  botMessagesInChain < BOT_GROUP_MAX_BOT_MESSAGES_PER_CHAIN
+                ) {
+                  autoChainTargets = parsedPeers
+                    .filter(
+                      (target) => target !== candidate.botId && !chainSenders.includes(target),
+                    )
+                    .slice(0, BOT_GROUP_MAX_MENTION_TARGETS);
+                }
+              }
+            }
+          }
+
+          const inserted = yield* groups
+            .insertMessage({
+              id: messageId,
+              groupId: candidate.groupId,
+              roomId: candidate.roomId,
+              senderKind: "bot",
+              senderBotId: candidate.botId,
+              text: answer.text,
+              mentionBotIds: autoChainTargets,
+              targetBotIds: autoChainTargets,
+              clientRequestId,
+              ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
+              rootMessageId,
+              chainDepth: autoChainTargets.length > 0 ? nextChainDepth : chainDepth,
+              sourceThreadId: candidate.threadId,
+              ...(answer.sourceRunId === undefined ? {} : { sourceRunId: answer.sourceRunId }),
+            })
+            .pipe(
+              Effect.catchCause((cause) =>
+                Effect.logDebug("Could not backfill a bot group reply message.", {
+                  botRunId: candidate.id,
+                  roomId: candidate.roomId,
+                  cause,
+                }).pipe(Effect.as(null)),
+              ),
+            );
+
+          if (
+            inserted !== null &&
+            !inserted.replayed &&
+            autoChainTargets.length > 0 &&
+            group !== null &&
+            room !== null
+          ) {
+            const senderLabel = yield* botSenderLabel(candidate.botId);
+            yield* dispatchTargets({
+              group,
+              room,
+              members,
+              message: inserted.message,
+              targets: autoChainTargets,
+              senderLabel,
+              sourceKind: "mention",
+              sourceThreadId: candidate.threadId,
+              clientRequestId,
+            }).pipe(
+              Effect.catchCause((cause) =>
+                Effect.logDebug("Could not dispatch auto-chained bot group mention targets.", {
+                  botRunId: candidate.id,
+                  roomId: candidate.roomId,
+                  targets: autoChainTargets,
+                  cause,
+                }),
+              ),
+            );
+          }
+        }
+      }),
+    );
+  });
+
+  const messagesList = Effect.fn("BotGroupService.messagesList")(function* (
+    input: BotGroupMessageListInput,
+  ) {
+    yield* reconcileGroupRunReplies(input.roomId).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logDebug("Could not reconcile completed bot group replies.", {
+          roomId: input.roomId,
+          cause,
+        }),
+      ),
+    );
+    return yield* groups.listMessages(input);
+  });
+
+  const messagesSubscribe = (
+    input: BotGroupMessageListInput,
+  ): Stream.Stream<BotGroupMessageListResult, BotError> =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const room = yield* groups.findRoom(input.roomId);
+        const messageChanges = groups.subscribeMessages(input).pipe(
+          Stream.drop(1),
+          Stream.map(() => undefined),
+        );
+        const runChanges = bots
+          .subscribeRuns({
+            ...(room === null ? {} : { groupId: room.groupId }),
+            limit: 1,
+          })
+          .pipe(
+            Stream.drop(1),
+            Stream.map(() => undefined),
+          );
+        return Stream.concat(
+          Stream.fromEffect(messagesList(input)),
+          Stream.merge(messageChanges, runChanges).pipe(
+            Stream.mapEffect(() => messagesList(input)),
+          ),
+        ).pipe(
+          Stream.changesWith((left: BotGroupMessageListResult, right) => Equal.equals(left, right)),
+        );
+      }),
+    );
 
   const replayWithDispatch = Effect.fn("BotGroupService.replayWithDispatch")(function* (
     input: {
@@ -1416,13 +1506,15 @@ const make = Effect.gen(function* () {
           }
         }
         const parsedMentions = parseBotGroupMentions(input.text, members);
+        const mentionsAll = parseBotGroupAllMention(input.text);
         const mentionSet = new Set<BotId>(parsedMentions);
         for (const botId of input.mentionBotIds ?? []) mentionSet.add(botId);
         const mentionBotIds = members
           .map((member) => member.botId)
           .filter((botId) => mentionSet.has(botId));
-        const targets =
-          mentionBotIds.length > 0
+        const targets = mentionsAll
+          ? members.slice(0, BOT_GROUP_MAX_FANOUT).map((member) => member.botId)
+          : mentionBotIds.length > 0
             ? mentionBotIds
             : group.settings.mentionOnly
               ? []
@@ -1486,11 +1578,6 @@ const make = Effect.gen(function* () {
         return { message, deliveries } satisfies BotGroupMessageSendResult;
       }),
     );
-  });
-
-  const botSenderLabel = Effect.fn("BotGroupService.botSenderLabel")(function* (botId: BotId) {
-    const bot = yield* bots.find(botId);
-    return `bot ${bot?.name ?? botId}`;
   });
 
   const mentionFromBot = Effect.fn("BotGroupService.mentionFromBot")(function* (

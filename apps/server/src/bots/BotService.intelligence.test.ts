@@ -1431,7 +1431,7 @@ it.effect(
       });
       assert.equal(defaultAvatar.bot.name, "Worktree & Branch Caretaker");
       assert.equal(defaultAvatar.bot.slug, "wt-caretaker");
-      assert.equal(defaultAvatar.bot.avatar, "🧹");
+      assert.equal(defaultAvatar.bot.avatar, "mascot:bee-worker:emerald:hardhat");
       assert.lengthOf(defaultAvatar.createdTaskIds, 1);
       assert.equal(upserts[0]?.enabled, false);
 
