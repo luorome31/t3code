@@ -2476,3 +2476,84 @@ it.effect("refreshes worker context once after MEMORY.md update when resuming vi
     }).pipe(Effect.provide(layer));
   }),
 );
+
+it.effect(
+  "rotateHomeSession demotes the previous home thread to worker and clears homeThreadId",
+  () =>
+    Effect.gen(function* () {
+      const firstHomeThreadId = ThreadId.make("thread:home-session-1");
+      const secondHomeThreadId = ThreadId.make("thread:home-session-2");
+      const launches: Array<CapturedLaunch> = [];
+      const sends: Array<CapturedSend> = [];
+      const shell = {
+        current: null as ShellRecord | null,
+      };
+      const layer = testLayer({
+        launches,
+        sends,
+        shell,
+        firstThread: firstHomeThreadId,
+        nextThread: secondHomeThreadId,
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* BotService.BotService;
+        const store = yield* BotStore.BotStore;
+        yield* service.upsert(botInput);
+
+        // Rotating before any Home Chat exists is a safe no-op.
+        const beforeFirst = yield* service.rotateHomeSession({ botId });
+        assert.equal(beforeFirst.previousHomeThreadId, null);
+        assert.equal(beforeFirst.bot.homeThreadId, null);
+        assert.equal(beforeFirst.memoryUpkeepTriggered, false);
+
+        // First send creates the initial Home Chat.
+        const firstSend = yield* service.send({
+          botId,
+          text: "Start first home session",
+          clientRequestId: "rotate-send-1",
+        });
+        assert.equal(firstSend.threadId, firstHomeThreadId);
+        const assocBefore = yield* store.findThreadAssociation(firstHomeThreadId);
+        assert.equal(assocBefore?.kind, "home");
+
+        // Rotate Home Chat without memory distillation.
+        const rotated = yield* service.rotateHomeSession({
+          botId,
+          distillMemory: false,
+        });
+        assert.equal(rotated.previousHomeThreadId, firstHomeThreadId);
+        assert.equal(rotated.bot.homeThreadId, null);
+        assert.equal(rotated.memoryUpkeepTriggered, false);
+
+        const assocAfter = yield* store.findThreadAssociation(firstHomeThreadId);
+        assert.equal(assocAfter?.botId, botId);
+        assert.equal(assocAfter?.kind, "worker");
+
+        // Next send launches a brand-new Home Chat while keeping the old one as a worker chat.
+        const secondSend = yield* service.send({
+          botId,
+          text: "Start second home session",
+          clientRequestId: "rotate-send-2",
+        });
+        assert.equal(secondSend.threadId, secondHomeThreadId);
+        assert.equal(launches.length, 2);
+
+        const botAfterSecond = yield* store.find(botId);
+        assert.equal(botAfterSecond?.homeThreadId, secondHomeThreadId);
+        const secondAssoc = yield* store.findThreadAssociation(secondHomeThreadId);
+        assert.equal(secondAssoc?.kind, "home");
+
+        // Rotating with distillMemory: true runs best-effort memory upkeep before rotating.
+        const rotatedWithDistill = yield* service.rotateHomeSession({
+          botId,
+          distillMemory: true,
+        });
+        assert.equal(rotatedWithDistill.previousHomeThreadId, secondHomeThreadId);
+        assert.equal(rotatedWithDistill.bot.homeThreadId, null);
+        assert.equal(rotatedWithDistill.memoryUpkeepTriggered, true);
+        const secondAssocAfter = yield* store.findThreadAssociation(secondHomeThreadId);
+        assert.equal(secondAssocAfter?.kind, "worker");
+      }).pipe(Effect.provide(layer));
+    }),
+);

@@ -2058,6 +2058,12 @@ export function createServerEnvironmentAtoms<R, E>(
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
+    rotateBotHomeSession: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:rotate-home-session",
+      tag: WS_METHODS.botsRotateHomeSession,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
     mentionBot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:bots:mention",
       tag: WS_METHODS.botsMention,

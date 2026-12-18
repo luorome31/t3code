@@ -446,6 +446,20 @@ export const BotAgentSwitchResult = Schema.Struct({
 });
 export type BotAgentSwitchResult = typeof BotAgentSwitchResult.Type;
 
+export const BotRotateHomeSessionInput = Schema.Struct({
+  botId: BotId,
+  clientRequestId: Schema.optional(BotClientRequestId),
+  distillMemory: Schema.optional(Schema.Boolean),
+});
+export type BotRotateHomeSessionInput = typeof BotRotateHomeSessionInput.Type;
+
+export const BotRotateHomeSessionResult = Schema.Struct({
+  bot: Bot,
+  previousHomeThreadId: Schema.NullOr(ThreadId),
+  memoryUpkeepTriggered: Schema.Boolean,
+});
+export type BotRotateHomeSessionResult = typeof BotRotateHomeSessionResult.Type;
+
 export const BotRunSourceKind = Schema.Literals(["manual", "automation", "mention", "handoff"]);
 export type BotRunSourceKind = typeof BotRunSourceKind.Type;
 

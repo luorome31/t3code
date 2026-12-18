@@ -64,6 +64,8 @@ import {
   type BotMentionResult,
   type BotMentionServiceInput,
   type BotMutationResult,
+  type BotRotateHomeSessionInput,
+  type BotRotateHomeSessionResult,
   type BotRun,
   type BotRunId,
   type BotRunListInput,
@@ -398,6 +400,9 @@ export class BotService extends Context.Service<
       input: BotAgentSwitchServiceInput,
       options?: BotSendOptions,
     ) => Effect.Effect<BotAgentSwitchResult, BotError>;
+    readonly rotateHomeSession: (
+      input: BotRotateHomeSessionInput,
+    ) => Effect.Effect<BotRotateHomeSessionResult, BotError>;
     readonly listRuns: (input: BotRunListInput) => Effect.Effect<BotRunListResult, BotError>;
     readonly subscribeRuns: (input: BotRunListInput) => Stream.Stream<BotRunListResult, BotError>;
     readonly appendMemoryForThread: (
@@ -5709,6 +5714,53 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const rotateHomeSession = Effect.fn("BotService.rotateHomeSession")(function* (
+    input: BotRotateHomeSessionInput,
+  ) {
+    return yield* sendLocks.withLock(
+      input.botId,
+      Effect.gen(function* () {
+        if (!(yield* botsEnabled())) {
+          return yield* new BotError({ reason: "bots_disabled", botId: input.botId });
+        }
+        const bot = yield* store.find(input.botId);
+        if (bot === null) {
+          return yield* new BotError({ reason: "not_found", botId: input.botId });
+        }
+        const previousHomeThreadId = bot.homeThreadId ?? null;
+        let memoryUpkeepTriggered = false;
+        if (previousHomeThreadId !== null) {
+          if (input.distillMemory === true) {
+            const upkeepResult = yield* runUpkeep({ botId: bot.id }).pipe(
+              Effect.orElseSucceed(() => null),
+            );
+            memoryUpkeepTriggered = upkeepResult !== null;
+          }
+          const assoc = yield* store.findThreadAssociation(previousHomeThreadId);
+          if (assoc !== null && assoc.botId === bot.id && assoc.kind === "home") {
+            yield* store.recordThreadAssociation({
+              threadId: previousHomeThreadId,
+              botId: bot.id,
+              kind: "worker",
+              overwriteKind: true,
+              ...(assoc.contextHash ? { contextHash: assoc.contextHash } : {}),
+            });
+          }
+          yield* store.clearHomeThreadId(bot.id);
+        }
+        const updated = yield* store.find(bot.id);
+        if (updated === null) {
+          return yield* new BotError({ reason: "not_found", botId: input.botId });
+        }
+        return {
+          bot: updated,
+          previousHomeThreadId,
+          memoryUpkeepTriggered,
+        } satisfies BotRotateHomeSessionResult;
+      }),
+    );
+  });
+
   return BotService.of({
     list: store.list,
     get: store.get,
@@ -5722,6 +5774,7 @@ const make = Effect.gen(function* () {
     homeFileRevisions: store.listRevisions,
     send,
     switchAgent,
+    rotateHomeSession,
     listRuns: store.listRuns,
     subscribeRuns: store.subscribeRuns,
     appendMemoryForThread,

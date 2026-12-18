@@ -131,6 +131,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.botHomeFileRevisions]: AuthOrchestrationReadScope,
   [WS_METHODS.botsSend]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsSwitchAgent]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsRotateHomeSession]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsItemsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.botsItemUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsItemDelete]: AuthOrchestrationOperateScope,

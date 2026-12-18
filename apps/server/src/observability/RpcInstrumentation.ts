@@ -106,6 +106,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.botHomeFileRevisions]: "bots",
   [WS_METHODS.botsSend]: "bots",
   [WS_METHODS.botsSwitchAgent]: "bots",
+  [WS_METHODS.botsRotateHomeSession]: "bots",
   [WS_METHODS.botsItemsSubscribe]: "bots",
   [WS_METHODS.botsItemUpsert]: "bots",
   [WS_METHODS.botsItemDelete]: "bots",

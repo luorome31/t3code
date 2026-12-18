@@ -2438,6 +2438,7 @@ export const layerWsRpc = (
         [WS_METHODS.botHomeFileRevisions]: (input) => bots.homeFileRevisions(input),
         [WS_METHODS.botsSend]: (input) => bots.send(input),
         [WS_METHODS.botsSwitchAgent]: (input) => bots.switchAgent(input),
+        [WS_METHODS.botsRotateHomeSession]: (input) => bots.rotateHomeSession(input),
         [WS_METHODS.botsItemsSubscribe]: (input) => bots.subscribeItems(input),
         [WS_METHODS.botsItemUpsert]: (input) => bots.upsertItem(input),
         [WS_METHODS.botsItemDelete]: (input) => bots.deleteItem(input),

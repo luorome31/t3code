@@ -740,6 +740,7 @@ export class BotStore extends Context.Service<
       readonly sourceThreadId?: ThreadId | null;
       readonly groupId?: BotGroupId | null;
       readonly roomId?: BotGroupRoomId | null;
+      readonly overwriteKind?: boolean;
     }) => Effect.Effect<void, BotError>;
     readonly removeThreadAssociation: (threadId: ThreadId) => Effect.Effect<void, BotError>;
     readonly setHomeThread: (input: {
@@ -748,6 +749,7 @@ export class BotStore extends Context.Service<
       readonly contextHash?: string;
       readonly sourceThreadId?: ThreadId | null;
     }) => Effect.Effect<void, BotError>;
+    readonly clearHomeThreadId: (botId: BotId) => Effect.Effect<void, BotError>;
     readonly listItems: (input: BotItemListInput) => Effect.Effect<BotItemListResult, BotError>;
     readonly findItem: (itemId: BotItemId) => Effect.Effect<BotItem | null, BotError>;
     readonly subscribeItems: (
@@ -1940,8 +1942,10 @@ const make = Effect.gen(function* () {
       readonly sourceThreadId?: ThreadId | null;
       readonly groupId?: BotGroupId | null;
       readonly roomId?: BotGroupRoomId | null;
+      readonly overwriteKind?: boolean;
     }) {
       const now = iso(yield* DateTime.now);
+      const overwriteKindFlag = input.overwriteKind === true ? 1 : 0;
       yield* sql`
         INSERT INTO bot_threads (
           thread_id, bot_id, kind, context_hash, source_thread_id, group_id, room_id,
@@ -1955,6 +1959,7 @@ const make = Effect.gen(function* () {
         ON CONFLICT (thread_id) DO UPDATE SET
           bot_id = excluded.bot_id,
           kind = CASE
+            WHEN ${overwriteKindFlag} = 1 THEN excluded.kind
             WHEN bot_threads.bot_id = excluded.bot_id THEN bot_threads.kind
             ELSE excluded.kind
           END,
@@ -2055,6 +2060,19 @@ const make = Effect.gen(function* () {
       yield* notifyChanged;
     },
     (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const clearHomeThreadId = Effect.fn("BotStore.clearHomeThreadId")(
+    function* (botId: BotId) {
+      const now = iso(yield* DateTime.now);
+      yield* sql`
+        UPDATE bots
+        SET home_thread_id = NULL, updated_at = ${now}
+        WHERE bot_id = ${botId}
+      `;
+      yield* notifyChanged;
+    },
+    (effect, botId) => effect.pipe(Effect.mapError(mapBotError(botId))),
   );
 
   const toItem = Effect.fnUntraced(function* (row: BotItemRow) {
@@ -4470,6 +4488,7 @@ const make = Effect.gen(function* () {
     recordThreadAssociation,
     removeThreadAssociation,
     setHomeThread,
+    clearHomeThreadId,
     listItems,
     findItem,
     subscribeItems,

@@ -440,6 +440,8 @@ import {
   BotGroupUpsertInput,
   BotAgentSwitchInput,
   BotAgentSwitchResult,
+  BotRotateHomeSessionInput,
+  BotRotateHomeSessionResult,
   BotGetResult,
   BotHomeFile,
   BotHomeFileReadInput,
@@ -704,6 +706,7 @@ export const WS_METHODS = {
   botHomeFileRevisions: "bots.homeFile.revisions",
   botsSend: "bots.send",
   botsSwitchAgent: "bots.switchAgent",
+  botsRotateHomeSession: "bots.rotateHomeSession",
   botsItemsSubscribe: "bots.items.subscribe",
   botsItemUpsert: "bots.item.upsert",
   botsItemDelete: "bots.item.delete",
@@ -2404,6 +2407,12 @@ const WsBotsSwitchAgentRpc = Rpc.make(WS_METHODS.botsSwitchAgent, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsRotateHomeSessionRpc = Rpc.make(WS_METHODS.botsRotateHomeSession, {
+  payload: BotRotateHomeSessionInput,
+  success: BotRotateHomeSessionResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsBotsItemsSubscribeRpc = Rpc.make(WS_METHODS.botsItemsSubscribe, {
   payload: BotItemListInput,
   success: BotItemListResult,
@@ -2808,6 +2817,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotHomeFileRevisionsRpc,
   WsBotsSendRpc,
   WsBotsSwitchAgentRpc,
+  WsBotsRotateHomeSessionRpc,
   WsBotsItemsSubscribeRpc,
   WsBotsItemUpsertRpc,
   WsBotsItemDeleteRpc,
