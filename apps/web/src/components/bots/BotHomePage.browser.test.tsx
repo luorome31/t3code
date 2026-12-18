@@ -1204,9 +1204,15 @@ describe("BotHomePage", () => {
     await expect.element(reload).toBeVisible();
     await userEvent.click(reload);
     await vi.waitFor(() => expect(state.refresh).toHaveBeenCalled());
+    await expect.element(soulSection.getByText("Revision history")).not.toBeInTheDocument();
 
-    await expect.element(soulSection.getByText("Revision 1", { exact: true })).toBeVisible();
-    await userEvent.click(soulSection.getByRole("button", { name: "Restore" }).nth(1));
+    await userEvent.click(screen.getByRole("button", { name: "History", exact: true }));
+    const panel = screen.getByTestId("bot-right-panel");
+    await expect.element(panel.getByText("Revision 1", { exact: true })).toBeVisible();
+    await expect
+      .element(screen.getByRole("textbox", { name: /^Soul \(soul\.md\)/ }))
+      .not.toBeInTheDocument();
+    await userEvent.click(panel.getByRole("button", { name: "Restore" }).nth(1));
     await vi.waitFor(() =>
       expect(state.write).toHaveBeenLastCalledWith(expect.anything(), {
         environmentId,
@@ -1791,13 +1797,14 @@ describe("BotHomePage", () => {
     await using screen = await renderBotHomePage();
 
     const drawer = screen.getByTestId("bot-item-detail-drawer");
-    const replyInput = drawer.getByLabelText("Reply to item");
+    const footer = drawer.getByTestId("bot-item-detail-footer");
+    const replyInput = footer.getByLabelText("Reply to item");
     await userEvent.fill(replyInput, "Hold off until Friday");
-    await userEvent.click(drawer.getByRole("button", { name: "Send", exact: true }));
-    await expect.element(drawer.getByRole("alert")).toBeVisible();
+    await userEvent.click(footer.getByRole("button", { name: "Send", exact: true }));
+    await expect.element(footer.getByRole("alert")).toBeVisible();
     await expect.element(replyInput).toHaveValue("Hold off until Friday");
 
-    // Stale runtime request already renders interactive controls, so no bottom reply form is shown
+    // Stale runtime request renders interactive controls inside the pinned footer with no duplicate reply form
     state.items = [
       {
         ...state.items[0]!,
@@ -1809,9 +1816,38 @@ describe("BotHomePage", () => {
       },
     ];
     notifyQueryChange();
-    await expect.element(drawer.getByPlaceholder("Optional note or reply…")).toBeVisible();
+    await expect.element(footer.getByPlaceholder("Optional note or reply…")).toBeVisible();
     await expect
-      .element(drawer.getByPlaceholder("Reply in your own words…"))
+      .element(footer.getByPlaceholder("Reply in your own words…"))
+      .not.toBeInTheDocument();
+
+    // Open/in-progress items allow freeform follow-up with contextual placeholder
+    state.items = [
+      {
+        id: itemId,
+        botId,
+        title: "Confirm deployment",
+        body: "Working on rollout.",
+        status: "in_progress",
+        suggestedReplies: [],
+        assignee: "bot",
+        createdAt: "2026-09-17T04:00:00.000Z",
+        updatedAt: "2026-09-17T04:10:00.000Z",
+      },
+    ];
+    notifyQueryChange();
+    await expect.element(footer.getByPlaceholder("Send a follow-up to this item…")).toBeVisible();
+  });
+
+  it("shows skill list query errors instead of reporting a deleted skill", async () => {
+    setup({ tab: "files", file: "skill:review" });
+    state.skillsError = "Temporary RPC failure";
+    await using screen = await renderBotHomePage();
+
+    const panel = screen.getByTestId("bot-right-panel");
+    await expect.element(panel.getByRole("alert")).toHaveTextContent("Temporary RPC failure");
+    await expect
+      .element(panel.getByText("This skill is no longer available."))
       .not.toBeInTheDocument();
   });
 });

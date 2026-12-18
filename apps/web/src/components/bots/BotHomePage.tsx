@@ -365,6 +365,7 @@ export function BotHomePage() {
                 />
               ) : null}
               <BotRightPanel
+                key={botKey}
                 environmentId={environmentId}
                 bot={bot}
                 botKey={botKey}

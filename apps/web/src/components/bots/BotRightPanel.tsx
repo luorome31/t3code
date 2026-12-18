@@ -1,6 +1,7 @@
 import {
   botHomeFileCharCount,
   botItemApprovalReplyInput,
+  botItemCanReply,
   botItemCanResume,
   botItemHandoffBotTargets,
   botItemHandoffInput,
@@ -854,10 +855,20 @@ function BotItemDetailDrawer({
   }
 
   const terminal = botItemIsTerminal(item);
+  const canReply = botItemCanReply(item);
   const liveRequest = botItemHasLiveRuntimeRequest(item);
   const staleRequest = botItemHasStaleRuntimeRequest(item);
   const canResume = botItemCanResume(item);
   const suggestedReplies = botItemSuggestedReplies(item);
+  const showReplyForm = canReply && !liveRequest && !staleRequest;
+  const showSuggestedReplies =
+    !liveRequest && !staleRequest && canReply && suggestedReplies.length > 0;
+  const showFooter =
+    liveRequest || staleRequest || showSuggestedReplies || Boolean(actionError) || showReplyForm;
+  const replyPlaceholder =
+    item.status === "needs_you" || item.status === "waiting"
+      ? gt("Reply in your own words…")
+      : gt("Send a follow-up to this item…");
   const targetThreadId = botItemTargetThreadId(item, bot);
   const transitions = botItemStatusTransitions(item.status).filter(
     (nextStatus) =>
@@ -1035,89 +1046,96 @@ function BotItemDetailDrawer({
             ))}
           </ol>
         </section>
+      </div>
 
-        {liveRequest || staleRequest ? (
-          <BotItemInteractiveControls
-            environmentId={environmentId}
-            item={item}
-            targetThreadId={targetThreadId}
-            canOperate={canOperate}
-            busy={busy}
-            onTextReply={(text) => onTextReply(item, text)}
-            onApprovalReply={(decision, text) => onApprovalReply(item, decision, text)}
-            onUserInputReply={(answers) => onUserInputReply(item, answers)}
-            onResume={(text) => onResume(item, text)}
-          />
-        ) : suggestedReplies.length > 0 ? (
-          <div className="space-y-1.5 rounded-md border border-border/60 bg-muted/20 p-2.5">
-            <p className="text-2xs font-medium text-muted-foreground">
-              <T>Suggested replies</T>
+      {showFooter ? (
+        <div
+          data-testid="bot-item-detail-footer"
+          className="mt-auto max-h-[45%] shrink-0 space-y-2 overflow-y-auto border-t border-border/60 bg-background/60 p-2.5"
+        >
+          {liveRequest || staleRequest ? (
+            <BotItemInteractiveControls
+              environmentId={environmentId}
+              item={item}
+              targetThreadId={targetThreadId}
+              canOperate={canOperate}
+              busy={busy}
+              onTextReply={(text) => onTextReply(item, text)}
+              onApprovalReply={(decision, text) => onApprovalReply(item, decision, text)}
+              onUserInputReply={(answers) => onUserInputReply(item, answers)}
+              onResume={(text) => onResume(item, text)}
+            />
+          ) : showSuggestedReplies ? (
+            <div className="space-y-1.5 rounded-md border border-border/60 bg-muted/20 p-2.5">
+              <p className="text-2xs font-medium text-muted-foreground">
+                <T>Suggested replies</T>
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {suggestedReplies.map((reply) => (
+                  <Button
+                    key={reply}
+                    size="xs"
+                    variant="outline"
+                    disabled={!canOperate || busy}
+                    onClick={() => void onTextReply(item, reply)}
+                  >
+                    {reply}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {actionError ? (
+            <p className="text-xs text-destructive" role="alert">
+              {actionError}
             </p>
-            <div className="flex flex-wrap gap-1.5">
-              {suggestedReplies.map((reply) => (
+          ) : null}
+
+          {showReplyForm ? (
+            <form
+              className="flex items-center gap-1.5"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void submitReplyDraft();
+              }}
+            >
+              <div className="min-w-0 flex-1">
+                <Input
+                  size="sm"
+                  disabled={!canOperate || busy}
+                  value={replyDraft}
+                  placeholder={replyPlaceholder}
+                  aria-label={gt("Reply to item")}
+                  onChange={(event) => setReplyDraft(event.target.value)}
+                />
+              </div>
+              {replyDraft.trim().length === 0 &&
+              canResume &&
+              (item.status === "waiting" || item.status === "needs_you") ? (
                 <Button
-                  key={reply}
+                  type="button"
                   size="xs"
                   variant="outline"
                   disabled={!canOperate || busy}
-                  onClick={() => void onTextReply(item, reply)}
+                  onClick={() => onResume(item)}
                 >
-                  {reply}
+                  <PlayIcon className="size-3" />
+                  <T>Resume</T>
                 </Button>
-              ))}
-            </div>
-          </div>
-        ) : null}
-
-        {actionError ? (
-          <p className="text-xs text-destructive" role="alert">
-            {actionError}
-          </p>
-        ) : null}
-      </div>
-
-      {!terminal && !liveRequest && !staleRequest ? (
-        <form
-          className="mt-auto flex shrink-0 items-center gap-1.5 border-t border-border/60 bg-background/60 p-2.5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submitReplyDraft();
-          }}
-        >
-          <div className="min-w-0 flex-1">
-            <Input
-              size="sm"
-              disabled={!canOperate || busy}
-              value={replyDraft}
-              placeholder={gt("Reply in your own words…")}
-              aria-label={gt("Reply to item")}
-              onChange={(event) => setReplyDraft(event.target.value)}
-            />
-          </div>
-          {replyDraft.trim().length === 0 &&
-          canResume &&
-          (item.status === "waiting" || item.status === "needs_you") ? (
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={!canOperate || busy}
-              onClick={() => onResume(item)}
-            >
-              <PlayIcon className="size-3" />
-              <T>Resume</T>
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              size="xs"
-              disabled={!canOperate || busy || replyDraft.trim().length === 0}
-            >
-              <SendIcon className="size-3" />
-              <T>Send</T>
-            </Button>
-          )}
-        </form>
+              ) : (
+                <Button
+                  type="submit"
+                  size="xs"
+                  disabled={!canOperate || busy || replyDraft.trim().length === 0}
+                >
+                  <SendIcon className="size-3" />
+                  <T>Send</T>
+                </Button>
+              )}
+            </form>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
@@ -1417,7 +1435,8 @@ function BotRightPanelFilesTab({
                 bot={bot}
                 skillName={selectedFileId.slice("skill:".length)}
                 skills={skills}
-                skillsLoaded={skillsQuery.data !== null || Boolean(skillsQuery.error)}
+                skillsLoaded={skillsQuery.data !== null}
+                skillsError={skillsQuery.error}
                 onSkillsChanged={() => skillsQuery.refresh()}
                 onSelectSoul={() => onSelectFile("soul")}
                 onDeleted={() => {
@@ -1489,7 +1508,7 @@ function BotHomeFileReadFirstViewer({
   const gt = useGT();
   const messages = useMessages();
   const locale = useLocale();
-  const [editing, setEditing] = useState(false);
+  const [viewMode, setViewMode] = useState<"read" | "edit" | "history">("read");
   const fileQuery = useEnvironmentQuery(
     serverEnvironment.botHomeFile({ environmentId, input: { botId, kind } }),
     messages,
@@ -1498,19 +1517,33 @@ function BotHomeFileReadFirstViewer({
   const filename = kind === "soul" ? "SOUL.md" : "MEMORY.md";
   const numberFormat = new Intl.NumberFormat(locale);
 
-  if (editing) {
+  if (viewMode !== "read") {
     return (
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-xs font-medium text-foreground">{filename}</span>
-          <Button size="xs" variant="outline" onClick={() => setEditing(false)}>
-            <T>Done</T>
-          </Button>
+          <div className="flex items-center gap-1">
+            {viewMode === "edit" ? (
+              <Button size="xs" variant="ghost" onClick={() => setViewMode("history")}>
+                <HistoryIcon className="size-3" />
+                <T>History</T>
+              </Button>
+            ) : (
+              <Button size="xs" variant="ghost" onClick={() => setViewMode("edit")}>
+                <PencilIcon className="size-3" />
+                <T>Edit</T>
+              </Button>
+            )}
+            <Button size="xs" variant="outline" onClick={() => setViewMode("read")}>
+              <T>Done</T>
+            </Button>
+          </div>
         </div>
         <BotHomeFileEditor
           environmentId={environmentId}
           botId={botId}
           kind={kind}
+          mode={viewMode}
           onSaved={onSaved}
         />
       </div>
@@ -1536,11 +1569,11 @@ function BotHomeFileReadFirstViewer({
           ) : null}
         </div>
         <div className="flex items-center gap-1">
-          <Button size="xs" variant="outline" onClick={() => setEditing(true)}>
+          <Button size="xs" variant="outline" onClick={() => setViewMode("edit")}>
             <PencilIcon className="size-3" />
             <T>Edit</T>
           </Button>
-          <Button size="xs" variant="ghost" onClick={() => setEditing(true)}>
+          <Button size="xs" variant="ghost" onClick={() => setViewMode("history")}>
             <HistoryIcon className="size-3" />
             <T>History</T>
           </Button>
@@ -1574,6 +1607,7 @@ function BotSkillReadFirstViewer({
   skillName,
   skills,
   skillsLoaded,
+  skillsError,
   onSkillsChanged,
   onSelectSoul,
   onDeleted,
@@ -1583,6 +1617,7 @@ function BotSkillReadFirstViewer({
   readonly skillName: string;
   readonly skills: ReadonlyArray<BotSkillSummary>;
   readonly skillsLoaded: boolean;
+  readonly skillsError: string | null;
   readonly onSkillsChanged: () => void;
   readonly onSelectSoul: () => void;
   readonly onDeleted: () => void;
@@ -1638,6 +1673,14 @@ function BotSkillReadFirstViewer({
     }
     onDeleted();
   };
+
+  if (skillsError) {
+    return (
+      <p className="text-xs text-destructive" role="alert">
+        {skillsError}
+      </p>
+    );
+  }
 
   if (!summary) {
     if (!skillsLoaded) {
