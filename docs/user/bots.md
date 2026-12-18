@@ -41,20 +41,29 @@ Bot threads live under their Bot rather than in your ordinary **Active**,
 long-lived conversation that stays open permanently and is never settled or
 archived.
 
-Open a bot from the sidebar or **Settings → Bots** to access its four tabs:
+Open a bot from the sidebar or **Settings → Bots** to open its persistent center
+**Chat** alongside the collapsible **Bot panel** (or switch between tabs on
+mobile):
 
-- **Home** — quick task send bar (or a **Give it a first job** onboarding prompt
-  for brand-new bots), progressive **Items** filters (**Active**, **Planned**,
-  **Closed**), **Suggestions** with 1-click **Look around**, and **Automations**.
-- **Chat** — the bot's persistent Home Chat and worker threads. Whenever active
-  items or running workers exist, a live **Active Dispatch Strip** appears above
-  the chat with direct links to each item or worker thread.
-- **Soul & memory** — `soul.md` and `memory.md` editors with revision history
-  and restore, plus the filterable **Decisions & memory log** tracking
-  approvals, replies, memory and soul revisions, and handoffs with direct thread
-  links.
-- **Settings** — model/runtime controls, busy follow-up policy, Look around,
-  Memory upkeep, Skills, Tool policy, run history, and edit/import actions.
+- **Chat** — the bot's persistent Home Chat (or a **Give it a first job**
+  onboarding prompt for brand-new bots). Whenever active items or running
+  workers exist, a live **Active Dispatch Strip** appears above the chat with
+  direct links to each item or worker thread.
+- **Home** — progressive **Items** filters (**Active**, **Planned**,
+  **Closed**), **Suggestions** with 1-click **Look around**, and an item
+  drill-down drawer with the chronological **Activity & decisions** timeline,
+  approval/input controls, worker diff links, and an inline reply composer.
+- **Automations** — scheduled tasks, **Look around**, and **Memory upkeep**
+  (with proposal review and **Undo last upkeep**).
+- **Chats** — searchable directory of the bot's home chat, worker and mention
+  threads, scheduled runs, and run history. When you open a worker thread to
+  inspect its conversation or diff, an ownership banner at the top links back to
+  the owning bot and item.
+- **Files** — virtual folder browser for `SOUL.md`, `MEMORY.md`,
+  `skills/*/SKILL.md` (read-first preview with edit and revision history
+  controls), the **Decisions & activity log**, and **Bot configuration**
+  (model/runtime controls, busy follow-up policy, skills, tool policy, and
+  edit/import actions).
 
 ## Mentioning bots in threads
 
@@ -99,7 +108,7 @@ shared rooms.
   of skipping the missed run.
 - **Look around** — a scheduled, server-enforced read-only check that inspects
   recent local bot context and produces **Suggestions**. Review suggestions on
-  the bot's Overview tab to edit, dismiss, or convert them into a tracked item
+  the bot's **Home** tab to edit, dismiss, or convert them into a tracked item
   or a new thread.
 - **Memory upkeep** — periodically checks whether `memory.md` should be
   consolidated. You can preview proposed changes before applying them (with
@@ -107,7 +116,7 @@ shared rooms.
 
 ## Tool policy boundaries
 
-Under **Configure → Skills & tools**, you can override a bot's **Tool policy**
+Under **Files → Bot configuration**, you can override a bot's **Tool policy**
 to enable read-only mode or deny specific capability groups.
 
 Tool policy is enforced across **T3 built-in MCP tools** (`tools/list`,
