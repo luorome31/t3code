@@ -1,5 +1,6 @@
 import {
   botItemApprovalReplyInput,
+  botItemCanReply,
   botItemCanResume,
   botItemHandoffBotTargets,
   botItemHandoffInput,
@@ -539,12 +540,17 @@ export function BotItemsSection({
 
     const busy = busyKey === `item:${selectedItem.id}` || busyKey === "new-item";
     const terminal = selectedItem.status === "done" || selectedItem.status === "closed";
+    const canReply = botItemCanReply(selectedItem);
     const hasLiveRequest = botItemHasLiveRuntimeRequest(selectedItem);
     const hasStaleRequest = botItemHasStaleRuntimeRequest(selectedItem);
     const canResumeItem = botItemCanResume(selectedItem);
     const targetThreadId = botItemTargetThreadId(selectedItem, bot);
     const suggestedReplies =
-      hasLiveRequest || hasStaleRequest ? [] : botItemSuggestedReplies(selectedItem);
+      !canReply || hasLiveRequest || hasStaleRequest ? [] : botItemSuggestedReplies(selectedItem);
+    const replyPlaceholder =
+      selectedItem.status === "needs_you" || selectedItem.status === "waiting"
+        ? gt("Reply in your own words…")
+        : gt("Send a follow-up to this item…");
     const handoffTargets = hasLiveRequest ? [] : botItemHandoffTargets(selectedItem);
     const effectiveProjectId =
       (selectedItem.sourceThreadId
@@ -858,14 +864,14 @@ export function BotItemsSection({
           </SettingsSection>
         ) : null}
 
-        {!terminal && !hasLiveRequest ? (
+        {canReply && !hasLiveRequest ? (
           <SettingsSection title={gt("Reply")}>
             <View className="gap-2.5 px-4 py-3">
               <AppTextInput
                 accessibilityLabel={gt("Reply to item")}
                 value={itemReplyDraft}
                 editable={canOperate && !busy && busyKey === null}
-                placeholder={gt("Reply in your own words…")}
+                placeholder={replyPlaceholder}
                 onChangeText={(value) =>
                   setReplyDrafts((current) => ({ ...current, [selectedItem.id]: value }))
                 }

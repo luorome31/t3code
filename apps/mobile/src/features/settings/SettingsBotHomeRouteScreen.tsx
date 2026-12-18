@@ -899,7 +899,8 @@ function BotFilesTab({
           botId={bot.id}
           skillName={selectedFileId.slice("skill:".length)}
           skills={skills}
-          skillsLoaded={skillsQuery.data !== null || Boolean(skillsQuery.error)}
+          skillsLoaded={skillsQuery.data !== null}
+          skillsError={skillsQuery.error}
           onSkillsChanged={() => skillsQuery.refresh()}
           onSelectSoul={() => onSelectFile("soul")}
           onDeleted={() => {
@@ -954,7 +955,7 @@ function BotHomeFileReadFirstViewer({
 }) {
   const gt = useGT();
   const locale = useLocale();
-  const [mode, setMode] = useState<"read" | "edit">("read");
+  const [viewMode, setViewMode] = useState<"read" | "edit" | "history">("read");
   const fileQuery = useEnvironmentQuery(
     serverEnvironment.botHomeFile({ environmentId, input: { botId, kind } }),
   );
@@ -962,13 +963,15 @@ function BotHomeFileReadFirstViewer({
   const filename = kind === "soul" ? "SOUL.md" : "MEMORY.md";
   const numberFormat = new Intl.NumberFormat(locale);
 
-  if (mode === "edit") {
+  if (viewMode !== "read") {
     return (
       <BotHomeFileEditor
         environmentId={environmentId}
         botId={botId}
         kind={kind}
-        onDone={() => setMode("read")}
+        mode={viewMode}
+        onSwitchMode={(next) => setViewMode(next)}
+        onDone={() => setViewMode("read")}
         onSaved={onSaved}
       />
     );
@@ -986,8 +989,8 @@ function BotHomeFileReadFirstViewer({
               : gt("Loading file…")}
           </Text>
           <View className="flex-row gap-2">
-            <Button size="compact" label={gt("Edit")} onPress={() => setMode("edit")} />
-            <Button size="compact" label={gt("History")} onPress={() => setMode("edit")} />
+            <Button size="compact" label={gt("Edit")} onPress={() => setViewMode("edit")} />
+            <Button size="compact" label={gt("History")} onPress={() => setViewMode("history")} />
           </View>
         </View>
         {fileQuery.error ? (
@@ -1014,6 +1017,7 @@ function BotSkillReadFirstViewer({
   skillName,
   skills,
   skillsLoaded,
+  skillsError,
   onSkillsChanged,
   onSelectSoul,
   onDeleted,
@@ -1023,6 +1027,7 @@ function BotSkillReadFirstViewer({
   readonly skillName: string;
   readonly skills: ReadonlyArray<BotSkillSummary>;
   readonly skillsLoaded: boolean;
+  readonly skillsError: string | null;
   readonly onSkillsChanged: () => void;
   readonly onSelectSoul: () => void;
   readonly onDeleted: () => void;
@@ -1118,6 +1123,16 @@ function BotSkillReadFirstViewer({
   };
 
   const skillPath = `skills/${skillName}/SKILL.md`;
+
+  if (skillsError) {
+    return (
+      <SettingsSection title={skillPath}>
+        <View className="gap-3 px-4 py-3">
+          <Notice tone="danger" message={skillsError} />
+        </View>
+      </SettingsSection>
+    );
+  }
 
   if (!summary) {
     return (
@@ -1274,12 +1289,16 @@ function BotHomeFileEditor({
   environmentId,
   botId,
   kind,
+  mode = "edit",
+  onSwitchMode,
   onDone,
   onSaved,
 }: {
   readonly environmentId: EnvironmentId;
   readonly botId: BotId;
   readonly kind: BotHomeFileKind;
+  readonly mode?: "edit" | "history" | undefined;
+  readonly onSwitchMode?: ((mode: "edit" | "history") => void) | undefined;
   readonly onDone?: (() => void) | undefined;
   readonly onSaved?: (() => void) | undefined;
 }) {
@@ -1295,7 +1314,18 @@ function BotHomeFileEditor({
   return (
     <SettingsSection title={m(FILE_TITLES[kind])}>
       {onDone ? (
-        <View className="flex-row justify-end border-b border-border-subtle px-4 py-2">
+        <View className="flex-row justify-end gap-2 border-b border-border-subtle px-4 py-2">
+          {onSwitchMode ? (
+            mode === "edit" ? (
+              <Button
+                size="compact"
+                label={gt("History")}
+                onPress={() => onSwitchMode("history")}
+              />
+            ) : (
+              <Button size="compact" label={gt("Edit")} onPress={() => onSwitchMode("edit")} />
+            )
+          ) : null}
           <Button size="compact" label={gt("Done")} onPress={onDone} />
         </View>
       ) : null}
@@ -1311,6 +1341,7 @@ function BotHomeFileEditor({
           environmentId={environmentId}
           botId={botId}
           kind={kind}
+          mode={mode}
           file={file}
           revisions={revisionsQuery.data?.revisions}
           revisionsError={revisionsQuery.error}
@@ -1329,6 +1360,7 @@ function BotHomeFileEditorBody({
   environmentId,
   botId,
   kind,
+  mode,
   file,
   revisions,
   revisionsError,
@@ -1338,6 +1370,7 @@ function BotHomeFileEditorBody({
   readonly environmentId: EnvironmentId;
   readonly botId: BotId;
   readonly kind: BotHomeFileKind;
+  readonly mode: "edit" | "history";
   readonly file: BotHomeFile;
   readonly revisions: ReadonlyArray<BotHomeFileRevision> | undefined;
   readonly revisionsError: string | null;
@@ -1401,45 +1434,49 @@ function BotHomeFileEditorBody({
 
   return (
     <>
-      <View className="gap-2 px-4 py-3">
-        <Text className="self-end text-sm text-foreground-muted">
-          {`${numberFormat.format(saveState.count)} / ${numberFormat.format(saveState.limit)}`}
-        </Text>
-        <AppTextInput
-          accessibilityLabel={m(FILE_TITLES[kind])}
-          value={draft}
-          editable={canWrite && !busy}
-          onChangeText={setDraft}
-          multiline
-          textAlignVertical="top"
-          className="min-h-40"
-        />
-        {saveState.overLimit ? (
-          <Text className="text-sm text-danger-foreground">
-            {gt("This file is over its {limit}-character limit.", {
-              limit: numberFormat.format(saveState.limit),
-            })}
-          </Text>
-        ) : null}
-        {!canWrite ? (
-          <Text className="text-sm text-foreground-muted">
-            <T>You don't have permission to edit this file.</T>
-          </Text>
-        ) : null}
-      </View>
-      <View className="flex-row items-center justify-between gap-3 border-t border-border-subtle px-4 py-3">
-        <Text className="text-sm text-foreground-muted">
-          {gt("Revision {revision}", { revision: file.revision })}
-        </Text>
-        <Button
-          size="compact"
-          tone="primary"
-          label={busy ? gt("Saving…") : gt("Save")}
-          loading={busy}
-          disabled={!saveState.canSave}
-          onPress={() => void writeContent(draft)}
-        />
-      </View>
+      {mode === "edit" ? (
+        <>
+          <View className="gap-2 px-4 py-3">
+            <Text className="self-end text-sm text-foreground-muted">
+              {`${numberFormat.format(saveState.count)} / ${numberFormat.format(saveState.limit)}`}
+            </Text>
+            <AppTextInput
+              accessibilityLabel={m(FILE_TITLES[kind])}
+              value={draft}
+              editable={canWrite && !busy}
+              onChangeText={setDraft}
+              multiline
+              textAlignVertical="top"
+              className="min-h-40"
+            />
+            {saveState.overLimit ? (
+              <Text className="text-sm text-danger-foreground">
+                {gt("This file is over its {limit}-character limit.", {
+                  limit: numberFormat.format(saveState.limit),
+                })}
+              </Text>
+            ) : null}
+            {!canWrite ? (
+              <Text className="text-sm text-foreground-muted">
+                <T>You don't have permission to edit this file.</T>
+              </Text>
+            ) : null}
+          </View>
+          <View className="flex-row items-center justify-between gap-3 border-t border-border-subtle px-4 py-3">
+            <Text className="text-sm text-foreground-muted">
+              {gt("Revision {revision}", { revision: file.revision })}
+            </Text>
+            <Button
+              size="compact"
+              tone="primary"
+              label={busy ? gt("Saving…") : gt("Save")}
+              loading={busy}
+              disabled={!saveState.canSave}
+              onPress={() => void writeContent(draft)}
+            />
+          </View>
+        </>
+      ) : null}
       {error ? (
         <View className="gap-2 border-t border-border-subtle px-4 py-3">
           <Text className="text-sm text-danger-foreground">{error}</Text>
@@ -1457,45 +1494,50 @@ function BotHomeFileEditorBody({
           ) : null}
         </View>
       ) : null}
-      <View className="gap-3 border-t border-border-subtle px-4 py-3">
-        <Text className="text-sm text-foreground-muted">
-          <T>Revision history</T>
-        </Text>
-        {revisionsError ? (
-          <Text className="text-sm text-danger-foreground">{revisionsError}</Text>
-        ) : revisions === undefined ? (
+      {mode === "history" ? (
+        <View className="gap-3 border-t border-border-subtle px-4 py-3">
           <Text className="text-sm text-foreground-muted">
-            <T>Loading revisions…</T>
+            <T>Revision history</T>
           </Text>
-        ) : revisionsToShow.length === 0 ? (
-          <Text className="text-sm text-foreground-muted">
-            <T>No saved revisions yet.</T>
-          </Text>
-        ) : (
-          revisionsToShow.map((revision) => {
-            const isCurrent = revision.revision === file.revision;
-            return (
-              <View key={revision.revision} className="flex-row items-center justify-between gap-3">
-                <View className="min-w-0 flex-1 gap-0.5">
-                  <Text className="text-base text-foreground">
-                    {gt("Revision {revision}", { revision: revision.revision })}
-                    {isCurrent ? ` · ${gt("Current")}` : ""}
-                  </Text>
-                  <Text className="text-sm text-foreground-muted">
-                    {`${m(REVISION_SOURCE_LABELS[revision.source])} · ${dateFormat.format(new Date(revision.createdAt))}`}
-                  </Text>
+          {revisionsError ? (
+            <Text className="text-sm text-danger-foreground">{revisionsError}</Text>
+          ) : revisions === undefined ? (
+            <Text className="text-sm text-foreground-muted">
+              <T>Loading revisions…</T>
+            </Text>
+          ) : revisionsToShow.length === 0 ? (
+            <Text className="text-sm text-foreground-muted">
+              <T>No saved revisions yet.</T>
+            </Text>
+          ) : (
+            revisionsToShow.map((revision) => {
+              const isCurrent = revision.revision === file.revision;
+              return (
+                <View
+                  key={revision.revision}
+                  className="flex-row items-center justify-between gap-3"
+                >
+                  <View className="min-w-0 flex-1 gap-0.5">
+                    <Text className="text-base text-foreground">
+                      {gt("Revision {revision}", { revision: revision.revision })}
+                      {isCurrent ? ` · ${gt("Current")}` : ""}
+                    </Text>
+                    <Text className="text-sm text-foreground-muted">
+                      {`${m(REVISION_SOURCE_LABELS[revision.source])} · ${dateFormat.format(new Date(revision.createdAt))}`}
+                    </Text>
+                  </View>
+                  <Button
+                    size="compact"
+                    label={gt("Restore")}
+                    disabled={busy || !canWrite || isCurrent}
+                    onPress={() => void writeContent(revision.content)}
+                  />
                 </View>
-                <Button
-                  size="compact"
-                  label={gt("Restore")}
-                  disabled={busy || !canWrite || isCurrent}
-                  onPress={() => void writeContent(revision.content)}
-                />
-              </View>
-            );
-          })
-        )}
-      </View>
+              );
+            })
+          )}
+        </View>
+      ) : null}
     </>
   );
 }
