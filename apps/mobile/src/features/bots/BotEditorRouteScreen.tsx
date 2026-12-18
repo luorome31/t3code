@@ -43,6 +43,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useWorkspaceEnvironments } from "../../state/workspace";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { BotAvatarBadge } from "./BotAvatarBadge";
+import { BotAvatarPickerSection } from "./BotAvatarPickerSection";
 import {
   availableBotModelChoices,
   botAutomationImpactSummary,
@@ -60,7 +61,6 @@ import {
   type BotWorkspaceMode,
 } from "./botEditor.logic";
 import {
-  BOT_AVATAR_PRESETS,
   botRuntimeModeDescription,
   botRuntimeModeLabel,
   botSlugValidationMessage,
@@ -509,7 +509,16 @@ function BotEditorForm({
         <SettingsSection title={gt("Identity")}>
           <View className="gap-3 px-4 py-3">
             <View className="flex-row items-center gap-3">
-              <BotAvatarBadge avatar={effectiveDraft.avatar || null} size="lg" />
+              <BotAvatarBadge
+                bot={
+                  existingBot ?? {
+                    name: effectiveDraft.name.trim() || undefined,
+                    slug: normalizedSlug || undefined,
+                  }
+                }
+                avatar={effectiveDraft.avatar || null}
+                size="lg"
+              />
               <View className="min-w-0 flex-1 gap-0.5">
                 <Text className="text-base font-t3-semibold text-foreground" numberOfLines={1}>
                   {effectiveDraft.name.trim() || gt("New bot")}
@@ -730,54 +739,17 @@ function BotEditorForm({
                   ) : null}
                 </View>
 
-                <View className="gap-2">
-                  <View className="flex-row items-center justify-between">
-                    <Text className="text-sm text-foreground-muted">
-                      <T>Avatar (optional)</T>
-                    </Text>
-                    {effectiveDraft.avatar.trim().length > 0 ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={busy}
-                        onPress={() => setDraft((current) => ({ ...current, avatar: "" }))}
-                      >
-                        <Text className="text-xs font-t3-medium text-foreground-muted">
-                          <T>Clear</T>
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                  <View className="flex-row flex-wrap gap-2">
-                    {BOT_AVATAR_PRESETS.map((preset) => {
-                      const selected = effectiveDraft.avatar.trim() === preset;
-                      return (
-                        <Pressable
-                          key={preset}
-                          accessibilityRole="button"
-                          accessibilityLabel={gt("Avatar {preset}", { preset })}
-                          disabled={busy}
-                          onPress={() => setDraft((current) => ({ ...current, avatar: preset }))}
-                          className={
-                            selected
-                              ? "h-9 w-9 items-center justify-center rounded-xl border border-primary bg-primary/10"
-                              : "h-9 w-9 items-center justify-center rounded-xl border border-border-subtle bg-subtle"
-                          }
-                        >
-                          <Text className="text-base">{preset}</Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                  <AppTextInput
-                    accessibilityLabel={gt("Bot avatar")}
-                    value={effectiveDraft.avatar}
-                    editable={!busy}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    placeholder={gt("Emoji, initials, or image URL")}
-                    onChangeText={(avatar) => setDraft((current) => ({ ...current, avatar }))}
-                  />
-                </View>
+                <BotAvatarPickerSection
+                  value={effectiveDraft.avatar}
+                  bot={
+                    existingBot ?? {
+                      name: effectiveDraft.name.trim() || undefined,
+                      slug: normalizedSlug || undefined,
+                    }
+                  }
+                  disabled={busy}
+                  onChange={(avatar) => setDraft((current) => ({ ...current, avatar }))}
+                />
               </View>
             </SettingsSection>
 

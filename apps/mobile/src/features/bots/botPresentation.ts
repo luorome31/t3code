@@ -1,12 +1,19 @@
-import type { Bot, BotFollowUpPolicy, BotSettings, RuntimeMode } from "@t3tools/contracts";
+import {
+  BOT_AVATAR_MAX_CHARS,
+  type Bot,
+  type BotFollowUpPolicy,
+  type BotSettings,
+  type RuntimeMode,
+} from "@t3tools/contracts";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 
+export { BOT_AVATAR_MAX_CHARS };
+
 export const MOBILE_DEFAULT_BOT_FOLLOW_UP_POLICY: BotFollowUpPolicy = "steer";
 
 export const BOT_SLUG_MAX_CHARS = 64;
-export const BOT_AVATAR_MAX_CHARS = 256;
 
 const BOT_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 

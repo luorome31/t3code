@@ -1,4 +1,8 @@
-import { botGroupMemberExecutionStates, botGroupMemberNameMap } from "@t3tools/client-runtime/bots";
+import {
+  botGroupMemberExecutionStates,
+  botGroupMemberNameMap,
+  resolveBotGroupMainRoom,
+} from "@t3tools/client-runtime/bots";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   scheduledTaskMissedRunGraceSupported,
@@ -45,6 +49,8 @@ import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { BotAvatarBadge, BotGroupAvatarBadge } from "../bots/BotAvatarBadge";
+import { readBotAvatar, readBotSlug } from "../bots/botPresentation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { BotGroupAutomationsSection } from "./BotGroupAutomationsSection";
 import type { BotGroupRoutes } from "./botGroupRoutes";
@@ -154,6 +160,13 @@ function BotGroupWorkspace({
   const canSendMessage = useAtomValue(
     serverEnvironment.botsGroupMessageSend.permissionAtom(environmentId),
   );
+  const canUpsertGroup = useAtomValue(
+    serverEnvironment.botsGroupUpsert.permissionAtom(environmentId),
+  );
+  const upsertGroupCommand = useAtomCommand(serverEnvironment.botsGroupUpsert, {
+    label: "bot group upsert",
+    reportFailure: false,
+  });
   const removeMemberCommand = useAtomCommand(serverEnvironment.botsGroupMemberRemove, {
     label: "bot group member remove",
     reportFailure: false,
@@ -192,10 +205,30 @@ function BotGroupWorkspace({
   const group = groupData?.group ?? null;
   const members = groupData?.members ?? [];
   const roomViews = roomsQuery.data?.rooms ?? [];
-  const selectedRoomView =
-    roomViews.find((view) => view.room.id === selectedRoomKey) ?? roomViews[0] ?? null;
-  const selectedRoom = selectedRoomView?.room ?? null;
   const rooms = roomViews.map((view) => view.room);
+  const mainRoom = resolveBotGroupMainRoom(group, rooms);
+  const selectedRoomView =
+    roomViews.find((view) => view.room.id === selectedRoomKey) ??
+    (mainRoom ? roomViews.find((view) => view.room.id === mainRoom.id) : undefined) ??
+    roomViews[0] ??
+    null;
+  const selectedRoom = selectedRoomView?.room ?? null;
+  const allBots = botsQuery.data?.bots ?? [];
+  const botById = new Map(allBots.map((bot) => [bot.id, bot]));
+  const memberPreviews = members.map((member) => {
+    const bot = botById.get(member.botId);
+    return {
+      id: member.botId,
+      botId: member.botId,
+      name: member.name,
+      slug: bot ? readBotSlug(bot) : null,
+      avatar: member.avatar ?? (bot ? readBotAvatar(bot) : null),
+    };
+  });
+  const memberSlug = (botId: BotId): string | null => {
+    const bot = botById.get(botId);
+    return bot ? readBotSlug(bot) : null;
+  };
   const messagesQuery = useEnvironmentQuery(
     tab === "room" && selectedRoom
       ? serverEnvironment.botsGroupMessagesSubscribe({
@@ -356,6 +389,46 @@ function BotGroupWorkspace({
     setComposerError(null);
   };
 
+  const setMainRoom = async (room: BotGroupRoom) => {
+    if (
+      roomBusyId !== null ||
+      !group ||
+      !canUpsertGroup ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    ) {
+      return;
+    }
+    setRoomBusyId(room.id);
+    setRoomError(null);
+    const result = await upsertGroupCommand({
+      environmentId,
+      input: {
+        id: group.id,
+        name: group.name,
+        homeProjectId: group.homeProjectId,
+        memberBotIds: [...group.memberBotIds],
+        settings: {
+          mentionOnly: group.settings.mentionOnly,
+          quietByDefault: group.settings.quietByDefault,
+          followUpPolicy: group.settings.followUpPolicy ?? null,
+        },
+        mainRoomId: room.id,
+      },
+    });
+    setRoomBusyId(null);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      setRoomError(describeFailure(squashAtomCommandFailure(result), m));
+    }
+  };
+
+  const toggleAllExplicitMentions = () => {
+    sendRequestId.current = null;
+    setComposerError(null);
+    const allSelected =
+      members.length > 0 && members.every((member) => explicitMentionIds.includes(member.botId));
+    setExplicitMentionIds(allSelected ? [] : members.map((member) => member.botId));
+  };
+
   const toggleExplicitMention = (botId: BotId) => {
     sendRequestId.current = null;
     setComposerError(null);
@@ -431,6 +504,33 @@ function BotGroupWorkspace({
           </Text>
         ) : (
           <>
+            <SettingsSection>
+              <View className="flex-row items-center justify-between gap-3 px-4 py-3">
+                <View className="min-w-0 flex-1 flex-row items-center gap-3">
+                  <BotGroupAvatarBadge group={group} members={memberPreviews} size="lg" />
+                  <View className="min-w-0 flex-1 gap-0.5">
+                    <Text className="text-base font-t3-semibold text-foreground" numberOfLines={1}>
+                      {group.name}
+                    </Text>
+                    <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+                      {gt("{count} members", { count: members.length })}
+                    </Text>
+                  </View>
+                </View>
+                <Button
+                  size="compact"
+                  label={gt("Edit group")}
+                  accessibilityLabel={gt("Edit {name}", { name: group.name })}
+                  disabled={!canUpsertGroup}
+                  onPress={() =>
+                    navigation.navigate("SettingsBotGroupEdit", {
+                      environmentId,
+                      groupId: group.id,
+                    })
+                  }
+                />
+              </View>
+            </SettingsSection>
             <SegmentedControl
               variant="card"
               options={[
@@ -496,16 +596,39 @@ function BotGroupWorkspace({
                   ) : (
                     members.map((member) => {
                       const status = stateByMember.get(member.botId)?.status ?? "idle";
+                      const bot = botById.get(member.botId);
+                      const slug = bot ? readBotSlug(bot) : null;
                       return (
                         <View
                           key={member.botId}
                           className="flex-row items-center justify-between gap-2 border-t border-border-subtle px-4 py-3"
                         >
-                          <View className="min-w-0 flex-1 gap-0.5">
-                            <Text className="text-base text-foreground">{member.name}</Text>
-                            <Text className="text-sm text-foreground-muted">
-                              {m(GROUP_MEMBER_STATUS_LABELS[status])}
-                            </Text>
+                          <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
+                            <BotAvatarBadge
+                              bot={bot ?? { id: member.botId, name: member.name }}
+                              avatar={member.avatar ?? (bot ? readBotAvatar(bot) : null)}
+                              size="sm"
+                              status={
+                                status === "needs_you"
+                                  ? "needs_you"
+                                  : status === "running"
+                                    ? "running"
+                                    : null
+                              }
+                            />
+                            <View className="min-w-0 flex-1 gap-0.5">
+                              <View className="flex-row flex-wrap items-center gap-1.5">
+                                <Text className="text-base text-foreground">{member.name}</Text>
+                                {slug ? (
+                                  <Text className="text-xs text-foreground-muted">
+                                    {`@${slug}`}
+                                  </Text>
+                                ) : null}
+                              </View>
+                              <Text className="text-sm text-foreground-muted">
+                                {m(GROUP_MEMBER_STATUS_LABELS[status])}
+                              </Text>
+                            </View>
                           </View>
                           <Button
                             size="compact"
@@ -546,18 +669,41 @@ function BotGroupWorkspace({
                     </Text>
                   ) : (
                     <>
-                      <View className="flex-row flex-wrap gap-2 border-t border-border-subtle px-4 py-3">
-                        {roomViews.map((view) => (
-                          <SettingsChoiceChip
-                            key={view.room.id}
-                            label={view.room.name}
-                            selected={selectedRoom?.id === view.room.id}
-                            onPress={() => selectRoom(view.room.id)}
-                          />
-                        ))}
+                      <View className="flex-row flex-wrap items-center gap-2 border-t border-border-subtle px-4 py-3">
+                        {roomViews.map((view) => {
+                          const isMain = mainRoom?.id === view.room.id;
+                          return (
+                            <View key={view.room.id} className="flex-row items-center gap-1">
+                              <SettingsChoiceChip
+                                label={view.room.name}
+                                selected={selectedRoom?.id === view.room.id}
+                                onPress={() => selectRoom(view.room.id)}
+                              />
+                              {isMain ? (
+                                <View className="rounded-full bg-primary/15 px-2 py-0.5">
+                                  <Text className="text-2xs font-t3-medium text-primary">
+                                    <T>Main</T>
+                                  </Text>
+                                </View>
+                              ) : null}
+                            </View>
+                          );
+                        })}
                       </View>
                       {selectedRoom ? (
                         <View className="flex-row flex-wrap gap-2 border-t border-border-subtle px-4 py-3">
+                          {mainRoom?.id !== selectedRoom.id && canUpsertGroup ? (
+                            <Button
+                              size="compact"
+                              label={gt("Set as main chat")}
+                              accessibilityLabel={gt("Set {name} as main chat", {
+                                name: selectedRoom.name,
+                              })}
+                              disabled={roomBusyId !== null}
+                              loading={roomBusyId === selectedRoom.id}
+                              onPress={() => void setMainRoom(selectedRoom)}
+                            />
+                          ) : null}
                           <Button
                             size="compact"
                             label={gt("Edit room")}
@@ -657,11 +803,22 @@ function BotGroupWorkspace({
                             message.deliveries && message.deliveries.length > 0
                               ? message.deliveries
                               : (deliveriesByMessage[message.id] ?? []);
+                          const senderBot = message.senderBotId
+                            ? botById.get(message.senderBotId)
+                            : undefined;
+                          const senderMember = message.senderBotId
+                            ? members.find((entry) => entry.botId === message.senderBotId)
+                            : undefined;
+                          const senderSlug = message.senderBotId
+                            ? memberSlug(message.senderBotId)
+                            : null;
                           const sender =
                             message.senderKind === "user"
                               ? gt("You")
                               : message.senderBotId
-                                ? `@${memberName(message.senderBotId)}`
+                                ? senderSlug
+                                  ? `@${senderSlug}`
+                                  : `@${memberName(message.senderBotId)}`
                                 : gt("Bot");
                           const targetOnlyIds = message.targetBotIds.filter(
                             (id) => !message.mentionBotIds.includes(id),
@@ -681,6 +838,21 @@ function BotGroupWorkspace({
                             >
                               <View className="flex-row items-center justify-between gap-2">
                                 <View className="flex-row flex-wrap items-center gap-1.5">
+                                  {message.senderKind === "bot" && message.senderBotId ? (
+                                    <BotAvatarBadge
+                                      bot={
+                                        senderBot ?? {
+                                          id: message.senderBotId,
+                                          name: memberName(message.senderBotId),
+                                        }
+                                      }
+                                      avatar={
+                                        senderMember?.avatar ??
+                                        (senderBot ? readBotAvatar(senderBot) : null)
+                                      }
+                                      size="xs"
+                                    />
+                                  ) : null}
                                   <Text className="text-sm font-t3-medium text-foreground">
                                     {sender}
                                   </Text>
@@ -770,15 +942,28 @@ function BotGroupWorkspace({
                       <View className="gap-2 border-t border-border-subtle px-4 py-3">
                         {members.length > 0 ? (
                           <View className="flex-row flex-wrap gap-2">
-                            {members.map((member) => (
+                            {members.length > 1 ? (
                               <SettingsChoiceChip
-                                key={member.botId}
-                                label={`@${member.name}`}
-                                selected={explicitMentionIds.includes(member.botId)}
+                                label={gt("@all")}
+                                selected={members.every((member) =>
+                                  explicitMentionIds.includes(member.botId),
+                                )}
                                 disabled={sending}
-                                onPress={() => toggleExplicitMention(member.botId)}
+                                onPress={toggleAllExplicitMentions}
                               />
-                            ))}
+                            ) : null}
+                            {members.map((member) => {
+                              const slug = memberSlug(member.botId);
+                              return (
+                                <SettingsChoiceChip
+                                  key={member.botId}
+                                  label={`@${slug ?? member.name}`}
+                                  selected={explicitMentionIds.includes(member.botId)}
+                                  disabled={sending}
+                                  onPress={() => toggleExplicitMention(member.botId)}
+                                />
+                              );
+                            })}
                           </View>
                         ) : null}
                         <AppTextInput

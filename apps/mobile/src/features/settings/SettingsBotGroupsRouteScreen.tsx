@@ -33,6 +33,9 @@ import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { BotGroupAvatarBadge } from "../bots/BotAvatarBadge";
+import { BotAvatarPickerSection } from "../bots/BotAvatarPickerSection";
+import { readBotAvatar, readBotSlug } from "../bots/botPresentation";
 import type { BotGroupRoutes } from "./botGroupRoutes";
 import {
   GROUP_FOLLOW_UP_POLICY_DESCRIPTIONS,
@@ -247,6 +250,15 @@ function EnvironmentGroups({
         ) : (
           groups.map((group) => {
             const names = memberNames(group);
+            const memberPreviews = group.memberBotIds.map((id) => {
+              const bot = bots.find((entry) => entry.id === id);
+              return {
+                id,
+                name: bot?.name ?? id,
+                slug: bot ? readBotSlug(bot) : null,
+                avatar: bot ? readBotAvatar(bot) : null,
+              };
+            });
             const settingsSummary = [
               gt("Home: {project}", { project: projectName(group.homeProjectId) }),
               gt("{count} members", { count: group.memberBotIds.length }),
@@ -262,14 +274,17 @@ function EnvironmentGroups({
               .join(" · ");
             return (
               <View key={group.id} className="gap-3 border-t border-border-subtle px-4 py-3">
-                <View className="gap-1">
-                  <Text className="text-base font-t3-medium text-foreground">{group.name}</Text>
-                  <Text className="text-sm text-foreground-muted">
-                    {gt("Members: {members}", {
-                      members: names.length > 0 ? names.join(", ") : gt("No member bots"),
-                    })}
-                  </Text>
-                  <Text className="text-sm text-foreground-muted">{settingsSummary}</Text>
+                <View className="flex-row items-start gap-3">
+                  <BotGroupAvatarBadge group={group} members={memberPreviews} size="md" />
+                  <View className="min-w-0 flex-1 gap-1">
+                    <Text className="text-base font-t3-medium text-foreground">{group.name}</Text>
+                    <Text className="text-sm text-foreground-muted">
+                      {gt("Members: {members}", {
+                        members: names.length > 0 ? names.join(", ") : gt("No member bots"),
+                      })}
+                    </Text>
+                    <Text className="text-sm text-foreground-muted">{settingsSummary}</Text>
+                  </View>
                 </View>
                 <View className="flex-row flex-wrap gap-2">
                   <Button
@@ -506,6 +521,29 @@ function BotGroupEditor({
             placeholder={gt("e.g. Launch crew")}
             onChangeText={(name) => updateDraft({ name })}
           />
+          <View className="mt-2">
+            <BotAvatarPickerSection
+              value={draft.avatar ?? ""}
+              group={{
+                id: group?.id,
+                name: draft.name.trim() || group?.name || "bot-group",
+                avatar: draft.avatar ?? null,
+              }}
+              groupMembers={draft.memberBotIds.map((id) => {
+                const bot = bots.find((entry) => entry.id === id);
+                return {
+                  id,
+                  name: bot?.name ?? id,
+                  slug: bot ? readBotSlug(bot) : null,
+                  avatar: bot ? readBotAvatar(bot) : null,
+                };
+              })}
+              allowCompositeReset
+              disabled={disabled}
+              inputAccessibilityLabel={gt("Group avatar")}
+              onChange={(avatar) => updateDraft({ avatar })}
+            />
+          </View>
           <Text className="mt-2 text-sm text-foreground-muted">
             <T>Home project</T>
           </Text>

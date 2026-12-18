@@ -1755,7 +1755,11 @@ function ThreadDetailBody(
                     />
                     {workerBotOwnership !== null ? (
                       <View className="flex-row items-center gap-2 px-4 pb-2">
-                        <BotAvatarBadge avatar={readBotAvatar(workerBotOwnership.bot)} size="sm" />
+                        <BotAvatarBadge
+                          bot={workerBotOwnership.bot}
+                          avatar={readBotAvatar(workerBotOwnership.bot)}
+                          size="sm"
+                        />
                         <Text
                           className="min-w-0 flex-1 text-xs text-foreground-muted"
                           numberOfLines={1}

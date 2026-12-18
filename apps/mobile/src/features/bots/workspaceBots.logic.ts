@@ -15,6 +15,8 @@ import { hasUnseenRunFailure } from "@t3tools/client-runtime/state/thread-settle
 import type {
   Bot,
   BotGroup,
+  BotGroupItem,
+  BotId,
   BotItem,
   BotRun,
   BotThreadAssociation,
@@ -37,11 +39,25 @@ export interface WorkspaceBotRowModel {
   readonly workerCount: number;
 }
 
+export interface WorkspaceBotGroupMemberPreview {
+  readonly id: BotId;
+  readonly name: string;
+  readonly slug: string | null;
+  readonly avatar: string | null;
+}
+
+export interface WorkspaceBotGroupRowModel {
+  readonly environmentId: EnvironmentId;
+  readonly group: BotGroup;
+  readonly members: ReadonlyArray<WorkspaceBotGroupMemberPreview>;
+  readonly needsYouCount: number;
+}
+
 export interface WorkspaceBotEnvironmentSection {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly bots: ReadonlyArray<WorkspaceBotRowModel>;
-  readonly groups: ReadonlyArray<BotGroup>;
+  readonly groups: ReadonlyArray<WorkspaceBotGroupRowModel>;
   readonly inboxNeedsYou: ReadonlyArray<BotInboxNeedsYouEntry>;
   readonly totalNeedsYou: number;
   readonly totalOpenItems: number;
@@ -57,6 +73,7 @@ export interface WorkspaceBotEnvironmentSnapshot {
   readonly items: ReadonlyArray<BotItem>;
   readonly runs: ReadonlyArray<BotRun>;
   readonly groups: ReadonlyArray<BotGroup>;
+  readonly groupItems?: ReadonlyArray<BotGroupItem> | undefined;
 }
 
 /**
@@ -156,13 +173,41 @@ export function buildWorkspaceBotEnvironmentSections(input: {
       nativePendingThreadIds,
     });
 
+    const botById = new Map(snapshot.bots.map((bot) => [bot.id, bot]));
+    const groupItems = snapshot.groupItems ?? [];
+    const groupRows: WorkspaceBotGroupRowModel[] = visibleGroups
+      .map((group) => ({
+        environmentId: snapshot.environmentId,
+        group,
+        members: group.memberBotIds.map((botId) => {
+          const memberBot = botById.get(botId);
+          return {
+            id: botId,
+            name: memberBot?.name ?? botId,
+            slug: memberBot ? readBotSlug(memberBot) : null,
+            avatar: memberBot ? readBotAvatar(memberBot) : null,
+          };
+        }),
+        needsYouCount: groupItems.filter(
+          (item) => item.groupId === group.id && item.status === "needs_you",
+        ).length,
+      }))
+      .slice()
+      .sort(
+        (left, right) =>
+          right.needsYouCount - left.needsYouCount ||
+          left.group.name.localeCompare(right.group.name),
+      );
+
     sections.push({
       environmentId: snapshot.environmentId,
       environmentLabel: snapshot.environmentLabel,
       bots: botRows,
-      groups: visibleGroups,
+      groups: groupRows,
       inboxNeedsYou,
-      totalNeedsYou: botRows.reduce((sum, row) => sum + row.itemCounts.needsYou, 0),
+      totalNeedsYou:
+        botRows.reduce((sum, row) => sum + row.itemCounts.needsYou, 0) +
+        groupRows.reduce((sum, row) => sum + row.needsYouCount, 0),
       totalOpenItems: botRows.reduce((sum, row) => sum + row.itemCounts.open, 0),
       totalWorkers: botRows.reduce((sum, row) => sum + row.workerCount, 0),
     });

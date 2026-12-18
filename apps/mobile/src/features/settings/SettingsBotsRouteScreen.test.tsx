@@ -41,8 +41,18 @@ const { Children, mocks } = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
+  Image: () => null,
+  useColorScheme: () => "light",
   View: Children,
 }));
+vi.mock("react-native-svg", () => ({
+  Svg: Children,
+  Circle: () => null,
+  Ellipse: () => null,
+  Rect: () => null,
+  Path: () => null,
+}));
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ navigate: mocks.navigate }),
 }));

@@ -36,6 +36,7 @@ const { Children, inputs, mocks } = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   Image: () => null,
+  useColorScheme: () => "light",
   Pressable: ({
     children,
     onPress,
@@ -57,6 +58,13 @@ vi.mock("react-native", () => ({
     </button>
   ),
   View: Children,
+}));
+vi.mock("react-native-svg", () => ({
+  Svg: Children,
+  Circle: () => null,
+  Ellipse: () => null,
+  Rect: () => null,
+  Path: () => null,
 }));
 vi.mock("@react-navigation/native", () => ({
   StackActions: {

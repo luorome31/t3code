@@ -29,6 +29,8 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { BotAvatarBadge } from "../bots/BotAvatarBadge";
+import { readBotAvatar } from "../bots/botPresentation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { SettingsSection } from "../settings/components/SettingsSection";
 
@@ -192,6 +194,7 @@ export function ThreadBotMentionRouteScreen({
                 return (
                   <View key={bot.id} className="border-t border-border-subtle">
                     <ListRow
+                      leading={<BotAvatarBadge bot={bot} avatar={readBotAvatar(bot)} size="sm" />}
                       label={scopeSuffix ? `${bot.name} · ${scopeSuffix}` : bot.name}
                       description={bot.purpose}
                       selected={selectedBotId === bot.id}

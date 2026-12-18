@@ -487,7 +487,7 @@ function BotWorkHeaderCard(props: {
     <SettingsSection>
       <View className="gap-3 px-4 py-3.5">
         <View className="flex-row items-start gap-3">
-          <BotAvatarBadge avatar={props.avatar} size="lg" />
+          <BotAvatarBadge bot={props.bot} avatar={props.avatar} size="lg" />
           <View className="min-w-0 flex-1 gap-1">
             <View className="flex-row flex-wrap items-center gap-1.5">
               <Text className="text-lg font-t3-semibold text-foreground">{props.bot.name}</Text>

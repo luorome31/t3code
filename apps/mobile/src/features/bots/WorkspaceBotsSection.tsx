@@ -13,11 +13,12 @@ import { cn } from "../../lib/cn";
 import { serverEnvironment } from "../../state/server";
 import { useWorkspaceEnvironments } from "../../state/workspace";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { BotAvatarBadge } from "./BotAvatarBadge";
+import { BotAvatarBadge, BotGroupAvatarBadge } from "./BotAvatarBadge";
 import {
   buildWorkspaceBotEnvironmentSections,
   type WorkspaceBotEnvironmentSection,
   type WorkspaceBotEnvironmentSnapshot,
+  type WorkspaceBotGroupRowModel,
   type WorkspaceBotRowModel,
 } from "./workspaceBots.logic";
 
@@ -415,38 +416,20 @@ export function WorkspaceBotsSection(props: {
               ) : null}
 
               {section.groups.length > 0 ? (
-                <View className="border-t border-border-subtle px-3 py-2">
-                  <View className="flex-row flex-wrap items-center gap-1.5">
-                    {section.groups.map((group) => (
-                      <Pressable
-                        key={group.id}
-                        accessibilityRole="button"
-                        onPress={() =>
-                          navigation.navigate("SettingsBotGroupWorkspace", {
-                            environmentId: section.environmentId,
-                            groupId: group.id,
-                          })
-                        }
-                        className="flex-row items-center gap-1 rounded-full bg-subtle px-2.5 py-1 active:opacity-70"
-                      >
-                        <SymbolView
-                          name="person.2"
-                          size={11}
-                          tintColorClassName="accent-foreground-muted"
-                          type="monochrome"
-                        />
-                        <Text
-                          className="max-w-36 text-xs font-t3-medium text-foreground"
-                          numberOfLines={1}
-                        >
-                          {group.name}
-                        </Text>
-                        <Text className="text-2xs tabular-nums text-foreground-muted">
-                          {group.memberBotIds.length}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
+                <View className="border-t border-border-subtle">
+                  {section.groups.map((groupRow, index) => (
+                    <WorkspaceBotGroupRow
+                      key={`${groupRow.environmentId}:${groupRow.group.id}`}
+                      row={groupRow}
+                      showTopDivider={index > 0}
+                      onOpenGroup={() =>
+                        navigation.navigate("SettingsBotGroupWorkspace", {
+                          environmentId: groupRow.environmentId,
+                          groupId: groupRow.group.id,
+                        })
+                      }
+                    />
+                  ))}
                 </View>
               ) : null}
             </View>
@@ -489,7 +472,12 @@ function WorkspaceBotRow(props: {
           onPress={props.onOpenHome}
           className="min-w-0 flex-1 flex-row items-center gap-2.5 active:opacity-70"
         >
-          <BotAvatarBadge avatar={row.avatar} size="md" />
+          <BotAvatarBadge
+            bot={row.bot}
+            avatar={row.avatar}
+            size="md"
+            status={row.itemCounts.needsYou > 0 ? "needs_you" : activeCount > 0 ? "running" : null}
+          />
           <View className="min-w-0 flex-1">
             <View className="flex-row items-center gap-1.5">
               <Text className="shrink text-sm font-t3-semibold text-foreground" numberOfLines={1}>
@@ -586,6 +574,74 @@ function WorkspaceBotRow(props: {
           ))}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+function WorkspaceBotGroupRow(props: {
+  readonly row: WorkspaceBotGroupRowModel;
+  readonly showTopDivider: boolean;
+  readonly onOpenGroup: () => void;
+}) {
+  const gt = useGT();
+  const { row } = props;
+  const memberPreviewNames = row.members
+    .slice(0, 3)
+    .map((member) => member.name)
+    .join(", ");
+  const subtitle =
+    row.members.length === 0
+      ? gt("No members yet")
+      : row.members.length > 3
+        ? gt("{names} +{extra}", {
+            names: memberPreviewNames,
+            extra: row.members.length - 3,
+          })
+        : memberPreviewNames;
+
+  return (
+    <View className={props.showTopDivider ? "border-t border-border-subtle" : undefined}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={row.group.name}
+        onPress={props.onOpenGroup}
+        className="flex-row items-center gap-2.5 px-3 py-2.5 active:opacity-70"
+      >
+        <BotGroupAvatarBadge
+          group={row.group}
+          members={row.members}
+          size="md"
+          status={row.needsYouCount > 0 ? "needs_you" : null}
+        />
+        <View className="min-w-0 flex-1">
+          <View className="flex-row items-center gap-1.5">
+            <Text className="shrink text-sm font-t3-semibold text-foreground" numberOfLines={1}>
+              {row.group.name}
+            </Text>
+            <View className="rounded-full bg-subtle px-1.5 py-0.5">
+              <Text className="text-2xs font-t3-medium text-foreground-muted">
+                <T>Group</T>
+              </Text>
+            </View>
+            {row.needsYouCount > 0 ? (
+              <View className="rounded-full bg-warning/20 px-1.5 py-0.5">
+                <Text className="text-2xs font-t3-semibold tabular-nums text-warning-foreground">
+                  {row.needsYouCount}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+            {subtitle}
+          </Text>
+        </View>
+        <SymbolView
+          name="chevron.right"
+          size={11}
+          tintColorClassName="accent-foreground-muted"
+          type="monochrome"
+        />
+      </Pressable>
     </View>
   );
 }

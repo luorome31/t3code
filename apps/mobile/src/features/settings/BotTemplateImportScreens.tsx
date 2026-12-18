@@ -35,6 +35,7 @@ import { readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomValue } from "@effect/atom-react";
+import { BotAvatarBadge } from "../bots/BotAvatarBadge";
 import { botKeyedEntries, botTemplateCreateInput } from "./botIntelligence.logic";
 import { botProjectIdsForGroup, filterBotsByProject } from "./botsSettings.logic";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -498,17 +499,24 @@ export function SettingsBotTemplatesRouteScreen() {
                       key={template.id}
                       className="gap-2 border-t border-border-subtle px-4 py-3"
                     >
-                      <Text className="text-base font-t3-medium text-foreground">
-                        {`${template.avatar ? `${template.avatar} ` : ""}${template.name} · ${gt("v{version}", { version: template.version })}${
-                          template.category
-                            ? ` · ${
-                                TEMPLATE_CATEGORY_LABELS[template.category]
-                                  ? m(TEMPLATE_CATEGORY_LABELS[template.category]!)
-                                  : template.category
-                              }`
-                            : ""
-                        }`}
-                      </Text>
+                      <View className="flex-row items-center gap-2.5">
+                        <BotAvatarBadge
+                          avatar={template.avatar ?? null}
+                          seed={template.id || template.name}
+                          size="md"
+                        />
+                        <Text className="min-w-0 flex-1 text-base font-t3-medium text-foreground">
+                          {`${template.name} · ${gt("v{version}", { version: template.version })}${
+                            template.category
+                              ? ` · ${
+                                  TEMPLATE_CATEGORY_LABELS[template.category]
+                                    ? m(TEMPLATE_CATEGORY_LABELS[template.category]!)
+                                    : template.category
+                                }`
+                              : ""
+                          }`}
+                        </Text>
+                      </View>
                       <Text className="text-sm text-foreground-muted">{template.description}</Text>
                       <Text className="text-sm text-foreground-muted">{template.purpose}</Text>
                       <View className="flex-row">

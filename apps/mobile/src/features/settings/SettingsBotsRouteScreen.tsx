@@ -27,7 +27,8 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { botProjectIdsForGroup, filterBotsByProject } from "./botsSettings.logic";
-import { readBotSlug } from "../bots/botPresentation";
+import { BotAvatarBadge } from "../bots/BotAvatarBadge";
+import { readBotAvatar, readBotSlug } from "../bots/botPresentation";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 import { settingsTargetsForProject } from "./settings-environment-filter.logic";
@@ -247,7 +248,7 @@ function EnvironmentBots({
               className={index === 0 ? undefined : "border-t border-border-subtle"}
             >
               <ListRow
-                icon="robot"
+                leading={<BotAvatarBadge bot={bot} avatar={readBotAvatar(bot)} size="sm" />}
                 label={slug ? `${bot.name} (@${slug})` : bot.name}
                 description={purpose.length > 0 ? purpose : gt("No purpose set")}
                 meta={

@@ -202,6 +202,8 @@ describe("buildWorkspaceBotEnvironmentSections", () => {
     expect(sections[0]!.totalOpenItems).toBe(2);
     expect(sections[0]!.totalWorkers).toBe(2);
     expect(sections[0]!.groups).toHaveLength(1);
+    expect(sections[0]!.groups[0]!.group.id).toBe(groupA.id);
+    expect(sections[0]!.groups[0]!.members.map((member) => member.name)).toEqual(["Triage"]);
     expect(sections[0]!.bots[0]!.activeRunCount).toBe(1);
     expect(sections[0]!.bots[0]!.workers.map((entry) => entry.thread?.title)).toEqual([
       `Thread ${workerThread}`,
