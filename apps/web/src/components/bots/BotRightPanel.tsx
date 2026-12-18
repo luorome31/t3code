@@ -16,6 +16,7 @@ import {
   botItemSuggestedReplies,
   botItemTargetThreadId,
   botItemUserInputReplyInput,
+  botUpdateInput,
   buildBotFolderEntries,
   buildBotItemActivityTimeline,
   groupBotItems,
@@ -104,6 +105,8 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/men
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { BotAgentControls } from "./BotAgentControls";
 import { BotAutomationsPanel } from "./BotAutomationsPanel";
+import { BotAvatar } from "./BotAvatar";
+import { BotAvatarPickerDialog } from "./BotAvatarPickerDialog";
 import { BotDecisionTimelinePanel } from "./BotDecisionTimelinePanel";
 import { BotHomeFileEditor } from "./BotHomeFilesSection";
 import { BotItemInteractiveControls } from "./BotItemInteractiveControls";
@@ -114,6 +117,7 @@ import { BotRunHistoryPanel } from "./BotRunHistoryPanel";
 import { BotSkillEditorDialog, BotSkillsPanel } from "./BotSkillsPanel";
 import { BotSuggestionsPanel } from "./BotSuggestionsPanel";
 import { BotToolPolicyPanel } from "./BotToolPolicyPanel";
+import { botHandleLabel, readBotAvatar } from "./botIdentity";
 import { botActionErrorText } from "./botPanelHelpers";
 import {
   BOT_ITEM_ASSIGNEE_LABELS,
@@ -1336,6 +1340,36 @@ function BotRightPanelFilesTab({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const canUpdateBot = useAtomValue(serverEnvironment.upsertBot.permissionAtom(environmentId));
+  const upsertBot = useAtomCommand(serverEnvironment.upsertBot, {
+    label: "bot avatar update",
+    reportFailure: false,
+  });
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [savingAvatar, setSavingAvatar] = useState(false);
+
+  const handleAvatarSave = async (nextAvatar: string) => {
+    if (
+      savingAvatar ||
+      !canUpdateBot ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    ) {
+      return;
+    }
+    const trimmed = nextAvatar.trim();
+    setSavingAvatar(true);
+    const result = await upsertBot({
+      environmentId,
+      input: {
+        ...botUpdateInput(bot, {}, { clientRequestId: randomUUID() }),
+        avatar: trimmed.length > 0 ? trimmed : null,
+      },
+    });
+    setSavingAvatar(false);
+    if (result._tag === "Success") {
+      onBotChanged();
+    }
+  };
   const skillsQuery = useEnvironmentQuery(
     serverEnvironment.botsSkillsList({ environmentId, input: { botId: bot.id } }),
     messages,
@@ -1463,6 +1497,30 @@ function BotRightPanelFilesTab({
                     </Button>
                   </div>
                 </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <BotAvatar bot={bot} size="lg" />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-foreground">{bot.name}</p>
+                      {botHandleLabel(bot) ? (
+                        <p className="truncate text-xs text-muted-foreground">
+                          {botHandleLabel(bot)}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                  {canUpdateBot ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      disabled={savingAvatar}
+                      onClick={() => setAvatarPickerOpen(true)}
+                    >
+                      <T>Change avatar</T>
+                    </Button>
+                  ) : null}
+                </div>
                 <BotAgentControls
                   environmentId={environmentId}
                   bot={bot}
@@ -1490,6 +1548,14 @@ function BotRightPanelFilesTab({
           }}
         />
       ) : null}
+
+      <BotAvatarPickerDialog
+        open={avatarPickerOpen}
+        onOpenChange={setAvatarPickerOpen}
+        value={readBotAvatar(bot)}
+        seed={{ id: bot.id, slug: bot.slug, name: bot.name }}
+        onSelect={(nextAvatar) => void handleAvatarSave(nextAvatar)}
+      />
     </div>
   );
 }

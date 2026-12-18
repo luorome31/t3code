@@ -8,6 +8,11 @@ import {
   isBotHomeRoutePathname,
 } from "../../botRoutes";
 import {
+  BOT_AVATAR_IMAGE_MAX_BYTES,
+  computeSquareCropRect,
+  validateAvatarImageFile,
+} from "./botAvatarImageCrop";
+import {
   botHandleLabel,
   isBotAvatarImageUrl,
   normalizeBotSlug,
@@ -35,6 +40,20 @@ describe("bot identity helpers", () => {
     expect(isBotAvatarImageUrl("data:image/png,notbase64")).toBe(false);
     expect(isBotAvatarImageUrl("🤖")).toBe(false);
     expect(isBotAvatarImageUrl("")).toBe(false);
+  });
+
+  it("computes centered square crop bounds and validates uploaded avatar files", () => {
+    expect(computeSquareCropRect(400, 200)).toEqual({ sx: 100, sy: 0, size: 200 });
+    expect(computeSquareCropRect(200, 500)).toEqual({ sx: 0, sy: 150, size: 200 });
+    expect(computeSquareCropRect(128, 128)).toEqual({ sx: 0, sy: 0, size: 128 });
+    expect(validateAvatarImageFile({ type: "image/png", size: 1024 })).toBeNull();
+    expect(
+      validateAvatarImageFile({ type: "image/webp", size: BOT_AVATAR_IMAGE_MAX_BYTES }),
+    ).toBeNull();
+    expect(
+      validateAvatarImageFile({ type: "image/png", size: BOT_AVATAR_IMAGE_MAX_BYTES + 1 }),
+    ).toBe("too_large");
+    expect(validateAvatarImageFile({ type: "image/svg+xml", size: 256 })).toBe("unsupported_type");
   });
 });
 

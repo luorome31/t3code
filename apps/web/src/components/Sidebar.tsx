@@ -171,7 +171,7 @@ import {
   selectBotInboxNeedsYouItems,
   type BotInboxNeedsYouEntry,
 } from "@t3tools/client-runtime/bots";
-import { buildBotHomeRouteParams } from "../botRoutes";
+import { buildBotGroupHomeRouteParams, buildBotHomeRouteParams } from "../botRoutes";
 import { environmentProjects } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
@@ -3600,10 +3600,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             });
                           } else {
                             void router.navigate({
-                              to: "/bots/groups",
-                              search: {
+                              to: "/bots/groups/$environmentId/$groupId",
+                              params: buildBotGroupHomeRouteParams(
                                 environmentId,
-                                groupId: entry.item.groupId,
+                                entry.item.groupId,
+                              ),
+                              search: {
+                                tab: "home",
                                 itemId: entry.item.id,
                               },
                             });

@@ -2,12 +2,18 @@ import { isBotFolderEntryId, type BotFolderEntryId } from "@t3tools/client-runti
 import type {
   BotGroupId,
   BotGroupItemId,
+  BotGroupRoomId,
   BotId,
   BotItemId,
   EnvironmentId,
 } from "@t3tools/contracts";
 
-import { isBotRightPanelTab, type BotRightPanelTab } from "./botRightPanelStore";
+import {
+  isBotGroupRightPanelTab,
+  isBotRightPanelTab,
+  type BotGroupRightPanelTab,
+  type BotRightPanelTab,
+} from "./botRightPanelStore";
 
 const BOT_HOME_VIEWS = ["overview", "chat", "files", "history", "config"] as const;
 export type BotHomeView = (typeof BOT_HOME_VIEWS)[number];
@@ -28,6 +34,12 @@ export interface BotPanelRouteIntent {
 export interface BotGroupsSearch {
   readonly environmentId?: EnvironmentId;
   readonly groupId?: BotGroupId;
+  readonly itemId?: BotGroupItemId;
+}
+
+export interface BotGroupHomeSearch {
+  readonly roomId?: BotGroupRoomId;
+  readonly tab?: BotGroupRightPanelTab;
   readonly itemId?: BotGroupItemId;
 }
 
@@ -152,6 +164,55 @@ export function isBotHomeRoutePathname(
     return (
       decodeURIComponent(parts[2]!) === environmentId && decodeURIComponent(parts[3]!) === botId
     );
+  } catch {
+    return false;
+  }
+}
+
+export function botGroupHomeSearchFromUrl(search: Record<string, unknown>): BotGroupHomeSearch {
+  const roomId =
+    typeof search.roomId === "string" && search.roomId.trim().length > 0
+      ? (search.roomId.trim() as BotGroupRoomId)
+      : undefined;
+  const rawTab = typeof search.tab === "string" ? search.tab : undefined;
+  const tab = rawTab && isBotGroupRightPanelTab(rawTab) ? rawTab : undefined;
+  const itemId =
+    typeof search.itemId === "string" && search.itemId.trim().length > 0
+      ? (search.itemId.trim() as BotGroupItemId)
+      : undefined;
+  return {
+    ...(roomId ? { roomId } : {}),
+    ...(tab ? { tab } : {}),
+    ...(itemId ? { itemId } : {}),
+  };
+}
+
+export function buildBotGroupHomeRouteParams(
+  environmentId: EnvironmentId,
+  groupId: BotGroupId,
+): {
+  readonly environmentId: EnvironmentId;
+  readonly groupId: BotGroupId;
+} {
+  return { environmentId, groupId };
+}
+
+export function isBotGroupHomeRoutePathname(
+  pathname: string,
+  environmentId?: EnvironmentId,
+  groupId?: BotGroupId,
+): boolean {
+  const parts = pathname.replace(/\/$/, "").split("/");
+  if (parts.length !== 5 || parts[0] !== "" || parts[1] !== "bots" || parts[2] !== "groups") {
+    return false;
+  }
+  try {
+    const decodedEnv = decodeURIComponent(parts[3]!);
+    const decodedGroup = decodeURIComponent(parts[4]!);
+    if (decodedEnv.length === 0 || decodedGroup.length === 0) return false;
+    if (environmentId !== undefined && decodedEnv !== environmentId) return false;
+    if (groupId !== undefined && decodedGroup !== groupId) return false;
+    return true;
   } catch {
     return false;
   }

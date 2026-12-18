@@ -10,9 +10,11 @@ import {
   type BotGroupId,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { MoreHorizontalIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
+import { buildBotGroupHomeRouteParams } from "../../botRoutes";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope } from "../../state/session";
@@ -24,8 +26,8 @@ import { SettingsRow } from "../settings/settingsLayout";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { BotGroupAvatar } from "./BotGroupAvatar";
 import { BotGroupEditorDialog } from "./BotGroupEditorDialog";
-import { BotGroupWorkspaceDialog } from "./BotGroupWorkspaceDialog";
 import { botActionErrorText } from "./botPanelHelpers";
 import { matchesBotScope } from "../settings/botsSettings.logic";
 
@@ -38,6 +40,7 @@ export function BotGroupsSection({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const navigate = useNavigate();
   const { scope } = useSettingsScope();
   const projects = useProjects();
   const canUpsert = useAtomValue(serverEnvironment.botsGroupUpsert.permissionAtom(environmentId));
@@ -51,7 +54,6 @@ export function BotGroupsSection({
   );
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<BotGroup | null>(null);
-  const [openingId, setOpeningId] = useState<BotGroupId | null>(null);
   const [busyId, setBusyId] = useState<BotGroupId | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const deleteGroup = useAtomCommand(serverEnvironment.botsGroupDelete, {
@@ -61,6 +63,10 @@ export function BotGroupsSection({
   const projectName = (projectId: string) =>
     projects.find((project) => project.environmentId === environmentId && project.id === projectId)
       ?.title ?? gt("Unknown project");
+  const memberBots = (group: BotGroup) =>
+    group.memberBotIds
+      .map((id) => bots.find((bot) => bot.id === id))
+      .filter((bot): bot is Bot => bot !== undefined);
   const memberNames = (group: BotGroup) =>
     group.memberBotIds.map((id) => bots.find((bot) => bot.id === id)?.name ?? id);
   const handleDelete = async (group: BotGroup) => {
@@ -120,7 +126,12 @@ export function BotGroupsSection({
         groups.map((group) => (
           <SettingsRow
             key={group.id}
-            title={group.name}
+            title={
+              <span className="inline-flex min-w-0 items-center gap-2">
+                <BotGroupAvatar group={group} members={memberBots(group)} size="sm" />
+                <span className="truncate">{group.name}</span>
+              </span>
+            }
             description={gt("Members: {members}", {
               members:
                 memberNames(group).length > 0
@@ -152,7 +163,12 @@ export function BotGroupsSection({
                   size="xs"
                   variant="outline"
                   aria-label={gt("Open {name}", { name: group.name })}
-                  onClick={() => setOpeningId(group.id)}
+                  onClick={() =>
+                    void navigate({
+                      to: "/bots/groups/$environmentId/$groupId",
+                      params: buildBotGroupHomeRouteParams(environmentId, group.id),
+                    })
+                  }
                 >
                   <T>Open</T>
                 </Button>
@@ -206,14 +222,6 @@ export function BotGroupsSection({
           group={editing}
           bots={bots}
           onClose={() => setEditing(null)}
-        />
-      ) : null}
-      {openingId ? (
-        <BotGroupWorkspaceDialog
-          environmentId={environmentId}
-          groupId={openingId}
-          bots={bots}
-          onClose={() => setOpeningId(null)}
         />
       ) : null}
     </>

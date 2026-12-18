@@ -1,5 +1,13 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { BotId, BotItemId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  BotGroupId,
+  BotGroupItemId,
+  BotGroupRoomId,
+  BotId,
+  BotItemId,
+  EnvironmentId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
@@ -9,24 +17,35 @@ import {
   BOT_RIGHT_PANEL_MIN_WIDTH_PX,
   BOT_RIGHT_PANEL_STORAGE_KEY,
   BOT_RIGHT_PANEL_STORAGE_VERSION,
+  DEFAULT_BOT_GROUP_RIGHT_PANEL_STATE,
   DEFAULT_BOT_RIGHT_PANEL_STATE,
   migratePersistedBotRightPanelState,
+  scopedBotGroupKey,
   scopedBotKey,
+  selectBotGroupRightPanelState,
   selectBotRightPanelState,
   useBotRightPanelStore,
 } from "./botRightPanelStore";
-import { botHomeSearchFromUrl, resolveBotPanelRouteIntent } from "./botRoutes";
+import {
+  botGroupHomeSearchFromUrl,
+  botHomeSearchFromUrl,
+  isBotGroupHomeRoutePathname,
+  resolveBotPanelRouteIntent,
+} from "./botRoutes";
 import { selectActiveRightPanel, useRightPanelStore } from "./rightPanelStore";
 
 const envId = EnvironmentId.make("env-1");
 const botAKey = scopedBotKey(envId, BotId.make("bot-a"));
 const botBKey = scopedBotKey(envId, BotId.make("bot-b"));
+const groupAKey = scopedBotGroupKey(envId, BotGroupId.make("group-a"));
+const groupBKey = scopedBotGroupKey(envId, BotGroupId.make("group-b"));
 
 beforeEach(() => {
   useBotRightPanelStore.setState({
     open: true,
     widthPx: BOT_RIGHT_PANEL_DEFAULT_WIDTH_PX,
     byBotKey: {},
+    byGroupKey: {},
   });
   useRightPanelStore.setState({
     byThreadKey: {},
@@ -164,7 +183,41 @@ describe("botRightPanelStore", () => {
           selectedFileId: "soul",
         },
       },
+      byGroupKey: {},
     });
+  });
+
+  it("manages isolated per-group tabs and item selections sharing open and width", () => {
+    const store = useBotRightPanelStore.getState();
+    expect(selectBotGroupRightPanelState(store.byGroupKey, groupAKey)).toEqual(
+      DEFAULT_BOT_GROUP_RIGHT_PANEL_STATE,
+    );
+
+    store.setOpen(false);
+    store.openGroupItem(groupAKey, BotGroupItemId.make("gitem-1"));
+    expect(useBotRightPanelStore.getState().open).toBe(true);
+    expect(
+      selectBotGroupRightPanelState(useBotRightPanelStore.getState().byGroupKey, groupAKey),
+    ).toEqual({
+      tab: "home",
+      selectedItemId: BotGroupItemId.make("gitem-1"),
+    });
+
+    store.setGroupTab(groupBKey, "members");
+    expect(
+      selectBotGroupRightPanelState(useBotRightPanelStore.getState().byGroupKey, groupBKey),
+    ).toEqual({
+      tab: "members",
+      selectedItemId: null,
+    });
+
+    store.closeGroupItem(groupAKey);
+    expect(
+      selectBotGroupRightPanelState(useBotRightPanelStore.getState().byGroupKey, groupAKey),
+    ).toEqual(DEFAULT_BOT_GROUP_RIGHT_PANEL_STATE);
+
+    store.removeGroup(groupBKey);
+    expect(useBotRightPanelStore.getState().byGroupKey[groupBKey]).toBeUndefined();
   });
 });
 
@@ -208,5 +261,25 @@ describe("botRoutes search & panel intent mapping", () => {
       tab: "files",
       selectedFileId: "memory",
     });
+  });
+
+  it("parses bot group home search params and matches bot group home pathnames", () => {
+    expect(
+      botGroupHomeSearchFromUrl({
+        roomId: " room-1 ",
+        tab: "members",
+        itemId: " gitem-4 ",
+      }),
+    ).toEqual({
+      roomId: BotGroupRoomId.make("room-1"),
+      tab: "members",
+      itemId: BotGroupItemId.make("gitem-4"),
+    });
+    expect(botGroupHomeSearchFromUrl({ tab: "invalid", roomId: "  " })).toEqual({});
+    expect(
+      isBotGroupHomeRoutePathname("/bots/groups/env-1/group-1", envId, BotGroupId.make("group-1")),
+    ).toBe(true);
+    expect(isBotGroupHomeRoutePathname("/bots/groups/env-1/group-1")).toBe(true);
+    expect(isBotGroupHomeRoutePathname("/bots/groups")).toBe(false);
   });
 });

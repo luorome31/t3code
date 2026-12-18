@@ -36,6 +36,7 @@ export interface BotDraftState {
   readonly name: string;
   readonly slug: string;
   readonly avatar: string;
+  readonly hadAvatar?: boolean | undefined;
   readonly purpose: string;
   readonly projectId: string;
   readonly projectScopeMode: BotProjectScopeMode;
@@ -126,6 +127,7 @@ export function emptyBotDraft(projectId: ProjectId | ""): BotDraftState {
     name: "",
     slug: "",
     avatar: "",
+    hadAvatar: false,
     purpose: "",
     projectId,
     projectScopeMode: "single",
@@ -151,11 +153,13 @@ export function botToDraft(bot: BotWithOptionalIdentity): BotDraftState {
   );
   const projectScopeMode: BotProjectScopeMode =
     bot.allProjects === true ? "all" : extraManagedProjectIds.length > 0 ? "selected" : "single";
+  const existingAvatar = readBotAvatar(bot);
   return {
     editingId: bot.id,
     name: bot.name,
     slug: readBotSlug(bot),
-    avatar: readBotAvatar(bot),
+    avatar: existingAvatar,
+    hadAvatar: existingAvatar.length > 0,
     purpose: bot.purpose,
     projectId: bot.homeProjectId,
     projectScopeMode,
@@ -227,7 +231,7 @@ export function botDraftToUpsertInput(
         : {}),
     name,
     ...(slug.length > 0 ? { slug } : {}),
-    ...(avatar.length > 0 ? { avatar } : {}),
+    ...(avatar.length > 0 ? { avatar } : draft.hadAvatar ? { avatar: null } : {}),
     purpose: draft.purpose.trim(),
     homeProjectId: draft.projectId as ProjectId,
     ...projectScopeFields,

@@ -11,7 +11,7 @@ export interface BotOptionalIdentityFields {
 
 export type BotWithOptionalIdentity = Bot & BotOptionalIdentityFields;
 
-export type BotUpsertInputWithOptionalIdentity = BotUpsertInput & BotOptionalIdentityFields;
+export type BotUpsertInputWithOptionalIdentity = BotUpsertInput;
 
 export function readBotSlug(bot: Pick<Bot, "id" | "name"> & BotOptionalIdentityFields): string {
   return typeof bot.slug === "string" ? bot.slug.trim() : "";

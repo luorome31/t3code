@@ -40,6 +40,8 @@ export type BotGroupFollowUpChoice = "inherit" | BotFollowUpPolicy;
 export interface BotGroupDraftState {
   readonly editingId: string | null;
   readonly name: string;
+  readonly avatar?: string | undefined;
+  readonly hadAvatar?: boolean | undefined;
   readonly homeProjectId: string;
   readonly memberBotIds: ReadonlyArray<BotId>;
   readonly mentionOnly: boolean;
@@ -52,6 +54,8 @@ export function emptyBotGroupDraft(homeProjectId: string): BotGroupDraftState {
   return {
     editingId: null,
     name: "",
+    avatar: "",
+    hadAvatar: false,
     homeProjectId,
     memberBotIds: [],
     mentionOnly: true,
@@ -62,9 +66,12 @@ export function emptyBotGroupDraft(homeProjectId: string): BotGroupDraftState {
 }
 
 export function botGroupToDraft(group: BotGroup): BotGroupDraftState {
+  const existingAvatar = group.avatar?.trim() ?? "";
   return {
     editingId: group.id,
     name: group.name,
+    avatar: existingAvatar,
+    hadAvatar: existingAvatar.length > 0,
     homeProjectId: group.homeProjectId,
     memberBotIds: [...group.memberBotIds],
     mentionOnly: group.settings.mentionOnly,
@@ -139,6 +146,7 @@ export function botGroupDraftToUpsertInput(
         : {}
       : { followUpPolicy: draft.followUpPolicy }),
   };
+  const avatar = (draft.avatar ?? "").trim();
   return {
     ...(draft.editingId !== null
       ? { id: draft.editingId as BotGroupId }
@@ -146,6 +154,7 @@ export function botGroupDraftToUpsertInput(
         ? {}
         : { clientRequestId }),
     name,
+    ...(avatar.length > 0 ? { avatar } : draft.hadAvatar ? { avatar: null } : {}),
     homeProjectId: draft.homeProjectId as ProjectId,
     memberBotIds: [...draft.memberBotIds],
     settings,

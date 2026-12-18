@@ -1,4 +1,11 @@
-import { resolveEnvironmentMachineKind, type BotId, type EnvironmentId } from "@t3tools/contracts";
+import { botUpdateInput } from "@t3tools/client-runtime/bots";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  AuthOrchestrationOperateScope,
+  resolveEnvironmentMachineKind,
+  type BotId,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ArrowLeftIcon, BotIcon, PanelRightIcon, SettingsIcon } from "lucide-react";
@@ -13,9 +20,12 @@ import {
 import { buildBotHomeRouteParams, resolveBotPanelRouteIntent } from "../../botRoutes";
 import { isElectron } from "../../env";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { randomUUID } from "../../lib/utils";
 import { useEnvironment, useEnvironments } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
+import { readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { useNavigateToMainApp } from "../sidebar/mainAppLocation";
 import { Badge } from "../ui/badge";
@@ -32,11 +42,12 @@ import { SidebarInset, SidebarTrigger } from "../ui/sidebar";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { botAdditionalManagedProjectCount } from "../settings/botsSettings.logic";
 import { BotAvatar } from "./BotAvatar";
+import { BotAvatarPickerDialog } from "./BotAvatarPickerDialog";
 import { BotHomeChatPane } from "./BotHomeChatPane";
 import { BotImportDialog } from "./BotImportDialog";
 import { BotRightPanel } from "./BotRightPanel";
 import { summarizeBotHomeOverview } from "./botHomePage.logic";
-import { botHandleLabel } from "./botIdentity";
+import { botHandleLabel, readBotAvatar } from "./botIdentity";
 
 const NARROW_VIEWPORT_QUERY = "(max-width: 767px)";
 
@@ -110,6 +121,37 @@ export function BotHomePage() {
   const needsYouCount = overviewCounts.needsYou;
 
   const [importing, setImporting] = useState(false);
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [savingAvatar, setSavingAvatar] = useState(false);
+  const canUpdateBot = useAtomValue(serverEnvironment.upsertBot.permissionAtom(environmentId));
+  const upsertBot = useAtomCommand(serverEnvironment.upsertBot, {
+    label: "bot avatar update",
+    reportFailure: false,
+  });
+
+  const handleAvatarSave = async (nextAvatar: string) => {
+    if (
+      bot === null ||
+      savingAvatar ||
+      !canUpdateBot ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    ) {
+      return;
+    }
+    const trimmed = nextAvatar.trim();
+    setSavingAvatar(true);
+    const result = await upsertBot({
+      environmentId,
+      input: {
+        ...botUpdateInput(bot, {}, { clientRequestId: randomUUID() }),
+        avatar: trimmed.length > 0 ? trimmed : null,
+      },
+    });
+    setSavingAvatar(false);
+    if (result._tag === "Success") {
+      botQuery.refresh();
+    }
+  };
 
   const routeIntent = resolveBotPanelRouteIntent(search);
   const routeIntentKey = routeIntent
@@ -200,7 +242,19 @@ export function BotHomePage() {
           >
             <ArrowLeftIcon className="size-4" />
           </Button>
-          <BotAvatar bot={bot} size="sm" />
+          {bot !== null && canUpdateBot ? (
+            <button
+              type="button"
+              disabled={savingAvatar}
+              aria-label={gt("Change avatar")}
+              onClick={() => setAvatarPickerOpen(true)}
+              className="inline-flex shrink-0 cursor-pointer rounded-md outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <BotAvatar bot={bot} size="sm" />
+            </button>
+          ) : (
+            <BotAvatar bot={bot} size="sm" />
+          )}
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
               <h1 className="truncate text-sm font-semibold text-foreground">
@@ -389,6 +443,16 @@ export function BotHomePage() {
             setImporting(false);
             botQuery.refresh();
           }}
+        />
+      ) : null}
+
+      {bot ? (
+        <BotAvatarPickerDialog
+          open={avatarPickerOpen}
+          onOpenChange={setAvatarPickerOpen}
+          value={readBotAvatar(bot)}
+          seed={{ id: bot.id, slug: bot.slug, name: bot.name }}
+          onSelect={(nextAvatar) => void handleAvatarSave(nextAvatar)}
         />
       ) : null}
     </SidebarInset>

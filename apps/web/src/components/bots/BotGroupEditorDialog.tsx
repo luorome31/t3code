@@ -11,6 +11,7 @@ import {
   type BotFollowUpPolicy,
   type BotGroup,
   type EnvironmentId,
+  type ProjectId,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
@@ -21,6 +22,8 @@ import { useProjects } from "../../state/entities";
 import { readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { BotAvatar } from "./BotAvatar";
+import { BotAvatarPickerButton } from "./BotAvatarPickerDialog";
 import { BotFormField as Field } from "./BotFormField";
 import { botActionErrorText } from "./botPanelHelpers";
 import {
@@ -38,7 +41,7 @@ import {
   type BotGroupFollowUpChoice,
 } from "./botGroups.logic";
 import { defaultBotProjectId, matchesBotScope } from "../settings/botsSettings.logic";
-import { useSettingsScope } from "../settings/SettingsScopeContext";
+import { useOptionalSettingsScope } from "../settings/SettingsScopeContext";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import {
@@ -83,16 +86,21 @@ export function BotGroupEditorDialog({
   initialEnvironmentId,
   group,
   bots,
+  defaultProjectId,
+  onSaved,
   onClose,
 }: {
   readonly initialEnvironmentId: EnvironmentId;
   readonly group: BotGroup | null;
   readonly bots: ReadonlyArray<Bot>;
+  readonly defaultProjectId?: ProjectId | undefined;
+  readonly onSaved?: ((group: BotGroup) => void) | undefined;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const { scope } = useSettingsScope();
+  const settingsScope = useOptionalSettingsScope();
+  const scope = settingsScope?.scope ?? null;
   const environmentId = initialEnvironmentId;
   const environment = useEnvironment(environmentId);
   const connected =
@@ -102,7 +110,7 @@ export function BotGroupEditorDialog({
     .filter(
       (project) =>
         project.environmentId === environmentId &&
-        matchesBotScope(scope, environmentId, project.id),
+        (scope === null || matchesBotScope(scope, environmentId, project.id)),
     )
     .filter((project) => project.archivedAt == null || project.id === group?.homeProjectId)
     .sort((left, right) => Number(right.pinnedAt != null) - Number(left.pinnedAt != null));
@@ -115,14 +123,17 @@ export function BotGroupEditorDialog({
     group
       ? botGroupToDraft(group)
       : emptyBotGroupDraft(
-          defaultBotProjectId(
-            allProjects.filter(
-              (project) =>
-                project.environmentId === environmentId &&
-                matchesBotScope(scope, environmentId, project.id),
-            ),
-            scope,
-          ),
+          defaultProjectId ??
+            (scope !== null
+              ? defaultBotProjectId(
+                  allProjects.filter(
+                    (project) =>
+                      project.environmentId === environmentId &&
+                      matchesBotScope(scope, environmentId, project.id),
+                  ),
+                  scope,
+                )
+              : (projects[0]?.id ?? "")),
         ),
   );
   const [saving, setSaving] = useState(false);
@@ -135,6 +146,9 @@ export function BotGroupEditorDialog({
   const liveIssues = issues.filter(
     (issue) => issue !== "name_required" && issue !== "project_required",
   );
+  const selectedMemberBots = draft.memberBotIds
+    .map((id) => bots.find((bot) => bot.id === id))
+    .filter((bot): bot is Bot => bot !== undefined);
 
   const submit = async () => {
     if (
@@ -189,6 +203,7 @@ export function BotGroupEditorDialog({
       }
       return;
     }
+    onSaved?.(result.value.group);
     onClose();
   };
 
@@ -217,17 +232,34 @@ export function BotGroupEditorDialog({
                 <T>Reconnect this environment before saving.</T>
               </p>
             ) : null}
-            <Field label={gt("Name")} htmlFor="bot-group-name">
-              <Input
-                id="bot-group-name"
-                maxLength={BOT_GROUP_NAME_MAX_CHARS}
-                placeholder={gt("e.g. Launch crew")}
-                value={draft.name}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, name: event.target.value }))
+            <div className="flex items-end gap-3">
+              <BotAvatarPickerButton
+                value={draft.avatar ?? ""}
+                group={group}
+                groupMembers={selectedMemberBots}
+                seed={{ id: group?.id, name: draft.name || group?.name || "bot-group" }}
+                allowCompositeReset
+                size="lg"
+                disabled={saving}
+                dialogTitle={gt("Choose group avatar")}
+                onChange={(nextAvatar) =>
+                  setDraft((current) => ({ ...current, avatar: nextAvatar }))
                 }
               />
-            </Field>
+              <div className="min-w-0 flex-1">
+                <Field label={gt("Name")} htmlFor="bot-group-name">
+                  <Input
+                    id="bot-group-name"
+                    maxLength={BOT_GROUP_NAME_MAX_CHARS}
+                    placeholder={gt("e.g. Launch crew")}
+                    value={draft.name}
+                    onChange={(event) =>
+                      setDraft((current) => ({ ...current, name: event.target.value }))
+                    }
+                  />
+                </Field>
+              </div>
+            </div>
             <Field label={gt("Home project")} htmlFor="bot-group-project">
               <Select
                 value={selectedProjectId}
@@ -275,6 +307,7 @@ export function BotGroupEditorDialog({
                           disabled={!checked && draft.memberBotIds.length >= BOT_GROUP_MAX_MEMBERS}
                           onCheckedChange={(value) => toggleMember(bot.id, value === true)}
                         />
+                        <BotAvatar bot={bot} size="xs" />
                         <Label htmlFor={id}>{bot.name}</Label>
                       </div>
                     );

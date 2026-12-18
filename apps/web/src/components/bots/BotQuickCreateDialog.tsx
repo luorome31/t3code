@@ -77,7 +77,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Textarea } from "../ui/textarea";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
-import { BotAvatar } from "./BotAvatar";
+import { BotAvatarPickerButton } from "./BotAvatarPickerDialog";
 import { BotFormField as Field } from "./BotFormField";
 import { normalizeBotSlug } from "./botIdentity";
 import {
@@ -409,16 +409,31 @@ function BotQuickCreateForm({
               <T>Reconnect this environment before saving.</T>
             </p>
           ) : null}
-          <Field label={gt("Name")} htmlFor="bot-name">
-            <Input
-              id="bot-name"
-              placeholder={gt("e.g. Issue triage")}
-              value={draft.name}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, name: event.target.value }))
-              }
+          <div className="flex items-end gap-3">
+            <BotAvatarPickerButton
+              value={draft.avatar}
+              seed={{
+                id: draft.editingId ?? undefined,
+                slug: draft.slug || undefined,
+                name: draft.name || undefined,
+              }}
+              size="lg"
+              disabled={saving}
+              onChange={(nextAvatar) => setDraft((current) => ({ ...current, avatar: nextAvatar }))}
             />
-          </Field>
+            <div className="min-w-0 flex-1">
+              <Field label={gt("Name")} htmlFor="bot-name">
+                <Input
+                  id="bot-name"
+                  placeholder={gt("e.g. Issue triage")}
+                  value={draft.name}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, name: event.target.value }))
+                  }
+                />
+              </Field>
+            </div>
+          </div>
           <Field label={gt("Home project")} htmlFor="bot-project">
             <Select
               value={selectedProjectId}
@@ -641,39 +656,24 @@ function BotQuickCreateForm({
                 </Field>
               ) : null}
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field
-                  label={gt("Slug")}
-                  htmlFor="bot-slug"
-                  hint={
-                    draft.slug.trim().length > 0
-                      ? `@${normalizeBotSlug(draft.slug) || "bot"}`
-                      : gt("Optional")
+              <Field
+                label={gt("Slug")}
+                htmlFor="bot-slug"
+                hint={
+                  draft.slug.trim().length > 0
+                    ? `@${normalizeBotSlug(draft.slug) || "bot"}`
+                    : gt("Optional")
+                }
+              >
+                <Input
+                  id="bot-slug"
+                  placeholder={normalizeBotSlug(draft.name) || gt("e.g. issue-triage")}
+                  value={draft.slug}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, slug: event.target.value }))
                   }
-                >
-                  <Input
-                    id="bot-slug"
-                    placeholder={normalizeBotSlug(draft.name) || gt("e.g. issue-triage")}
-                    value={draft.slug}
-                    onChange={(event) =>
-                      setDraft((current) => ({ ...current, slug: event.target.value }))
-                    }
-                  />
-                </Field>
-                <Field label={gt("Avatar")} htmlFor="bot-avatar" hint={gt("Emoji or image URL")}>
-                  <div className="flex items-center gap-2">
-                    <BotAvatar avatar={draft.avatar} size="md" />
-                    <Input
-                      id="bot-avatar"
-                      placeholder={gt("e.g. 🤖 or https://…")}
-                      value={draft.avatar}
-                      onChange={(event) =>
-                        setDraft((current) => ({ ...current, avatar: event.target.value }))
-                      }
-                    />
-                  </div>
-                </Field>
-              </div>
+                />
+              </Field>
 
               <Field label={gt("Workspace")} htmlFor="bot-workspace">
                 <Select

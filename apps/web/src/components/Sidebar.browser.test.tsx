@@ -5,6 +5,7 @@ import { createWorkspaceFocusController, workspaceAreaProps } from "../lib/works
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { AsyncResult, Atom } from "effect/reactivity";
 import {
+  BotGroupId,
   BotId,
   BotItemId,
   DEFAULT_CLIENT_SETTINGS,
@@ -16,6 +17,7 @@ import {
   RuntimeRequestId,
   ThreadId,
   type Bot,
+  type BotGroup,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
@@ -462,9 +464,19 @@ describe("sidebar bots section", () => {
     using _botItemsSpy = vi
       .spyOn(serverEnvironment, "botItemsLive")
       .mockReturnValue(Atom.make(AsyncResult.success({ items: [] })) as never);
+    const testGroup: BotGroup = {
+      id: BotGroupId.make("launch-crew"),
+      name: "Launch Crew",
+      homeProjectId: botsProjectId,
+      memberBotIds: [testBot.id],
+      settings: { mentionOnly: true, quietByDefault: false },
+      createdAt: "2026-09-17T00:00:00.000Z",
+      updatedAt: "2026-09-17T00:00:00.000Z",
+    };
+
     using _botGroupsSpy = vi
       .spyOn(serverEnvironment, "botsGroupsSubscribe")
-      .mockReturnValue(Atom.make(AsyncResult.success({ groups: [] })) as never);
+      .mockReturnValue(Atom.make(AsyncResult.success({ groups: [testGroup] })) as never);
     using _botGroupItemsSpy = vi
       .spyOn(serverEnvironment, "botsGroupItemsSubscribe")
       .mockReturnValue(Atom.make(AsyncResult.success({ items: [] })) as never);
@@ -478,6 +490,19 @@ describe("sidebar bots section", () => {
     const botsSection = screen.getByTestId("sidebar-bots-section");
     await expect.element(botsSection).toBeVisible();
     await expect.element(botsSection.getByText("Triage")).toBeVisible();
+    const groupRow = botsSection.getByTestId(`sidebar-bot-group-${testGroup.id}`);
+    await expect.element(groupRow).toBeVisible();
+    await expect.element(groupRow.getByText("Launch Crew")).toBeVisible();
+
+    await userEvent.click(
+      groupRow.getByRole("button", { name: "Expand members for Launch Crew", exact: true }),
+    );
+    await expect.element(groupRow.getByText("Triage")).toBeVisible();
+
+    await userEvent.click(groupRow.getByText("Launch Crew"));
+    expect(screen.router?.state.location.pathname).toBe(
+      `/bots/groups/${botsEnvId}/${testGroup.id}`,
+    );
 
     await userEvent.click(
       screen.getByRole("button", { name: "Bots section options", exact: true }),

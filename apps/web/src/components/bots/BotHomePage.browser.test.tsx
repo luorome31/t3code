@@ -1850,4 +1850,37 @@ describe("BotHomePage", () => {
       .element(panel.getByText("This skill is no longer available."))
       .not.toBeInTheDocument();
   });
+
+  it("renders a deterministic SVG mascot when avatar is unset and saves a picked character via upsertBot", async () => {
+    setup();
+    await using screen = await renderBotHomePage();
+
+    const changeAvatarButton = screen.getByRole("button", { name: "Change avatar", exact: true });
+    await expect.element(changeAvatarButton).toBeVisible();
+    const avatarSvg = changeAvatarButton.element().querySelector('svg[viewBox="0 0 64 64"]');
+    expect(avatarSvg).not.toBeNull();
+
+    await userEvent.click(changeAvatarButton);
+    await expect
+      .element(page.getByRole("heading", { name: "Choose avatar", exact: true }))
+      .toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "Owl Scout", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Glasses", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Save avatar", exact: true }));
+
+    await vi.waitFor(() => {
+      expect(state.upsert).toHaveBeenCalledTimes(1);
+    });
+    expect(state.upsert).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        environmentId: state.environmentId,
+        input: expect.objectContaining({
+          id: botId,
+          avatar: expect.stringMatching(/^mascot:owl-scout:[a-z]+:glasses$/),
+        }),
+      }),
+    );
+  });
 });

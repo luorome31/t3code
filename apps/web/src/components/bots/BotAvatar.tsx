@@ -1,61 +1,298 @@
+import {
+  BOT_AVATAR_VIEWBOX,
+  deriveDefaultBotMascotSpec,
+  getBotAvatarPalette,
+  getBotMascotShapes,
+  resolveBotAvatarSpec,
+  type BotAvatarColor,
+  type BotAvatarSvgShape,
+  type BotMascotAccessory,
+  type BotMascotId,
+} from "@t3tools/client-runtime/bot-avatars";
 import type { Bot } from "@t3tools/contracts";
-import { BotIcon } from "lucide-react";
-import { useState } from "react";
+import { createElement, useState, type CSSProperties } from "react";
 
+import { useTheme } from "../../hooks/useTheme";
+import { lucideIconByName } from "../../lib/lucideIconByName";
 import { cn } from "../../lib/utils";
-import { isBotAvatarImageUrl, readBotAvatar, type BotOptionalIdentityFields } from "./botIdentity";
+import { readBotAvatar, readBotSlug, type BotOptionalIdentityFields } from "./botIdentity";
 
-type BotAvatarSize = "xs" | "sm" | "md" | "lg";
+export type BotAvatarSize = "xs" | "sm" | "md" | "lg" | "xl";
+
+export type BotAvatarStatus = "running" | "needs_you" | "failed" | null;
+
+export interface BotAvatarSeed {
+  readonly id?: string | undefined;
+  readonly slug?: string | undefined;
+  readonly name?: string | undefined;
+}
 
 const SIZE_CLASSES: Record<
   BotAvatarSize,
-  { readonly box: string; readonly icon: string; readonly text: string }
+  {
+    readonly box: string;
+    readonly icon: string;
+    readonly emoji: string;
+    readonly monogram: string;
+    readonly statusDot: string;
+  }
 > = {
-  xs: { box: "size-5 rounded-md", icon: "size-3", text: "text-[11px]" },
-  sm: { box: "size-6 rounded-md", icon: "size-3.5", text: "text-xs" },
-  md: { box: "size-8 rounded-lg", icon: "size-4", text: "text-sm" },
-  lg: { box: "size-11 rounded-xl", icon: "size-5", text: "text-lg" },
+  xs: {
+    box: "size-5 rounded-md",
+    icon: "size-3",
+    emoji: "text-[11px]",
+    monogram: "text-[9px]",
+    statusDot: "size-2 -right-0.5 -bottom-0.5 ring-[1.5px]",
+  },
+  sm: {
+    box: "size-6 rounded-md",
+    icon: "size-3.5",
+    emoji: "text-xs",
+    monogram: "text-[10px]",
+    statusDot: "size-2 -right-0.5 -bottom-0.5 ring-[1.5px]",
+  },
+  md: {
+    box: "size-8 rounded-lg",
+    icon: "size-4",
+    emoji: "text-sm",
+    monogram: "text-xs",
+    statusDot: "size-2.5 -right-0.5 -bottom-0.5 ring-2",
+  },
+  lg: {
+    box: "size-11 rounded-xl",
+    icon: "size-5",
+    emoji: "text-lg",
+    monogram: "text-sm",
+    statusDot: "size-3 -right-0.5 -bottom-0.5 ring-2",
+  },
+  xl: {
+    box: "size-14 rounded-2xl",
+    icon: "size-6",
+    emoji: "text-2xl",
+    monogram: "text-lg",
+    statusDot: "size-3.5 -right-0.5 -bottom-0.5 ring-2",
+  },
 };
+
+const STATUS_DOT_CLASSES: Record<Exclude<BotAvatarStatus, null>, string> = {
+  running: "bg-info",
+  needs_you: "bg-warning",
+  failed: "bg-destructive",
+};
+
+function botAvatarTileStyle(color: BotAvatarColor, isDark: boolean): CSSProperties {
+  const palette = getBotAvatarPalette(color);
+  return {
+    backgroundColor: isDark ? palette.tileBgDark : palette.tileBgLight,
+    borderColor: isDark ? palette.tileBorderDark : palette.tileBorderLight,
+  };
+}
+
+function renderSvgShape(shape: BotAvatarSvgShape, index: number) {
+  switch (shape.tag) {
+    case "circle":
+      return (
+        <circle
+          key={index}
+          cx={shape.cx}
+          cy={shape.cy}
+          r={shape.r}
+          fill={shape.fill}
+          stroke={shape.stroke}
+          strokeWidth={shape.strokeWidth}
+          opacity={shape.opacity}
+        />
+      );
+    case "ellipse":
+      return (
+        <ellipse
+          key={index}
+          cx={shape.cx}
+          cy={shape.cy}
+          rx={shape.rx}
+          ry={shape.ry}
+          fill={shape.fill}
+          stroke={shape.stroke}
+          strokeWidth={shape.strokeWidth}
+          opacity={shape.opacity}
+        />
+      );
+    case "rect":
+      return (
+        <rect
+          key={index}
+          x={shape.x}
+          y={shape.y}
+          width={shape.width}
+          height={shape.height}
+          rx={shape.rx}
+          ry={shape.ry}
+          fill={shape.fill}
+          stroke={shape.stroke}
+          strokeWidth={shape.strokeWidth}
+          opacity={shape.opacity}
+        />
+      );
+    case "path":
+      return (
+        <path
+          key={index}
+          d={shape.d}
+          fill={shape.fill}
+          stroke={shape.stroke}
+          strokeWidth={shape.strokeWidth}
+          strokeLinecap={shape.strokeLinecap}
+          strokeLinejoin={shape.strokeLinejoin}
+          opacity={shape.opacity}
+        />
+      );
+  }
+}
+
+export function BotMascotSvg({
+  mascotId,
+  color,
+  accessory = "none",
+  className,
+}: {
+  readonly mascotId: BotMascotId;
+  readonly color: BotAvatarColor;
+  readonly accessory?: BotMascotAccessory;
+  readonly className?: string;
+}) {
+  const shapes = getBotMascotShapes(mascotId, color, accessory);
+  return (
+    <svg
+      viewBox={BOT_AVATAR_VIEWBOX}
+      className={cn("size-full", className)}
+      aria-hidden="true"
+      focusable="false"
+    >
+      {shapes.map(renderSvgShape)}
+    </svg>
+  );
+}
 
 export function BotAvatar({
   bot,
+  seed,
+  seedName,
   avatar: avatarOverride,
   size = "sm",
+  status = null,
   className,
 }: {
-  readonly bot?: (Pick<Bot, "id" | "name"> & BotOptionalIdentityFields) | null;
+  readonly bot?: (Pick<Bot, "id" | "name"> & BotOptionalIdentityFields) | null | undefined;
+  readonly seed?: BotAvatarSeed | undefined;
+  readonly seedName?: string | undefined;
   readonly avatar?: string | undefined;
-  readonly size?: BotAvatarSize;
-  readonly className?: string;
+  readonly size?: BotAvatarSize | undefined;
+  readonly status?: BotAvatarStatus | undefined;
+  readonly className?: string | undefined;
 }) {
-  const avatar = (avatarOverride ?? (bot ? readBotAvatar(bot) : "")).trim();
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+
+  const rawAvatar = (avatarOverride ?? (bot ? readBotAvatar(bot) : "")).trim();
+  const effectiveSeed: BotAvatarSeed = {
+    id: seed?.id ?? bot?.id,
+    slug: seed?.slug ?? (bot ? readBotSlug(bot) : undefined),
+    name: seed?.name ?? bot?.name ?? (seedName?.trim() || "new-bot"),
+  };
+  const spec = resolveBotAvatarSpec({
+    ...effectiveSeed,
+    avatar: rawAvatar.length > 0 ? rawAvatar : undefined,
+  });
+  const fallbackMascot = deriveDefaultBotMascotSpec(effectiveSeed);
   const styles = SIZE_CLASSES[size];
-  const showImage = isBotAvatarImageUrl(avatar) && failedUrl !== avatar;
+
+  let tileStyle: CSSProperties | undefined;
+  let content: React.ReactNode;
+
+  if (spec.kind === "image" && failedUrl !== spec.url) {
+    content = (
+      <img
+        src={spec.url}
+        alt=""
+        className="size-full object-cover"
+        onError={() => setFailedUrl(spec.url)}
+      />
+    );
+  } else if (spec.kind === "lucide") {
+    const iconComponent = lucideIconByName(spec.iconName);
+    if (iconComponent) {
+      const palette = getBotAvatarPalette(spec.color);
+      tileStyle = botAvatarTileStyle(spec.color, isDark);
+      content = createElement(iconComponent, {
+        className: styles.icon,
+        style: { color: isDark ? palette.bodyPrimary : palette.bodySecondary },
+      });
+    } else {
+      tileStyle = botAvatarTileStyle(fallbackMascot.color, isDark);
+      content = (
+        <BotMascotSvg
+          mascotId={fallbackMascot.mascotId}
+          color={fallbackMascot.color}
+          accessory={fallbackMascot.accessory}
+        />
+      );
+    }
+  } else if (spec.kind === "emoji") {
+    if (spec.color !== undefined) {
+      tileStyle = botAvatarTileStyle(spec.color, isDark);
+    }
+    content = (
+      <span className={cn("leading-none", styles.emoji)}>
+        {Array.from(spec.emoji).slice(0, 2).join("")}
+      </span>
+    );
+  } else if (spec.kind === "monogram") {
+    const palette = getBotAvatarPalette(spec.color);
+    tileStyle = botAvatarTileStyle(spec.color, isDark);
+    content = (
+      <span
+        className={cn("leading-none font-bold tracking-tight", styles.monogram)}
+        style={{ color: isDark ? palette.bodyPrimary : palette.bodySecondary }}
+      >
+        {Array.from(spec.text).slice(0, 2).join("")}
+      </span>
+    );
+  } else {
+    const mascotSpec = spec.kind === "mascot" ? spec : fallbackMascot;
+    tileStyle = botAvatarTileStyle(mascotSpec.color, isDark);
+    content = (
+      <BotMascotSvg
+        mascotId={mascotSpec.mascotId}
+        color={mascotSpec.color}
+        accessory={mascotSpec.accessory}
+      />
+    );
+  }
 
   return (
     <span
       aria-hidden="true"
-      className={cn(
-        "inline-flex shrink-0 items-center justify-center overflow-hidden border border-border/60 bg-muted/60 text-muted-foreground select-none",
-        styles.box,
-        className,
-      )}
+      className={cn("relative inline-flex shrink-0 select-none", styles.box, className)}
     >
-      {showImage ? (
-        <img
-          src={avatar}
-          alt=""
-          className="size-full object-cover"
-          onError={() => setFailedUrl(avatar)}
+      <span
+        style={tileStyle}
+        className={cn(
+          "inline-flex size-full items-center justify-center overflow-hidden rounded-[inherit] border border-border/60 bg-muted/70",
+        )}
+      >
+        {content}
+      </span>
+      {status !== null ? (
+        <span
+          data-bot-avatar-status={status}
+          className={cn(
+            "pointer-events-none absolute rounded-full ring-background",
+            styles.statusDot,
+            STATUS_DOT_CLASSES[status],
+          )}
         />
-      ) : avatar.length > 0 && !isBotAvatarImageUrl(avatar) ? (
-        <span className={cn("leading-none font-medium text-foreground", styles.text)}>
-          {Array.from(avatar).slice(0, 2).join("")}
-        </span>
-      ) : (
-        <BotIcon className={styles.icon} />
-      )}
+      ) : null}
     </span>
   );
 }

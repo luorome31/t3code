@@ -1,14 +1,16 @@
 import {
   resolveEnvironmentMachineKind,
+  type Bot,
   type BotGroup,
   type BotGroupId,
-  type BotGroupItemId,
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon, SettingsIcon, UsersIcon } from "lucide-react";
+import { ArrowLeftIcon, PlusIcon, SettingsIcon, UsersIcon } from "lucide-react";
+import { useState } from "react";
 
+import { buildBotGroupHomeRouteParams } from "../../botRoutes";
 import { isElectron } from "../../env";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useProjects } from "../../state/entities";
@@ -30,10 +32,11 @@ import {
 import { SidebarInset, SidebarTrigger } from "../ui/sidebar";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { BotGroupWorkspaceDialog } from "./BotGroupWorkspaceDialog";
+import { BotGroupAvatar } from "./BotGroupAvatar";
+import { BotGroupEditorDialog } from "./BotGroupEditorDialog";
 
 export function BotGroupsPage() {
-  const search = useSearch({ from: "/_chat/bots/groups" });
+  const search = useSearch({ from: "/_chat/bots/groups/" });
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
@@ -45,17 +48,8 @@ export function BotGroupsPage() {
 
   const openGroup = (environmentId: EnvironmentId, groupId: BotGroupId) => {
     void navigate({
-      to: "/bots/groups",
-      search: { environmentId, groupId },
-      replace: true,
-    });
-  };
-
-  const closeGroup = () => {
-    void navigate({
-      to: "/bots/groups",
-      search: search.environmentId ? { environmentId: search.environmentId } : {},
-      replace: true,
+      to: "/bots/groups/$environmentId/$groupId",
+      params: buildBotGroupHomeRouteParams(environmentId, groupId),
     });
   };
 
@@ -107,16 +101,7 @@ export function BotGroupsPage() {
                 key={environment.environmentId}
                 environment={environment}
                 showEnvironmentHeader={visibleEnvironments.length > 1}
-                selectedGroupId={
-                  search.environmentId === environment.environmentId
-                    ? (search.groupId ?? null)
-                    : null
-                }
-                highlightedItemId={
-                  search.environmentId === environment.environmentId ? search.itemId : undefined
-                }
                 onOpenGroup={(groupId) => openGroup(environment.environmentId, groupId)}
-                onCloseGroup={closeGroup}
               />
             ))
           )}
@@ -129,17 +114,11 @@ export function BotGroupsPage() {
 function BotGroupsEnvironmentBlock({
   environment,
   showEnvironmentHeader,
-  selectedGroupId,
-  highlightedItemId,
   onOpenGroup,
-  onCloseGroup,
 }: {
   readonly environment: ReturnType<typeof useEnvironments>["environments"][number];
   readonly showEnvironmentHeader: boolean;
-  readonly selectedGroupId: BotGroupId | null;
-  readonly highlightedItemId?: BotGroupItemId | undefined;
   readonly onOpenGroup: (groupId: BotGroupId) => void;
-  readonly onCloseGroup: () => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -148,6 +127,7 @@ function BotGroupsEnvironmentBlock({
   const connected =
     environment.connection.phase === "connected" && environment.serverConfig !== null;
   const projects = useProjects();
+  const [creating, setCreating] = useState(false);
 
   const botsQuery = useEnvironmentQuery(
     connected && botsEnabled ? serverEnvironment.botsLive({ environmentId, input: {} }) : null,
@@ -166,21 +146,37 @@ function BotGroupsEnvironmentBlock({
 
   const bots = botsQuery.data?.bots ?? [];
   const groups = groupsQuery.data?.groups ?? [];
+  const hasActiveProject = projects.some(
+    (project) => project.environmentId === environmentId && project.archivedAt == null,
+  );
   const projectName = (projectId: string) =>
     projects.find((project) => project.environmentId === environmentId && project.id === projectId)
       ?.title ?? gt("Unknown project");
 
   return (
     <section className="space-y-3">
-      {showEnvironmentHeader ? (
-        <h2 className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-          <EnvironmentMachineIcon
-            kind={resolveEnvironmentMachineKind(environment.serverConfig)}
-            className="size-3.5"
-          />
-          {environment.label}
-        </h2>
-      ) : null}
+      <div className="flex items-center justify-between gap-2">
+        {showEnvironmentHeader ? (
+          <h2 className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <EnvironmentMachineIcon
+              kind={resolveEnvironmentMachineKind(environment.serverConfig)}
+              className="size-3.5"
+            />
+            {environment.label}
+          </h2>
+        ) : (
+          <span />
+        )}
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={!hasActiveProject}
+          onClick={() => setCreating(true)}
+        >
+          <PlusIcon className="size-3.5" />
+          <T>New bot group</T>
+        </Button>
+      </div>
 
       {groupsQuery.error ? (
         <p className="text-sm text-destructive" role="status">
@@ -200,18 +196,27 @@ function BotGroupsEnvironmentBlock({
               <T>No local bot groups</T>
             </EmptyTitle>
             <EmptyDescription>
-              <T>Create a local bot group in Settings → Bots to coordinate bots in shared rooms.</T>
+              <T>Create a local bot group to coordinate bots in shared rooms.</T>
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button size="sm" variant="outline" render={<Link to="/settings/bots" />}>
-              <T>Open bot settings</T>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!hasActiveProject}
+              onClick={() => setCreating(true)}
+            >
+              <PlusIcon className="size-3.5" />
+              <T>New bot group</T>
             </Button>
           </EmptyContent>
         </Empty>
       ) : (
         <div className="space-y-2">
           {groups.map((group: BotGroup) => {
+            const memberBots = group.memberBotIds
+              .map((id) => bots.find((bot) => bot.id === id))
+              .filter((bot): bot is Bot => bot !== undefined);
             const memberNames = group.memberBotIds.map(
               (id) => bots.find((bot) => bot.id === id)?.name ?? id,
             );
@@ -220,8 +225,13 @@ function BotGroupsEnvironmentBlock({
                 key={group.id}
                 className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-card/60 px-4 py-3"
               >
-                <div className="min-w-0 flex-1 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => onOpenGroup(group.id)}
+                  className="min-w-0 flex-1 cursor-pointer space-y-1 text-left"
+                >
                   <div className="flex flex-wrap items-center gap-2">
+                    <BotGroupAvatar group={group} members={memberBots} size="sm" />
                     <span className="truncate text-sm font-medium text-foreground">
                       {group.name}
                     </span>
@@ -238,7 +248,7 @@ function BotGroupsEnvironmentBlock({
                     {gt("Home: {project}", { project: projectName(group.homeProjectId) })}
                     {memberNames.length > 0 ? ` · ${memberNames.join(", ")}` : ""}
                   </p>
-                </div>
+                </button>
                 <Button size="xs" variant="outline" onClick={() => onOpenGroup(group.id)}>
                   <T>Open workspace</T>
                 </Button>
@@ -248,13 +258,13 @@ function BotGroupsEnvironmentBlock({
         </div>
       )}
 
-      {selectedGroupId !== null ? (
-        <BotGroupWorkspaceDialog
-          environmentId={environmentId}
-          groupId={selectedGroupId}
+      {creating ? (
+        <BotGroupEditorDialog
+          initialEnvironmentId={environmentId}
+          group={null}
           bots={bots}
-          highlightedItemId={highlightedItemId}
-          onClose={onCloseGroup}
+          onSaved={(created) => onOpenGroup(created.id)}
+          onClose={() => setCreating(false)}
         />
       ) : null}
     </section>

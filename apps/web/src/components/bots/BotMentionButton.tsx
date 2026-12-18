@@ -42,6 +42,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Textarea } from "../ui/textarea";
+import { BotAvatar } from "./BotAvatar";
 
 const DELIVERY_LABELS: Record<BotMentionResult["delivery"], string> = {
   started: msg("Started", { $context: "bot mention delivery" }),
@@ -232,7 +233,7 @@ export function BotMentionButton({
                             setSelectedBotId(bot.id);
                           }}
                         >
-                          <BotIcon />
+                          <BotAvatar bot={bot} size="xs" />
                           {bot.name}
                         </Button>
                       ))}
