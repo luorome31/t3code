@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { Bot, BotId } from "@t3tools/contracts";
+import { botCoversProject } from "@t3tools/client-runtime/bots";
+import type { Bot, BotId, ProjectId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import { readBotAvatar, readBotSlug } from "../features/bots/botPresentation";
@@ -77,8 +78,9 @@ export function resetComposerBotMentionRequestId(draftKey: string): void {
 export function clearComposerBotMention(draftKey: string): void {
   const current = appAtomRegistry.get(composerBotMentionsAtom);
   if (!(draftKey in current)) return;
-  const { [draftKey]: _removed, ...rest } = current;
-  appAtomRegistry.set(composerBotMentionsAtom, rest);
+  const next = { ...current };
+  delete next[draftKey];
+  appAtomRegistry.set(composerBotMentionsAtom, next);
 }
 
 export interface UnstructuredBotMentionMatch<
@@ -130,18 +132,48 @@ export function detectUnstructuredBotMention<
   return null;
 }
 
+/** Filters bots that cover `projectId` (home project, managed projects, or all-projects Butler). */
+export function filterBotsForProjectMention<
+  TBot extends Pick<Bot, "homeProjectId" | "managedProjectIds" | "allProjects">,
+>(bots: ReadonlyArray<TBot>, projectId: ProjectId | null): ReadonlyArray<TBot> {
+  if (projectId === null) return bots;
+  return bots.filter((bot) => botCoversProject(bot, projectId));
+}
+
 /** Matches bots for the `@` composer menu by name, optional slug, or id. */
 export function matchProjectBotMentionCandidates<
   TBot extends Pick<Bot, "id" | "name" | "settings"> & {
     readonly slug?: string | null;
+    readonly homeProjectId?: ProjectId;
+    readonly managedProjectIds?: ReadonlyArray<ProjectId> | undefined;
+    readonly allProjects?: boolean | undefined;
   },
->(bots: ReadonlyArray<TBot>, query: string): ReadonlyArray<TBot> {
+>(
+  bots: ReadonlyArray<TBot>,
+  query: string,
+  projectId: ProjectId | null = null,
+): ReadonlyArray<TBot> {
+  const scopedBots =
+    projectId === null
+      ? bots
+      : bots.filter((bot) =>
+          bot.homeProjectId === undefined
+            ? true
+            : botCoversProject(
+                {
+                  homeProjectId: bot.homeProjectId,
+                  managedProjectIds: bot.managedProjectIds,
+                  allProjects: bot.allProjects,
+                },
+                projectId,
+              ),
+        );
   const normalized = query.trim().toLowerCase().replace(/^@/, "");
   if (normalized.length === 0) {
-    return [...bots].sort((left, right) => left.name.localeCompare(right.name));
+    return [...scopedBots].sort((left, right) => left.name.localeCompare(right.name));
   }
   const ranked: Array<{ readonly bot: TBot; readonly rank: number }> = [];
-  for (const bot of bots) {
+  for (const bot of scopedBots) {
     const name = bot.name.toLowerCase();
     const slug = readBotSlug(bot) ?? "";
     const id = bot.id.toLowerCase();

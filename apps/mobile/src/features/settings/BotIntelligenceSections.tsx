@@ -712,11 +712,19 @@ export function BotSuggestionsSection({
   const canConvert = useAtomValue(
     serverEnvironment.botsSuggestionConvert.permissionAtom(environmentId),
   );
+  const canRunLookAround = useAtomValue(
+    serverEnvironment.botsLookAroundRun.permissionAtom(environmentId),
+  );
   const dismissSuggestion = useAtomCommand(serverEnvironment.botsSuggestionDismiss, {
     label: "bot suggestion dismiss",
     reportFailure: false,
   });
+  const runLookAround = useAtomCommand(serverEnvironment.botsLookAroundRun, {
+    label: "bot look around run",
+    reportFailure: false,
+  });
   const [filter, setFilter] = useState<BotSuggestionFilter>("new");
+  const [runningLookAround, setRunningLookAround] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -734,7 +742,8 @@ export function BotSuggestionsSection({
   const suggestions = suggestionsQuery.data?.suggestions ?? [];
   const groups = groupBotSuggestions(suggestions);
   const filtered = filterBotSuggestionsForPanel(suggestions, filter);
-  const actionsLocked = busyId !== null || editor !== null || savingEditorKey !== null;
+  const actionsLocked =
+    busyId !== null || runningLookAround || editor !== null || savingEditorKey !== null;
   const countFor = (option: BotSuggestionFilter) =>
     option === "all" ? suggestions.length : groups[option].length;
 
@@ -805,6 +814,32 @@ export function BotSuggestionsSection({
     });
   };
 
+  const triggerLookAround = async () => {
+    if (
+      actionsLocked ||
+      !canRunLookAround ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    ) {
+      return;
+    }
+    setRunningLookAround(true);
+    setError(null);
+    setNotice(null);
+    const result = await runLookAround({ environmentId, input: { botId } });
+    setRunningLookAround(false);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        setError(describeFailure(squashAtomCommandFailure(result), m));
+      }
+      return;
+    }
+    setNotice(
+      result.value.status === "skipped"
+        ? (result.value.reason ?? gt("Look around skipped."))
+        : gt("Look around started."),
+    );
+  };
+
   return (
     <>
       <SettingsSection
@@ -813,18 +848,27 @@ export function BotSuggestionsSection({
           "Follow-up ideas from look around or the bot. Convert one into an item or thread.",
         )}
       >
-        <View className="flex-row items-center justify-between gap-3 px-4 py-3">
+        <View className="flex-row flex-wrap items-center justify-between gap-2 px-4 py-3">
           <Text className="min-w-0 flex-1 text-sm text-foreground-muted">
             {gt("{count, plural, one {{count} suggestion} other {{count} suggestions}}", {
               count: suggestions.length,
             })}
           </Text>
-          <Button
-            size="compact"
-            label={gt("New suggestion")}
-            disabled={!canCreate || actionsLocked}
-            onPress={() => openEditor({ kind: "create" })}
-          />
+          <View className="flex-row flex-wrap items-center gap-2">
+            <Button
+              size="compact"
+              label={runningLookAround ? gt("Looking around…") : gt("Look around")}
+              loading={runningLookAround}
+              disabled={!canRunLookAround || actionsLocked}
+              onPress={() => void triggerLookAround()}
+            />
+            <Button
+              size="compact"
+              label={gt("New suggestion")}
+              disabled={!canCreate || actionsLocked}
+              onPress={() => openEditor({ kind: "create" })}
+            />
+          </View>
         </View>
         <View className="border-t border-border-subtle px-4 py-3">
           <SegmentedControl

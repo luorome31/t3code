@@ -380,10 +380,13 @@ export function getThreadListV2OrderedSection(input: {
   readonly settlementEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly snoozeEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly queuedThreadKeys?: ReadonlySet<string>;
+  readonly botOwnedThreadKeys?: ReadonlySet<string>;
 }): EnvironmentThreadShell[] {
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
+  const botOwnedThreadKeys = input.botOwnedThreadKeys?.size ? input.botOwnedThreadKeys : undefined;
   const threads = input.threads.filter((thread) => {
     if (thread.archivedAt !== null || !isListedThreadLineage(thread.lineage)) return false;
+    if (botOwnedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) === true) return false;
     if (
       (input.settlementEnvironmentIds?.has(thread.environmentId) ?? true) &&
       thread.settledOverride === "settled" &&
@@ -738,6 +741,7 @@ export function buildThreadListV2Items(input: {
   readonly selectedThreadKey?: string | null;
   readonly queuedThreadKeys?: ReadonlySet<string>;
   readonly quietBotThreadKeys?: ReadonlySet<string>;
+  readonly botOwnedThreadKeys?: ReadonlySet<string>;
   /** Whether the shelf may list a settled row yet; older settled rows load in pages. */
   readonly isListedSettled?: (thread: EnvironmentThreadShell) => boolean;
   /** Settled threads in scope that are not local (older settled threads not loaded). */
@@ -769,6 +773,7 @@ export function buildThreadListV2Items(input: {
   const snoozed: EnvironmentThreadShell[] = [];
   let nextSnoozeWakeAt: string | null = null;
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
+  const botOwnedThreadKeys = input.botOwnedThreadKeys?.size ? input.botOwnedThreadKeys : undefined;
   const listedThreads = filterSearchableThreads(input.threads).filter(
     (thread) =>
       (input.environmentId === null || thread.environmentId === input.environmentId) &&
@@ -803,6 +808,10 @@ export function buildThreadListV2Items(input: {
       });
       if (input.matchedThreadKeys?.has(key) !== true) continue;
       contentOnlyThreadKeys.add(key);
+    }
+    const threadKey = `${thread.environmentId}:${thread.id}`;
+    if (matchingThreads === null && botOwnedThreadKeys?.has(threadKey) === true) {
+      continue;
     }
     const supportsSettlement = input.settlementEnvironmentIds?.has(thread.environmentId) ?? true;
     const supportsSnooze = input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true;

@@ -21,11 +21,10 @@ import {
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
@@ -54,8 +53,10 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import {
+  BotActiveDispatchStrip,
   BotAgentSection,
   BotAutomationsSection,
+  BotDecisionTimelineSection,
   BotFollowUpSection,
   BotItemsSection,
   BotRunHistorySection,
@@ -110,6 +111,17 @@ const REVISION_SOURCE_LABELS: Record<BotHomeFileRevision["source"], string> = {
 };
 
 const MAX_SHOWN_REVISIONS = 10;
+
+type BotHomeTab = "home" | "chat" | "memory" | "settings";
+
+const BOT_HOME_TABS: ReadonlyArray<BotHomeTab> = ["home", "chat", "memory", "settings"];
+
+const BOT_HOME_TAB_LABELS: Record<BotHomeTab, string> = {
+  home: msg("Home", { $context: "bot home tab" }),
+  chat: msg("Chat", { $context: "bot home tab" }),
+  memory: msg("Soul & memory", { $context: "bot home tab" }),
+  settings: msg("Settings", { $context: "bot home tab" }),
+};
 
 export function BotHomeRouteScreen({
   route,
@@ -193,10 +205,12 @@ function BotHome({
     }),
   );
   const projects = useProjects();
-  const [configExpanded, setConfigExpanded] = useState(presentation === "settings");
+  const [activeTab, setActiveTab] = useState<BotHomeTab>("home");
+  const [selectedItemId, setSelectedItemId] = useState<string | undefined>(focusedItemId);
 
   const data = botQuery.data;
   const bot = data?.bot ?? null;
+  const items = itemsQuery.data?.items ?? [];
   const project = bot
     ? projects.find(
         (entry) => entry.environmentId === environmentId && entry.id === bot.homeProjectId,
@@ -209,12 +223,17 @@ function BotHome({
     ? deriveBotHomeWorkSummary({
         bot: data.bot,
         associations: data.threads,
-        items: itemsQuery.data?.items ?? [],
+        items,
         runs: runsQuery.data?.runs ?? [],
         suggestions: suggestionsQuery.data?.suggestions ?? [],
         tasks: tasksQuery.data?.tasks ?? [],
       })
     : null;
+  const isBrandNewBot =
+    workSummary !== null &&
+    workSummary.homeThreadId === null &&
+    items.length === 0 &&
+    selectedItemId === undefined;
 
   const openThread = (threadId: ThreadId) => {
     selectDetail({
@@ -262,65 +281,97 @@ function BotHome({
             homeThreadId={workSummary.homeThreadId}
             onOpenChat={() => {
               if (workSummary.homeThreadId) openThread(workSummary.homeThreadId);
+              else setActiveTab("chat");
             }}
             onEdit={openEditor}
           />
 
-          <BotPrioritySummaryStrip summary={workSummary} />
-
-          <BotHomeChatSection
-            environmentId={environmentId}
-            bot={data.bot}
-            projectTitle={project?.title ?? null}
-            homeThreadId={workSummary.homeThreadId}
-            onOpenThread={openThread}
-            onSent={botQuery.refresh}
+          <SegmentedControl
+            variant="card"
+            size="compact"
+            options={BOT_HOME_TABS.map((tab) => ({
+              value: tab,
+              label: m(BOT_HOME_TAB_LABELS[tab]),
+            }))}
+            selected={activeTab}
+            onSelect={(value) => setActiveTab(value as BotHomeTab)}
           />
 
-          <BotItemsSection
-            environmentId={environmentId}
-            botId={botId}
-            bot={data.bot}
-            focusedItemId={focusedItemId}
-            onOpenThread={openThread}
-          />
-          <BotSuggestionsSection environmentId={environmentId} botId={botId} />
-          <BotAutomationsSection environmentId={environmentId} botId={botId} />
+          {activeTab === "home" ? (
+            isBrandNewBot ? (
+              <>
+                <BotHomeChatSection
+                  environmentId={environmentId}
+                  bot={data.bot}
+                  projectTitle={project?.title ?? null}
+                  homeThreadId={workSummary.homeThreadId}
+                  firstJobOnboarding
+                  onOpenThread={openThread}
+                  onSent={botQuery.refresh}
+                />
+                <BotSuggestionsSection environmentId={environmentId} botId={botId} />
+              </>
+            ) : (
+              <>
+                <BotPrioritySummaryStrip summary={workSummary} />
+                <BotHomeChatSection
+                  environmentId={environmentId}
+                  bot={data.bot}
+                  projectTitle={project?.title ?? null}
+                  homeThreadId={workSummary.homeThreadId}
+                  onOpenThread={openThread}
+                  onSent={botQuery.refresh}
+                />
+                <BotItemsSection
+                  environmentId={environmentId}
+                  botId={botId}
+                  bot={data.bot}
+                  focusedItemId={selectedItemId}
+                  onOpenThread={openThread}
+                />
+                <BotSuggestionsSection environmentId={environmentId} botId={botId} />
+                <BotAutomationsSection environmentId={environmentId} botId={botId} />
+              </>
+            )
+          ) : null}
 
-          <SettingsSection
-            title={gt("Configuration & maintenance")}
-            footer={
-              configExpanded
-                ? undefined
-                : gt("Soul, memory, model defaults, skills, tool policy, workers, and run history.")
-            }
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: configExpanded }}
-              onPress={() => setConfigExpanded((value) => !value)}
-              className="flex-row items-center justify-between gap-3 px-4 py-3 active:opacity-70"
-            >
-              <View className="min-w-0 flex-1 gap-0.5">
-                <Text className="text-base font-t3-medium text-foreground">
-                  {configExpanded
-                    ? gt("Hide configuration & maintenance")
-                    : gt("Show configuration & maintenance")}
-                </Text>
-                <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-                  {`${data.bot.modelSelection.model} · ${resolveMobileBotFollowUpPolicy(data.bot) === "steer" ? gt("Steer") : gt("Queue")} · ${gt("{count} workers", { count: workSummary.workerThreads })}`}
-                </Text>
-              </View>
-              <SymbolView
-                name={configExpanded ? "chevron.up" : "chevron.down"}
-                size={13}
-                tintColorClassName="accent-foreground-muted"
-                type="monochrome"
+          {activeTab === "chat" ? (
+            <>
+              <BotActiveDispatchStrip
+                environmentId={environmentId}
+                bot={data.bot}
+                onOpenItem={(itemId) => {
+                  setSelectedItemId(itemId);
+                  setActiveTab("home");
+                }}
+                onOpenThread={openThread}
               />
-            </Pressable>
-          </SettingsSection>
+              <BotHomeChatSection
+                environmentId={environmentId}
+                bot={data.bot}
+                projectTitle={project?.title ?? null}
+                homeThreadId={workSummary.homeThreadId}
+                firstJobOnboarding={workSummary.homeThreadId === null}
+                onOpenThread={openThread}
+                onSent={botQuery.refresh}
+              />
+              <BotThreads environmentId={environmentId} botId={botId} associations={data.threads} />
+            </>
+          ) : null}
 
-          {configExpanded ? (
+          {activeTab === "memory" ? (
+            <>
+              <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="soul" />
+              <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="memory" />
+              <BotDecisionTimelineSection
+                environmentId={environmentId}
+                botId={botId}
+                onOpenThread={openThread}
+              />
+            </>
+          ) : null}
+
+          {activeTab === "settings" ? (
             <>
               <BotAgentSection
                 environmentId={environmentId}
@@ -338,8 +389,22 @@ function BotHome({
               <BotToolPolicySection environmentId={environmentId} botId={botId} />
               <BotRunHistorySection environmentId={environmentId} botId={botId} />
               <BotThreads environmentId={environmentId} botId={botId} associations={data.threads} />
-              <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="soul" />
-              <BotHomeFileEditor environmentId={environmentId} botId={botId} kind="memory" />
+              <SettingsSection title={gt("Edit & import")}>
+                <ListRow
+                  icon="pencil"
+                  label={gt("Edit bot settings")}
+                  description={gt("Rename, change project access, workspace, or delete this bot.")}
+                  onPress={openEditor}
+                />
+                <View className="border-t border-border-subtle">
+                  <ListRow
+                    icon="folder"
+                    label={gt("Import bot folder")}
+                    description={gt("Import another bot configuration into this environment.")}
+                    onPress={() => navigation.navigate("SettingsBotImport")}
+                  />
+                </View>
+              </SettingsSection>
             </>
           ) : null}
         </>
@@ -411,6 +476,9 @@ function BotWorkHeaderCard(props: {
   const gt = useGT();
   const m = useMessages();
   const followUp = resolveMobileBotFollowUpPolicy(props.bot);
+  const extraProjectCount = (props.bot.managedProjectIds ?? []).filter(
+    (projectId) => projectId !== props.bot.homeProjectId,
+  ).length;
   return (
     <SettingsSection>
       <View className="gap-3 px-4 py-3.5">
@@ -439,6 +507,19 @@ function BotWorkHeaderCard(props: {
               {props.projectTitle ?? gt("Unknown project")}
             </Text>
           </View>
+          {props.bot.allProjects === true ? (
+            <View className="rounded-full bg-primary/15 px-2.5 py-1">
+              <Text className="text-xs font-t3-medium text-primary">
+                <T>All projects</T>
+              </Text>
+            </View>
+          ) : extraProjectCount > 0 ? (
+            <View className="rounded-full bg-subtle px-2.5 py-1">
+              <Text className="text-xs text-foreground-secondary">
+                {gt("+{count} projects", { count: extraProjectCount })}
+              </Text>
+            </View>
+          ) : null}
           <View className="rounded-full bg-subtle px-2.5 py-1">
             <Text className="text-xs text-foreground-secondary">
               {botWorkspaceStrategyLabel(props.bot.workspaceStrategy, m)}
@@ -556,6 +637,7 @@ function BotHomeChatSection({
   bot,
   projectTitle,
   homeThreadId,
+  firstJobOnboarding = false,
   onOpenThread,
   onSent,
 }: {
@@ -563,6 +645,7 @@ function BotHomeChatSection({
   readonly bot: Bot;
   readonly projectTitle: string | null;
   readonly homeThreadId: ThreadId | null;
+  readonly firstJobOnboarding?: boolean | undefined;
   readonly onOpenThread: (threadId: ThreadId) => void;
   readonly onSent: () => void;
 }) {
@@ -620,7 +703,13 @@ function BotHomeChatSection({
   return (
     <>
       <SettingsSection
-        title={isFirstChat ? gt("Start first conversation") : gt("Send a message")}
+        title={
+          firstJobOnboarding
+            ? gt("Give it a first job")
+            : isFirstChat
+              ? gt("Start first conversation")
+              : gt("Send a message")
+        }
         footer={
           isFirstChat
             ? gt(

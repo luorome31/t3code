@@ -1,4 +1,7 @@
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
 import { T, useGT } from "gt-react-native";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -48,6 +51,11 @@ export function SettingsBotsRouteScreen() {
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<SettingsBotRoutes>>();
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const showBotsInSidebar =
+    !AsyncResult.isSuccess(preferencesResult) ||
+    preferencesResult.value.showBotsInSidebar !== false;
   const environmentMenu = useSettingsEnvironmentMenu();
   const { availableTargets, selectedTargets, selectedProjectKey, projectGroups } =
     useSettingsEnvironmentFilter();
@@ -112,14 +120,24 @@ export function SettingsBotsRouteScreen() {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
         <SettingsSection>
-          <ListRow
-            icon="robot"
-            label={gt("Bot groups")}
-            description={gt(
-              "Run several local bots in shared rooms with shared items and automations.",
-            )}
-            onPress={() => navigation.navigate("SettingsBotGroups")}
+          <SettingsSwitchRow
+            label={gt("Show Bots in sidebar")}
+            subtitle={gt("Show your Bots section above ordinary threads in the sidebar.")}
+            value={showBotsInSidebar}
+            onValueChange={(value) => {
+              void savePreferences({ showBotsInSidebar: value });
+            }}
           />
+          <View className="border-t border-border-subtle">
+            <ListRow
+              icon="robot"
+              label={gt("Bot groups")}
+              description={gt(
+                "Run several local bots in shared rooms with shared items and automations.",
+              )}
+              onPress={() => navigation.navigate("SettingsBotGroups")}
+            />
+          </View>
         </SettingsSection>
         {visibleEnvironments.length > 0 ? (
           visibleEnvironments.map((environment) => (
@@ -220,6 +238,9 @@ function EnvironmentBots({
           );
           const purpose = bot.purpose.trim();
           const slug = readBotSlug(bot);
+          const extraProjectCount = (bot.managedProjectIds ?? []).filter(
+            (projectId) => projectId !== bot.homeProjectId,
+          ).length;
           return (
             <View
               key={bot.id}
@@ -232,9 +253,18 @@ function EnvironmentBots({
                 meta={
                   <View className="gap-0.5">
                     <Text className="text-sm text-foreground-muted" numberOfLines={1}>
-                      {gt("Home: {project}", {
-                        project: project?.title ?? gt("Unknown project"),
-                      })}
+                      {bot.allProjects === true
+                        ? gt("Home: {project} · All projects", {
+                            project: project?.title ?? gt("Unknown project"),
+                          })
+                        : extraProjectCount > 0
+                          ? gt("Home: {project} · +{count} projects", {
+                              project: project?.title ?? gt("Unknown project"),
+                              count: extraProjectCount,
+                            })
+                          : gt("Home: {project}", {
+                              project: project?.title ?? gt("Unknown project"),
+                            })}
                     </Text>
                     <Text className="text-sm text-foreground-muted" numberOfLines={1}>
                       {`${bot.modelSelection.instanceId} / ${bot.modelSelection.model}`}

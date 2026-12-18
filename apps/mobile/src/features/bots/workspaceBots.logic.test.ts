@@ -230,6 +230,80 @@ describe("buildWorkspaceBotEnvironmentSections", () => {
     expect(sections).toHaveLength(1);
     expect(sections[0]!.bots.map((row) => row.bot.id)).toEqual([botB]);
   });
+
+  it("includes Butler (allProjects) and multi-project bots under every covered project", () => {
+    const butlerBot: Bot = { ...makeBot(botA, "Butler", projectA), allProjects: true };
+    const multiBot: Bot = {
+      ...makeBot(botB, "Multi", projectA),
+      managedProjectIds: [projectB],
+    };
+    const sections = buildWorkspaceBotEnvironmentSections({
+      snapshots: [
+        {
+          environmentId: envA,
+          environmentLabel: "MacBook",
+          botsEnabled: true,
+          bots: [butlerBot, multiBot],
+          associations: [],
+          items: [],
+          runs: [],
+          groups: [],
+        },
+      ],
+      threads: [],
+      selectedEnvironmentId: envA,
+      projectRefs: [{ environmentId: envA, projectId: projectB }],
+    });
+
+    expect(sections).toHaveLength(1);
+    expect(sections[0]!.bots.map((row) => row.bot.id)).toEqual([botA, botB]);
+  });
+
+  it("keeps live needs_you bot items in inboxNeedsYou even when the bot worker thread has pending approvals", () => {
+    const workerId = ThreadId.make("bot-worker-pending");
+    const sections = buildWorkspaceBotEnvironmentSections({
+      snapshots: [
+        {
+          environmentId: envA,
+          environmentLabel: "MacBook",
+          botsEnabled: true,
+          bots: [makeBot(botA, "Triage", projectA)],
+          associations: [
+            {
+              botId: botA,
+              threadId: workerId,
+              kind: "worker",
+              updatedAt: "2026-01-01T00:00:00.000Z",
+            },
+          ],
+          items: [
+            {
+              id: BotItemId.make("item-pending"),
+              botId: botA,
+              title: "Approve migration",
+              body: "Needs approval",
+              status: "needs_you",
+              assignee: "user",
+              suggestedReplies: [],
+              workerThreadId: workerId,
+              createdAt: "2026-01-01T00:00:00.000Z",
+              updatedAt: "2026-01-02T00:00:00.000Z",
+            },
+          ],
+          runs: [],
+          groups: [],
+        },
+      ],
+      threads: [makeThread(envA, workerId, projectA, { hasPendingApprovals: true })],
+      selectedEnvironmentId: envA,
+      projectRefs: null,
+    });
+
+    expect(sections).toHaveLength(1);
+    expect(sections[0]!.inboxNeedsYou.map((entry) => entry.item.id)).toEqual([
+      BotItemId.make("item-pending"),
+    ]);
+  });
 });
 
 describe("shouldHideQuietBotThreadInActive", () => {

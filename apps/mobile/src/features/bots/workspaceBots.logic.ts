@@ -1,4 +1,6 @@
 import {
+  allBotOwnedThreadIds,
+  botCoversProject,
   botItemsForBot,
   countBotItems,
   isActiveBotRunStatus,
@@ -101,7 +103,9 @@ export function buildWorkspaceBotEnvironmentSections(input: {
     );
 
     const visibleBots = snapshot.bots.filter(
-      (bot) => allowedProjects === null || allowedProjects.has(bot.homeProjectId),
+      (bot) =>
+        allowedProjects === null ||
+        [...allowedProjects].some((projectId) => botCoversProject(bot, projectId)),
     );
     const visibleGroups = snapshot.groups.filter(
       (group) => allowedProjects === null || allowedProjects.has(group.homeProjectId),
@@ -136,9 +140,14 @@ export function buildWorkspaceBotEnvironmentSections(input: {
       );
 
     const visibleBotIds = new Set(visibleBots.map((bot) => bot.id));
+    const botOwnedThreadIds = allBotOwnedThreadIds(snapshot.associations);
     const nativePendingThreadIds = new Set(
       envThreads
-        .filter((thread) => thread.hasPendingApprovals || thread.hasPendingUserInput)
+        .filter(
+          (thread) =>
+            !botOwnedThreadIds.has(thread.id) &&
+            (thread.hasPendingApprovals || thread.hasPendingUserInput),
+        )
         .map((thread) => thread.id),
     );
     const inboxNeedsYou = selectBotInboxNeedsYouItems({

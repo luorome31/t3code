@@ -13,9 +13,12 @@ import {
   botItemTargetThreadId,
   botItemUserInputReplyInput,
   botUpdateInput,
+  buildBotDecisionTimeline,
   groupBotItems,
   isTerminalBotRunStatus,
   orderBotRuns,
+  selectBotThreads,
+  type BotDecisionTimelineEntry,
 } from "@t3tools/client-runtime/bots";
 import { resolveMobileBotFollowUpPolicy } from "../bots/botPresentation";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -41,13 +44,14 @@ import {
   type BotRunSourceKind,
   type BotRunStatus,
   type EnvironmentId,
+  type ProjectId,
   type ProviderApprovalDecision,
   type ScheduledTask,
   type ThreadId,
 } from "@t3tools/contracts";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -55,6 +59,7 @@ import { ListRow } from "../../components/ui/ListRow";
 import { Notice } from "../../components/ui/Notice";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { uuidv4 } from "../../lib/uuid";
+import { useThreadShells } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
@@ -122,6 +127,57 @@ const CREATE_STATUS_OPTIONS: ReadonlyArray<BotItemStatus> = [
   "needs_you",
 ];
 
+type BotItemFilter = "active" | "planned" | "closed";
+
+const ITEM_FILTERS: ReadonlyArray<BotItemFilter> = ["active", "planned", "closed"];
+
+const ITEM_FILTER_LABELS: Record<BotItemFilter, string> = {
+  active: msg("Active", { $context: "bot items filter" }),
+  planned: msg("Planned", { $context: "bot items filter" }),
+  closed: msg("Closed", { $context: "bot items filter" }),
+};
+
+type BotTimelineFilter = "all" | "decisions" | "files" | "handoffs";
+
+const TIMELINE_FILTERS: ReadonlyArray<BotTimelineFilter> = [
+  "all",
+  "decisions",
+  "files",
+  "handoffs",
+];
+
+const TIMELINE_FILTER_LABELS: Record<BotTimelineFilter, string> = {
+  all: msg("All", { $context: "bot decision timeline filter" }),
+  decisions: msg("Decisions", { $context: "bot decision timeline filter" }),
+  files: msg("Memory & soul", { $context: "bot decision timeline filter" }),
+  handoffs: msg("Handoffs", { $context: "bot decision timeline filter" }),
+};
+
+const TIMELINE_REVISION_SOURCE_LABELS: Record<string, string> = {
+  agent: msg("Bot", { $context: "bot revision source" }),
+  bot: msg("Bot", { $context: "bot revision source" }),
+  upkeep: msg("Upkeep", { $context: "bot revision source" }),
+  user: msg("You", { $context: "bot revision source" }),
+  import: msg("Import", { $context: "bot revision source" }),
+  template: msg("Template", { $context: "bot revision source" }),
+};
+
+const TIMELINE_HANDOFF_STATUS_LABELS: Record<string, string> = {
+  delivered: msg("Delivered", { $context: "bot handoff status" }),
+  queued: msg("Queued", { $context: "bot handoff status" }),
+  failed: msg("Failed", { $context: "bot handoff status" }),
+};
+
+function matchesTimelineFilter(
+  entry: BotDecisionTimelineEntry,
+  filter: BotTimelineFilter,
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "decisions") return entry.kind === "decision";
+  if (filter === "files") return entry.kind === "memory" || entry.kind === "soul";
+  return entry.kind === "handoff";
+}
+
 function isWaitingStatus(status: BotItemStatus) {
   return status === "waiting" || status === "needs_you";
 }
@@ -158,6 +214,7 @@ export function BotItemsSection({
   });
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [itemFilter, setItemFilter] = useState<BotItemFilter>("active");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [waitingReason, setWaitingReason] = useState("");
@@ -174,6 +231,13 @@ export function BotItemsSection({
   const items = itemsQuery.data?.items ?? [];
   const allBots = botsQuery.data?.bots ?? [];
   const botsById = new Map(allBots.map((entry) => [entry.id, entry] as const));
+  const threadShells = useThreadShells();
+  const threadProjectById = new Map<ThreadId, ProjectId>();
+  for (const shell of threadShells) {
+    if (shell.environmentId === environmentId && shell.deletedAt === null) {
+      threadProjectById.set(shell.id, shell.projectId);
+    }
+  }
   const sections = groupBotItems(items);
   const openThread = (threadId: ThreadId) => {
     if (onOpenThread) {
@@ -407,7 +471,12 @@ export function BotItemsSection({
     const targetThreadId = botItemTargetThreadId(item, bot);
     const suggestedReplies = hasLiveRequest || hasStaleRequest ? [] : botItemSuggestedReplies(item);
     const handoffTargets = hasLiveRequest ? [] : botItemHandoffTargets(item);
-    const handoffBots = hasLiveRequest ? [] : botItemHandoffBotTargets(item, allBots);
+    const effectiveProjectId =
+      (item.sourceThreadId ? threadProjectById.get(item.sourceThreadId) : undefined) ??
+      (item.workerThreadId ? threadProjectById.get(item.workerThreadId) : undefined);
+    const handoffBots = hasLiveRequest
+      ? []
+      : botItemHandoffBotTargets(item, allBots, effectiveProjectId);
     const focused = focusedItemId !== undefined && item.id === focusedItemId;
     const queuedTargetBot = item.pendingHandoffTargetBotId
       ? (botsById.get(item.pendingHandoffTargetBotId)?.name ?? item.pendingHandoffTargetBotId)
@@ -660,37 +729,93 @@ export function BotItemsSection({
     );
   };
 
-  const sectionsToShow: ReadonlyArray<{
+  const activeCount =
+    sections.needsYou.length + sections.inProgress.length + sections.waiting.length;
+  const focusedItem = focusedItemId ? items.find((entry) => entry.id === focusedItemId) : undefined;
+  const effectiveFilter: BotItemFilter =
+    focusedItem && itemFilter === "active"
+      ? focusedItem.status === "open"
+        ? "planned"
+        : focusedItem.status === "done" || focusedItem.status === "closed"
+          ? "closed"
+          : "active"
+      : itemFilter;
+
+  const activeBuckets: ReadonlyArray<{
+    readonly key: string;
     readonly title: string;
     readonly items: ReadonlyArray<BotItem>;
-    readonly empty: string;
   }> = [
-    { title: gt("Needs you"), items: sections.needsYou, empty: gt("Nothing needs your reply.") },
-    { title: gt("In progress"), items: sections.inProgress, empty: gt("No items in progress.") },
-    { title: gt("Waiting"), items: sections.waiting, empty: gt("No items are waiting.") },
-    { title: gt("Planned"), items: sections.planned, empty: gt("No planned items.") },
-    { title: gt("Closed"), items: sections.closed, empty: gt("No closed items.") },
-  ];
+    { key: "needs_you", title: gt("Needs you"), items: sections.needsYou },
+    { key: "in_progress", title: gt("In progress"), items: sections.inProgress },
+    { key: "waiting", title: gt("Waiting"), items: sections.waiting },
+  ].filter((bucket) => bucket.items.length > 0);
+
+  const visibleBuckets: ReadonlyArray<{
+    readonly key: string;
+    readonly title: string;
+    readonly items: ReadonlyArray<BotItem>;
+  }> =
+    effectiveFilter === "active"
+      ? activeBuckets
+      : effectiveFilter === "planned"
+        ? sections.planned.length > 0
+          ? [{ key: "planned", title: gt("Planned"), items: sections.planned }]
+          : []
+        : sections.closed.length > 0
+          ? [{ key: "closed", title: gt("Closed"), items: sections.closed }]
+          : [];
+
+  const filterCount = (filter: BotItemFilter) =>
+    filter === "active"
+      ? activeCount
+      : filter === "planned"
+        ? sections.planned.length
+        : sections.closed.length;
+
+  const emptyMessage =
+    effectiveFilter === "active"
+      ? gt("No active items right now.")
+      : effectiveFilter === "planned"
+        ? gt("No planned items.")
+        : gt("No closed items.");
 
   return (
     <>
-      {itemsQuery.error ? (
-        <Notice tone="danger" message={itemsQuery.error} />
-      ) : itemsQuery.data === null ? (
-        <Text className="px-2 text-base text-foreground-muted">
-          <T>Loading items…</T>
-        </Text>
-      ) : (
-        sectionsToShow.map((section) => (
-          <SettingsSection
-            key={section.title}
-            title={`${section.title} · ${section.items.length}`}
-            footer={section.items.length === 0 ? section.empty : undefined}
-          >
-            {section.items.map(renderItem)}
-          </SettingsSection>
-        ))
-      )}
+      <SettingsSection title={gt("Items")}>
+        <View className="px-4 py-3">
+          <SegmentedControl
+            variant="card"
+            size="compact"
+            options={ITEM_FILTERS.map((option) => ({
+              value: option,
+              label: `${m(ITEM_FILTER_LABELS[option])} ${filterCount(option)}`,
+            }))}
+            selected={effectiveFilter}
+            onSelect={(value) => setItemFilter(value as BotItemFilter)}
+          />
+        </View>
+        {itemsQuery.error ? (
+          <View className="border-t border-border-subtle px-4 py-3">
+            <Notice tone="danger" message={itemsQuery.error} />
+          </View>
+        ) : itemsQuery.data === null ? (
+          <Text className="border-t border-border-subtle px-4 py-3 text-base text-foreground-muted">
+            <T>Loading items…</T>
+          </Text>
+        ) : visibleBuckets.length === 0 ? (
+          <Text className="border-t border-border-subtle px-4 py-3 text-sm text-foreground-muted">
+            {emptyMessage}
+          </Text>
+        ) : null}
+      </SettingsSection>
+      {itemsQuery.data !== null
+        ? visibleBuckets.map((bucket) => (
+            <SettingsSection key={bucket.key} title={`${bucket.title} · ${bucket.items.length}`}>
+              {bucket.items.map(renderItem)}
+            </SettingsSection>
+          ))
+        : null}
       <SettingsSection title={gt("New item")}>
         <View className="gap-2 px-4 py-3">
           <Text className="text-sm text-foreground-muted">
@@ -1140,6 +1265,311 @@ export function BotRunHistorySection({
             ) : null}
           </View>
         ))
+      )}
+    </SettingsSection>
+  );
+}
+
+const MAX_DISPATCH_CHIPS = 4;
+
+/** Compact live strip shown in Bot Chat when active items or running workers exist. */
+export function BotActiveDispatchStrip({
+  environmentId,
+  bot,
+  onOpenItem,
+  onOpenThread,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly bot: Bot;
+  readonly onOpenItem: (itemId: string) => void;
+  readonly onOpenThread: (threadId: ThreadId) => void;
+}) {
+  const gt = useGT();
+  const itemsQuery = useEnvironmentQuery(
+    serverEnvironment.botItemsLive({ environmentId, input: { botId: bot.id } }),
+  );
+  const botsQuery = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
+  const threads = useThreadShells();
+
+  const grouped = groupBotItems(itemsQuery.data?.items ?? []);
+  const activeItems = [...grouped.needsYou, ...grouped.inProgress, ...grouped.waiting];
+  const envThreads = threads.filter((thread) => thread.environmentId === environmentId);
+  const botThreads = selectBotThreads(bot.id, botsQuery.data?.threads ?? [], envThreads);
+  const runningWorkers = botThreads.workers.filter(
+    (entry) => entry.thread?.runtime?.status === "running",
+  );
+
+  if (activeItems.length === 0 && runningWorkers.length === 0) {
+    return null;
+  }
+
+  const visibleItems = activeItems.slice(0, MAX_DISPATCH_CHIPS);
+  const linkedThreadIds = new Set<ThreadId>();
+  for (const item of visibleItems) {
+    if (item.workerThreadId) linkedThreadIds.add(item.workerThreadId);
+    if (item.runtimeRequestThreadId) linkedThreadIds.add(item.runtimeRequestThreadId);
+  }
+  const visibleWorkers = runningWorkers
+    .filter((entry) => !linkedThreadIds.has(entry.association.threadId))
+    .slice(0, Math.max(0, MAX_DISPATCH_CHIPS - visibleItems.length));
+
+  return (
+    <SettingsSection title={gt("Active work")}>
+      <View className="gap-2.5 px-4 py-3">
+        <View className="flex-row flex-wrap gap-1.5">
+          {grouped.needsYou.length > 0 ? (
+            <View className="rounded-full bg-warning/20 px-2.5 py-0.5">
+              <Text className="text-xs font-t3-semibold text-warning-foreground">
+                {gt("{count} needs you", { count: grouped.needsYou.length })}
+              </Text>
+            </View>
+          ) : null}
+          {grouped.inProgress.length > 0 ? (
+            <View className="rounded-full bg-primary/15 px-2.5 py-0.5">
+              <Text className="text-xs font-t3-medium text-primary">
+                {gt("{count} in progress", { count: grouped.inProgress.length })}
+              </Text>
+            </View>
+          ) : null}
+          {grouped.waiting.length > 0 ? (
+            <View className="rounded-full bg-subtle px-2.5 py-0.5">
+              <Text className="text-xs font-t3-medium text-foreground-secondary">
+                {gt("{count} waiting", { count: grouped.waiting.length })}
+              </Text>
+            </View>
+          ) : null}
+          {runningWorkers.length > 0 && grouped.inProgress.length === 0 ? (
+            <View className="rounded-full bg-primary/15 px-2.5 py-0.5">
+              <Text className="text-xs font-t3-medium text-primary">
+                {gt("{count} running", { count: runningWorkers.length })}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        <View className="flex-row flex-wrap gap-2">
+          {visibleItems.map((item) => {
+            const targetThread = botItemTargetThreadId(item, null);
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                onPress={() => {
+                  if (item.status === "needs_you") {
+                    onOpenItem(item.id);
+                  } else if (targetThread) {
+                    onOpenThread(targetThread);
+                  } else {
+                    onOpenItem(item.id);
+                  }
+                }}
+                className="rounded-full border border-border-subtle bg-subtle px-3 py-1.5 active:opacity-70"
+              >
+                <Text className="text-xs font-t3-medium text-foreground" numberOfLines={1}>
+                  {item.title}
+                </Text>
+              </Pressable>
+            );
+          })}
+          {visibleWorkers.map((entry) => (
+            <Pressable
+              key={entry.association.threadId}
+              accessibilityRole="button"
+              onPress={() => onOpenThread(entry.association.threadId)}
+              className="rounded-full border border-border-subtle bg-subtle px-3 py-1.5 active:opacity-70"
+            >
+              <Text className="text-xs font-t3-medium text-foreground" numberOfLines={1}>
+                {entry.thread?.title.trim() || gt("Worker thread")}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    </SettingsSection>
+  );
+}
+
+/** Decisions, memory/soul revisions, and handoffs timeline under Soul & memory. */
+export function BotDecisionTimelineSection({
+  environmentId,
+  botId,
+  onOpenThread,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly botId: BotId;
+  readonly onOpenThread: (threadId: ThreadId) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useLocale();
+  const [filter, setFilter] = useState<BotTimelineFilter>("all");
+
+  const itemsQuery = useEnvironmentQuery(
+    serverEnvironment.botItemsLive({ environmentId, input: { botId } }),
+  );
+  const memoryRevisionsQuery = useEnvironmentQuery(
+    serverEnvironment.botHomeFileRevisions({ environmentId, input: { botId, kind: "memory" } }),
+  );
+  const soulRevisionsQuery = useEnvironmentQuery(
+    serverEnvironment.botHomeFileRevisions({ environmentId, input: { botId, kind: "soul" } }),
+  );
+  const botsQuery = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
+
+  const botNamesById = new Map((botsQuery.data?.bots ?? []).map((entry) => [entry.id, entry.name]));
+  const entries = buildBotDecisionTimeline({
+    items: itemsQuery.data?.items ?? [],
+    replies: itemsQuery.data?.replies,
+    handoffs: itemsQuery.data?.handoffs,
+    memoryRevisions: memoryRevisionsQuery.data?.revisions,
+    soulRevisions: soulRevisionsQuery.data?.revisions,
+    botNamesById,
+  });
+  const filteredEntries = entries.filter((entry) => matchesTimelineFilter(entry, filter));
+  const loading =
+    itemsQuery.data === null &&
+    memoryRevisionsQuery.data === null &&
+    soulRevisionsQuery.data === null &&
+    !itemsQuery.error &&
+    !memoryRevisionsQuery.error &&
+    !soulRevisionsQuery.error;
+  const error = itemsQuery.error ?? memoryRevisionsQuery.error ?? soulRevisionsQuery.error;
+  const dateFormat = new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+
+  const formatParticipant = (label: string) => {
+    if (label === "user") return gt("You");
+    if (label === "bot") return gt("Bot");
+    return label;
+  };
+
+  return (
+    <SettingsSection
+      title={gt("Decisions & memory log")}
+      footer={gt("Timeline of approvals, replies, memory and soul updates, and handoffs.")}
+    >
+      <View className="px-4 py-3">
+        <SegmentedControl
+          variant="card"
+          size="compact"
+          options={TIMELINE_FILTERS.map((option) => ({
+            value: option,
+            label: m(TIMELINE_FILTER_LABELS[option]),
+          }))}
+          selected={filter}
+          onSelect={(value) => setFilter(value as BotTimelineFilter)}
+        />
+      </View>
+      {error ? (
+        <Text className="border-t border-border-subtle px-4 py-3 text-sm text-danger-foreground">
+          {error}
+        </Text>
+      ) : loading ? (
+        <Text className="border-t border-border-subtle px-4 py-3 text-sm text-foreground-muted">
+          <T>Loading log…</T>
+        </Text>
+      ) : filteredEntries.length === 0 ? (
+        <Text className="border-t border-border-subtle px-4 py-3 text-sm text-foreground-muted">
+          <T>No recorded decisions, memory updates, or handoffs yet.</T>
+        </Text>
+      ) : (
+        filteredEntries.map((entry) => {
+          const createdDate = new Date(entry.createdAt);
+          const timestamp = Number.isNaN(createdDate.getTime())
+            ? entry.createdAt
+            : dateFormat.format(createdDate);
+
+          if (entry.kind === "decision") {
+            return (
+              <View key={entry.id} className="gap-1.5 border-t border-border-subtle px-4 py-3">
+                <View className="flex-row items-center justify-between gap-2">
+                  <Text className="min-w-0 flex-1 text-sm font-t3-medium text-foreground">
+                    {entry.itemTitle}
+                  </Text>
+                  <Text className="text-xs text-foreground-muted">{timestamp}</Text>
+                </View>
+                <Text className="text-xs text-foreground-muted">
+                  {entry.answeredRuntimeRequest ? gt("Approved / Answered") : gt("Reply")}
+                </Text>
+                {entry.prompt ? (
+                  <Text className="text-xs text-foreground-muted">
+                    {gt("Prompt: {prompt}", { prompt: entry.prompt })}
+                  </Text>
+                ) : null}
+                <Text className="text-sm text-foreground">{entry.replyText}</Text>
+                {entry.threadId ? (
+                  <View className="pt-1">
+                    <Button
+                      size="compact"
+                      label={gt("View thread")}
+                      onPress={() => onOpenThread(entry.threadId!)}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            );
+          }
+
+          if (entry.kind !== "handoff") {
+            const sourceLabel = TIMELINE_REVISION_SOURCE_LABELS[entry.source];
+            return (
+              <View key={entry.id} className="gap-1.5 border-t border-border-subtle px-4 py-3">
+                <View className="flex-row items-center justify-between gap-2">
+                  <Text className="min-w-0 flex-1 text-sm font-t3-medium text-foreground">
+                    {entry.kind === "memory"
+                      ? gt("MEMORY.md · Revision #{revision}", { revision: entry.revision })
+                      : gt("SOUL.md · Revision #{revision}", { revision: entry.revision })}
+                  </Text>
+                  <Text className="text-xs text-foreground-muted">{timestamp}</Text>
+                </View>
+                <Text className="text-xs text-foreground-muted">
+                  {sourceLabel ? m(sourceLabel) : entry.source}
+                </Text>
+                {entry.threadId ? (
+                  <View className="pt-1">
+                    <Button
+                      size="compact"
+                      label={gt("View thread")}
+                      onPress={() => onOpenThread(entry.threadId!)}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            );
+          }
+
+          const statusLabel = entry.status ? TIMELINE_HANDOFF_STATUS_LABELS[entry.status] : null;
+          return (
+            <View key={entry.id} className="gap-1.5 border-t border-border-subtle px-4 py-3">
+              <View className="flex-row items-center justify-between gap-2">
+                <Text className="min-w-0 flex-1 text-sm font-t3-medium text-foreground">
+                  {entry.itemTitle}
+                </Text>
+                <Text className="text-xs text-foreground-muted">{timestamp}</Text>
+              </View>
+              <Text className="text-xs text-foreground-muted">
+                {gt("{from} → {to}", {
+                  from: formatParticipant(entry.fromLabel),
+                  to: formatParticipant(entry.toLabel),
+                })}
+                {entry.status ? ` · ${statusLabel ? m(statusLabel) : entry.status}` : ""}
+              </Text>
+              {entry.note ? (
+                <Text className="text-xs text-foreground-muted">{entry.note}</Text>
+              ) : null}
+              {entry.targetThreadId ? (
+                <View className="pt-1">
+                  <Button
+                    size="compact"
+                    label={gt("View thread")}
+                    onPress={() => onOpenThread(entry.targetThreadId!)}
+                  />
+                </View>
+              ) : null}
+            </View>
+          );
+        })
       )}
     </SettingsSection>
   );

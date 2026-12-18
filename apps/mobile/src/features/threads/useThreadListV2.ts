@@ -95,6 +95,7 @@ export function useThreadListV2(input: {
   readonly activeReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly queuedThreadKeys: ReadonlySet<string>;
   readonly quietBotThreadKeys?: ReadonlySet<string>;
+  readonly botOwnedThreadKeys?: ReadonlySet<string>;
   readonly settledLimit: number;
   readonly now: string;
   readonly pendingOrder: LayoutInput["pendingOrder"];
@@ -130,6 +131,9 @@ export function useThreadListV2(input: {
         settlementEnvironmentIds: input.settlementEnvironmentIds,
         snoozeEnvironmentIds: input.snoozeEnvironmentIds,
         queuedThreadKeys: input.queuedThreadKeys,
+        ...(input.botOwnedThreadKeys === undefined
+          ? {}
+          : { botOwnedThreadKeys: input.botOwnedThreadKeys }),
       }),
       active: workingShelfEnabled
         ? []
@@ -141,6 +145,9 @@ export function useThreadListV2(input: {
             settlementEnvironmentIds: input.settlementEnvironmentIds,
             snoozeEnvironmentIds: input.snoozeEnvironmentIds,
             queuedThreadKeys: input.queuedThreadKeys,
+            ...(input.botOwnedThreadKeys === undefined
+              ? {}
+              : { botOwnedThreadKeys: input.botOwnedThreadKeys }),
           }),
     }),
     [
@@ -150,6 +157,7 @@ export function useThreadListV2(input: {
       input.settlementEnvironmentIds,
       input.snoozeEnvironmentIds,
       input.queuedThreadKeys,
+      input.botOwnedThreadKeys,
       workingShelfEnabled,
     ],
   );
@@ -229,6 +237,9 @@ export function useThreadListV2(input: {
         ...(input.quietBotThreadKeys === undefined
           ? {}
           : { quietBotThreadKeys: input.quietBotThreadKeys }),
+        ...(input.botOwnedThreadKeys === undefined
+          ? {}
+          : { botOwnedThreadKeys: input.botOwnedThreadKeys }),
         settledLimit: input.settledLimit,
         now: layoutTime,
         workingShelfEnabled,
@@ -264,6 +275,7 @@ export function useThreadListV2(input: {
       input.snoozeEnvironmentIds,
       input.queuedThreadKeys,
       input.quietBotThreadKeys,
+      input.botOwnedThreadKeys,
       input.settledLimit,
       layoutTime,
       workingShelfEnabled,

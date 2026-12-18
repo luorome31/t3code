@@ -149,4 +149,28 @@ describe("botEditor.logic", () => {
     expect(migrated.threadId).toBeNull();
     expect(migrated.threadMode).toBe("new_thread");
   });
+
+  it("maps 3-mode project scope between Bot and BotUpsertInput", () => {
+    const butlerDraft = botEditorDraftFromBot({ ...makeBot(), allProjects: true });
+    expect(butlerDraft.projectScopeMode).toBe("all");
+    const butlerInput = buildBotEditorUpsertInput({
+      draft: butlerDraft,
+      modelSelection: selection,
+    });
+    expect(butlerInput?.allProjects).toBe(true);
+    expect(butlerInput?.managedProjectIds).toBeNull();
+
+    const selectedDraft = botEditorDraftFromBot({
+      ...makeBot(),
+      managedProjectIds: [projectB],
+    });
+    expect(selectedDraft.projectScopeMode).toBe("selected");
+    expect(selectedDraft.managedProjectIds).toEqual([projectB]);
+    const selectedInput = buildBotEditorUpsertInput({
+      draft: selectedDraft,
+      modelSelection: selection,
+    });
+    expect(selectedInput?.allProjects).toBe(false);
+    expect(selectedInput?.managedProjectIds).toEqual([projectB]);
+  });
 });

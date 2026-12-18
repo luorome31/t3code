@@ -66,6 +66,8 @@ const { Children, inputs, mocks } = vi.hoisted(() => ({
     revisions: {} as Record<string, unknown[]>,
     threads: [] as unknown[],
     items: [] as unknown[],
+    replies: [] as unknown[],
+    handoffs: [] as unknown[],
     runs: [] as unknown[],
     tasks: [] as unknown[],
     lookAround: null as unknown,
@@ -262,7 +264,22 @@ vi.mock("../../state/query", () => ({
       };
     }
     if (atom?.type === "items") {
-      return { data: { items: mocks.items, handoffs: [] }, error: null, refresh: mocks.refresh };
+      return {
+        data: { items: mocks.items, replies: mocks.replies, handoffs: mocks.handoffs },
+        error: null,
+        refresh: mocks.refresh,
+      };
+    }
+    if (atom?.type === "bots") {
+      const botData = mocks.bot as { readonly bot: unknown; readonly threads: unknown[] } | null;
+      return {
+        data: {
+          bots: botData ? [botData.bot] : [],
+          threads: botData ? botData.threads : [],
+        },
+        error: null,
+        refresh: mocks.refresh,
+      };
     }
     if (atom?.type === "runs") {
       return { data: { runs: mocks.runs }, error: null, refresh: mocks.refresh };
@@ -591,6 +608,8 @@ beforeEach(() => {
   mocks.refresh.mockReset();
   mocks.selectDetail.mockReset();
   mocks.items = [];
+  mocks.replies = [];
+  mocks.handoffs = [];
   mocks.runs = [];
   mocks.tasks = [];
   mocks.bot = botGet;
@@ -769,6 +788,7 @@ describe("bot home", () => {
 
   it("lists home, worker, and scheduled threads and opens one", () => {
     render();
+    act(() => button("Chat").click());
     expect(container.textContent).toContain("Home chats");
     expect(container.textContent).toContain("Worker chats");
     expect(container.textContent).toContain("Scheduled sync");
@@ -788,6 +808,7 @@ describe("bot home", () => {
   it("offers a reload after a soul revision conflict", async () => {
     mocks.write.mockResolvedValue(failure(new BotError({ reason: "revision_conflict" })));
     render();
+    act(() => button("Soul & memory").click());
 
     act(() => input("Soul (soul.md)").onChangeText("new soul"));
     await act(async () => buttonInSection("Soul (soul.md)", "Save").click());
@@ -863,6 +884,7 @@ describe("bot home phase 2 sections", () => {
     );
     mocks.itemUpsert.mockResolvedValue(success({ item: open }));
     render();
+    act(() => button("Planned 1").click());
 
     await act(async () => button("Hand off to user").click());
     expect(mocks.handoff).toHaveBeenCalledWith({
@@ -890,6 +912,7 @@ describe("bot home phase 2 sections", () => {
       success({ bot: botGet.bot, threadId: null, appliedToThread: false }),
     );
     render();
+    act(() => button("Settings").click());
 
     act(() => button("Change agent").click());
     await act(async () => button("Codex · GPT-5.6").click());
@@ -946,7 +969,6 @@ describe("bot home phase 2 sections", () => {
     render();
 
     expect(container.textContent).toContain("Morning triage");
-    expect(container.textContent).toContain("Provider timed out");
     expect(mocks.scheduledTaskListInputs).toContainEqual({
       capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES,
     });
@@ -964,6 +986,8 @@ describe("bot home phase 2 sections", () => {
       environmentId,
       input: { id: "task-1", capabilities: SCHEDULED_TASK_CLIENT_CAPABILITIES },
     });
+    act(() => button("Settings").click());
+    expect(container.textContent).toContain("Provider timed out");
   });
 
   it("shows skipped automation status, precheck results, and look-around run history", () => {
@@ -1022,6 +1046,7 @@ describe("bot home phase 2 sections", () => {
       "Precheck: test -f ready · timeout 5000 ms · max output 4096 bytes",
     );
     expect(automations.textContent).toContain("Precheck exited 3");
+    act(() => button("Settings").click());
     const runs = section("Run history");
     expect(runs.textContent).toContain("Look around");
     expect(runs.textContent).toContain("Skipped");
@@ -1044,6 +1069,7 @@ describe("bot home phase 3 sections", () => {
       }),
     );
     render();
+    act(() => button("Settings").click());
 
     act(() => buttonInSection("Look around", "Enabled").click());
     await act(async () => buttonInSection("Look around", "Save").click());
@@ -1154,6 +1180,7 @@ describe("bot home phase 3 sections", () => {
       }),
     );
     render();
+    act(() => button("Settings").click());
 
     act(() => buttonInSection("Memory upkeep", "Enabled").click());
     await act(async () => buttonInSection("Memory upkeep", "Save").click());
@@ -1196,6 +1223,7 @@ describe("bot home phase 3 sections", () => {
     );
     mocks.upkeepApply.mockResolvedValue(failure(new BotError({ reason: "revision_conflict" })));
     render();
+    act(() => button("Settings").click());
 
     await act(async () => buttonInSection("Memory upkeep", "Run check").click());
     act(() => input("Proposed memory.md").onChangeText("new memory"));
@@ -1224,6 +1252,7 @@ describe("bot home phase 3 sections", () => {
       }),
     );
     render();
+    act(() => button("Settings").click());
 
     await act(async () => buttonInSection("Memory proposal", "Undo last upkeep").click());
     expect(mocks.upkeepUndo).toHaveBeenCalledWith({
@@ -1238,6 +1267,7 @@ describe("bot home phase 3 sections", () => {
     mocks.skillWrite.mockResolvedValue(success({}));
     mocks.skillDelete.mockResolvedValue(success({}));
     render();
+    act(() => button("Settings").click());
 
     expect(section("Skills").textContent).toContain("Review checklist");
     act(() => buttonInSection("Skills", "Edit").click());
@@ -1272,6 +1302,7 @@ describe("bot home phase 3 sections", () => {
   it("shows the effective tool policy and saves an override", async () => {
     mocks.toolPolicySet.mockResolvedValue(success({}));
     render();
+    act(() => button("Settings").click());
 
     const policy = section("Tool policy");
     expect(policy.textContent).toContain("Effective policy");
@@ -1350,6 +1381,7 @@ describe("bot home phase 3 sections", () => {
     const pending = deferred<unknown>();
     mocks.skillWrite.mockReturnValue(pending.promise);
     render();
+    act(() => button("Settings").click());
 
     act(() => buttonInSection("Skills", "Edit").click());
     expect(input("Skill content").value).toBe("# Review");
@@ -1400,6 +1432,7 @@ describe("bot home phase 3 sections", () => {
       revision: 1,
     } satisfies BotSkillReadResult;
     render();
+    act(() => button("Settings").click());
 
     act(() => buttonInSection("Skills", "Edit").click());
     const editButtons = Array.from(section("Skills").querySelectorAll("button")).filter(
@@ -1442,6 +1475,7 @@ describe("bot home phase 3 sections", () => {
       }),
     );
     render();
+    act(() => button("Settings").click());
 
     expect(section("Look around").textContent).toContain("Look around failed");
     expect(section("Memory upkeep").textContent).toContain("Upkeep failed");
@@ -1471,5 +1505,81 @@ describe("bot home phase 3 sections", () => {
     expect(section("New suggestion").textContent).not.toContain("Add a title.");
     act(() => input("Suggestion title").onChangeText(" "));
     expect(section("New suggestion").textContent).toContain("Add a title.");
+  });
+
+  it("shows first-run onboarding for a brand-new bot without empty status sections", () => {
+    mocks.bot = {
+      ...botGet,
+      bot: { ...botGet.bot, homeThreadId: undefined },
+      threads: [],
+    };
+    mocks.items = [];
+    render();
+
+    expect(container.textContent).toContain("Give it a first job");
+    expect(container.textContent).not.toContain("No active items right now.");
+  });
+
+  it("shows Active Dispatch Strip in Chat and Decisions & memory log in Soul & memory", async () => {
+    const activeItem: BotItem = {
+      id: "item-active" as BotItem["id"],
+      botId,
+      title: "Fix flaky CI",
+      body: "Check retry loop",
+      status: "needs_you",
+      waitingReason: "Approve retry limit?",
+      suggestedReplies: [],
+      assignee: "bot",
+      workerThreadId: ThreadId.make("worker-thread"),
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-02T00:00:00.000Z",
+    };
+    mocks.items = [activeItem];
+    mocks.replies = [
+      {
+        id: "reply-1",
+        itemId: activeItem.id,
+        botId,
+        text: "Approved 3 retries",
+        resolvedRuntimeRequestId: "req-1",
+        createdAt: "2026-01-03T00:00:00.000Z",
+      },
+    ];
+    mocks.revisions.memory = [revision("memory", 1, "agent")];
+    mocks.lookAroundRun.mockResolvedValue(
+      success({
+        botId,
+        status: "succeeded",
+        suggestionIds: [],
+        readOnly: {
+          mode: "server-read-only",
+          enforcedBy: "server",
+          constraints: [],
+        },
+      }),
+    );
+
+    render();
+    await act(async () => buttonInSection("Suggestions", "Look around").click());
+    expect(mocks.lookAroundRun).toHaveBeenCalledWith({
+      environmentId,
+      input: { botId },
+    });
+
+    act(() => button("Chat").click());
+    expect(section("Active work").textContent).toContain("1 needs you");
+    expect(section("Active work").textContent).toContain("Fix flaky CI");
+
+    act(() => button("Soul & memory").click());
+    const log = section("Decisions & memory log");
+    expect(log.textContent).toContain("Fix flaky CI");
+    expect(log.textContent).toContain("Approved 3 retries");
+    expect(log.textContent).toContain("MEMORY.md · Revision #1");
+
+    act(() => buttonInSection("Decisions & memory log", "View thread").click());
+    expect(mocks.selectDetail).toHaveBeenCalledWith({
+      name: "Thread",
+      params: { environmentId: "environment", threadId: "worker-thread" },
+    });
   });
 });

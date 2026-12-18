@@ -65,7 +65,7 @@ import { useThreadListSearchMatches } from "../threads/useThreadListSearchMatche
 import { useThreadListV2 } from "../threads/useThreadListV2";
 import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
 import { useThreadListNow } from "../threads/use-thread-list-now";
-import { useQuietBotThreadKeys } from "../../state/bot-thread-quiet";
+import { useBotOwnedThreadKeys, useQuietBotThreadKeys } from "../../state/bot-thread-quiet";
 import { WorkspaceBotsSection, useWorkspaceBotSections } from "../bots/WorkspaceBotsSection";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
@@ -406,9 +406,11 @@ export function HomeScreen(props: HomeScreenProps) {
     snoozedShelfExpanded,
     workingShelfEnabled,
     workingShelfExpanded,
+    showBotsInSidebar,
     toggleSettledShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
+    setShowBotsInSidebar,
   } = useThreadListV2ShelfPreferences();
   const now = useThreadListNow(props.threads);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
@@ -425,17 +427,17 @@ export function HomeScreen(props: HomeScreenProps) {
     titleRegenerationEnvironmentIds,
   } = listEnvironments;
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
-  const quietBotThreadKeys = useQuietBotThreadKeys(
-    props.threads.map((thread) => thread.environmentId),
-  );
+  const environmentIdsForThreads = props.threads.map((thread) => thread.environmentId);
+  const quietBotThreadKeys = useQuietBotThreadKeys(environmentIdsForThreads);
+  const botOwnedThreadKeys = useBotOwnedThreadKeys(environmentIdsForThreads);
   const { sections: workspaceBotSections } = useWorkspaceBotSections({
     threads: props.threads,
     selectedEnvironmentId: props.selectedEnvironmentId,
     projectRefs: v2ScopedProjectGroup === null ? null : v2ScopedProjectGroup.projectRefs,
   });
-  const hasVisibleBots = workspaceBotSections.some(
-    (section) => section.bots.length > 0 || section.groups.length > 0,
-  );
+  const hasVisibleBots =
+    showBotsInSidebar &&
+    workspaceBotSections.some((section) => section.bots.length > 0 || section.groups.length > 0);
   const pendingOrder = usePendingThreadOrder();
   const {
     layout: threadListV2Layout,
@@ -459,6 +461,7 @@ export function HomeScreen(props: HomeScreenProps) {
     activeReorderEnvironmentIds,
     queuedThreadKeys,
     quietBotThreadKeys,
+    botOwnedThreadKeys,
     settledLimit: settledVisibleCount,
     now,
     pendingOrder,
@@ -741,6 +744,8 @@ export function HomeScreen(props: HomeScreenProps) {
         projectRefs={v2ScopedProjectGroup === null ? null : v2ScopedProjectGroup.projectRefs}
         pane={sidebarSurface ? "sidebar" : "screen"}
         hidden={hasSearchQuery}
+        inboxOnly={!showBotsInSidebar}
+        onHideFromSidebar={() => setShowBotsInSidebar(false)}
       />
     </>
   );

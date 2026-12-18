@@ -301,6 +301,15 @@ describe("BotEditorRouteScreen", () => {
     mocks.upsertBot.mockResolvedValue({ _tag: "Success", value: { bot: createdBot } });
 
     render({ environmentId: String(envId) });
+    // More options is collapsed on create by default.
+    expect(inputs.has("Bot slug")).toBe(false);
+    act(() => {
+      const moreBtn = Array.from(container.querySelectorAll("button")).find((element) =>
+        element.textContent?.includes("More options"),
+      );
+      if (!moreBtn) throw new Error("Missing More options button");
+      moreBtn.click();
+    });
     act(() => {
       inputs.get("Bot name")?.onChangeText?.("Triage");
       inputs.get("Bot slug")?.onChangeText?.("triage");
@@ -315,6 +324,8 @@ describe("BotEditorRouteScreen", () => {
         name: "Triage",
         purpose: "Watch CI",
         homeProjectId: projectA,
+        allProjects: false,
+        managedProjectIds: null,
         followUpPolicy: "steer",
         settings: { avatar: "🔍", slug: "triage" },
       }),
@@ -323,6 +334,40 @@ describe("BotEditorRouteScreen", () => {
       type: "REPLACE",
       name: "BotHome",
       params: { environmentId: String(envId), botId: String(botId) },
+    });
+  });
+
+  it("creates an all-projects Butler bot and a multi-project bot", async () => {
+    const createdBot: Bot = {
+      id: botId,
+      name: "Butler",
+      purpose: "Watch all repos",
+      homeProjectId: projectA,
+      allProjects: true,
+      modelSelection: selection,
+      runtimeMode: "auto",
+      interactionMode: "default",
+      workspaceStrategy: { type: "root" },
+      followUpPolicy: "steer",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    mocks.upsertBot.mockResolvedValue({ _tag: "Success", value: { bot: createdBot } });
+
+    render({ environmentId: String(envId) });
+    act(() => {
+      inputs.get("Bot name")?.onChangeText?.("Butler");
+      button("All projects (Butler)").click();
+    });
+    await act(async () => button("Create bot").click());
+    expect(mocks.upsertBot).toHaveBeenCalledWith({
+      environmentId: envId,
+      input: expect.objectContaining({
+        name: "Butler",
+        homeProjectId: projectA,
+        allProjects: true,
+        managedProjectIds: null,
+      }),
     });
   });
 

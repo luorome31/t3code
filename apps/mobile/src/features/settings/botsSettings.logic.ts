@@ -1,4 +1,5 @@
 import {
+  botCoversProject,
   botHomeFileCharCount,
   botHomeFileMaxChars,
   isBotHomeFileOverLimit,
@@ -40,11 +41,16 @@ export function botProjectIdsForGroup(
   );
 }
 
-export function filterBotsByProject<TBot extends { readonly homeProjectId: ProjectId }>(
-  bots: ReadonlyArray<TBot>,
-  projectIds: ReadonlyArray<ProjectId> | null,
-): ReadonlyArray<TBot> {
-  return projectIds === null ? bots : bots.filter((bot) => projectIds.includes(bot.homeProjectId));
+export function filterBotsByProject<
+  TBot extends {
+    readonly homeProjectId: ProjectId;
+    readonly managedProjectIds?: ReadonlyArray<ProjectId> | undefined;
+    readonly allProjects?: boolean | undefined;
+  },
+>(bots: ReadonlyArray<TBot>, projectIds: ReadonlyArray<ProjectId> | null): ReadonlyArray<TBot> {
+  return projectIds === null
+    ? bots
+    : bots.filter((bot) => projectIds.some((projectId) => botCoversProject(bot, projectId)));
 }
 
 export interface BotSendAttemptState {

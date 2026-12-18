@@ -1,4 +1,5 @@
 import {
+  allBotOwnedThreadIds,
   botForThread,
   botNeedsYouThreadIds,
   quietBotThreadIds,
@@ -94,6 +95,25 @@ export function useQuietBotThreadKeys(
       : null;
     for (const threadId of quietBotThreadIds(result.value.threads)) {
       if (needsYouThreads?.has(threadId)) continue;
+      keys.add(`${environmentId}:${threadId}`);
+    }
+  }
+  return keys;
+}
+
+/**
+ * Scoped thread keys for every thread owned by any bot (`home`, `worker`, `scheduled`) in
+ * environments where `botsEnabled === true`, so ordinary thread shelves stay strictly isolated.
+ */
+export function useBotOwnedThreadKeys(
+  environmentIds: ReadonlyArray<EnvironmentId>,
+): ReadonlySet<string> {
+  const key = [...new Set(environmentIds)].sort().join("\n");
+  const entries = useAtomValue(quietBotThreadsAtom(key));
+  const keys = new Set<string>();
+  for (const { environmentId, result } of entries) {
+    if (!AsyncResult.isSuccess(result)) continue;
+    for (const threadId of allBotOwnedThreadIds(result.value.threads)) {
       keys.add(`${environmentId}:${threadId}`);
     }
   }

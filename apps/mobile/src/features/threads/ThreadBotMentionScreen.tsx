@@ -1,4 +1,4 @@
-import { matchBotMentionCandidates } from "@t3tools/client-runtime/bots";
+import { botCoversProject, matchBotMentionCandidates } from "@t3tools/client-runtime/bots";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -8,6 +8,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
   EnvironmentId,
+  ProjectId,
   ThreadId,
   type BotId,
   type BotMentionResult,
@@ -51,7 +52,7 @@ export function ThreadBotMentionRouteScreen({
   const selectDetail = useSelectWorkspaceDetail();
   const environmentId = EnvironmentId.make(route.params.environmentId);
   const threadId = ThreadId.make(route.params.threadId);
-  const projectId = route.params.projectId ?? null;
+  const projectId = route.params.projectId ? ProjectId.make(route.params.projectId) : null;
   const canMention = useAtomValue(serverEnvironment.mentionBot.permissionAtom(environmentId));
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const botsQuery = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
@@ -67,7 +68,7 @@ export function ThreadBotMentionRouteScreen({
   const [result, setResult] = useState<BotMentionResult | null>(null);
   const requestIdRef = useRef<string | null>(null);
   const projectBots = (botsQuery.data?.bots ?? []).filter(
-    (bot) => projectId === null || bot.homeProjectId === projectId,
+    (bot) => projectId === null || botCoversProject(bot, projectId),
   );
   const candidates = matchBotMentionCandidates(projectBots, query);
 
@@ -178,20 +179,31 @@ export function ThreadBotMentionRouteScreen({
                 <T>No matching bots.</T>
               </Text>
             ) : (
-              candidates.map((bot) => (
-                <View key={bot.id} className="border-t border-border-subtle">
-                  <ListRow
-                    label={bot.name}
-                    description={bot.purpose}
-                    selected={selectedBotId === bot.id}
-                    disabled={busy}
-                    onPress={() => {
-                      if (bot.id !== selectedBotId) requestIdRef.current = null;
-                      setSelectedBotId(bot.id);
-                    }}
-                  />
-                </View>
-              ))
+              candidates.map((bot) => {
+                const extraProjectCount = (bot.managedProjectIds ?? []).filter(
+                  (id) => id !== bot.homeProjectId,
+                ).length;
+                const scopeSuffix =
+                  bot.allProjects === true
+                    ? gt("All projects")
+                    : extraProjectCount > 0
+                      ? gt("+{count} projects", { count: extraProjectCount })
+                      : null;
+                return (
+                  <View key={bot.id} className="border-t border-border-subtle">
+                    <ListRow
+                      label={scopeSuffix ? `${bot.name} · ${scopeSuffix}` : bot.name}
+                      description={bot.purpose}
+                      selected={selectedBotId === bot.id}
+                      disabled={busy}
+                      onPress={() => {
+                        if (bot.id !== selectedBotId) requestIdRef.current = null;
+                        setSelectedBotId(bot.id);
+                      }}
+                    />
+                  </View>
+                );
+              })
             )}
             <View className="gap-2 border-t border-border-subtle px-4 py-3">
               <Text className="text-sm text-foreground-muted">

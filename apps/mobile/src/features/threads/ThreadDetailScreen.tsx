@@ -79,6 +79,7 @@ import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/mod
 import { isProviderNativeSubagentThread } from "@t3tools/contracts";
 import { shouldJumpAfterSend, type SendScrollBehavior } from "@t3tools/contracts/settings";
 import type { QueuedRunEdit } from "../../state/queued-run-edit";
+import { useBotThreadOwnership } from "../../state/bot-thread-quiet";
 import type { FollowUpBehavior } from "../../lib/followUpBehavior";
 import type { ActiveTurnComposerAction } from "@t3tools/client-runtime/state/composer-dispatch";
 import * as Haptics from "expo-haptics";
@@ -653,7 +654,10 @@ function ThreadDetailBody(
       recovery: props.selectedThread.limitRecovery,
       snoozedUntil,
     });
-  const settled = configLoaded && props.selectedThread.settledOverride === "settled";
+  const botThreadOwnership = useBotThreadOwnership(props.environmentId, props.selectedThread.id);
+  const isBotHomeThread = botThreadOwnership?.association.kind === "home";
+  const settled =
+    !isBotHomeThread && configLoaded && props.selectedThread.settledOverride === "settled";
   const wokeAt = configLoaded ? threadWokeAt(props.selectedThread, { now: lifecycleNow }) : null;
   const woke = isThreadWokeUnseen({
     wokeAt,
@@ -775,7 +779,12 @@ function ThreadDetailBody(
     };
   })();
   const lifecycleLine = ((): ThreadStatusLineModel | null => {
-    if (contentPresentationKind !== "ready" || !(lifecycleSnoozed || settled || woke)) return null;
+    if (
+      isBotHomeThread ||
+      contentPresentationKind !== "ready" ||
+      !(lifecycleSnoozed || settled || woke)
+    )
+      return null;
     const actionLabel = lifecycleSnoozed
       ? gt("Wake now")
       : settled

@@ -32,6 +32,7 @@ import {
 } from "./botPresentation";
 
 export type BotWorkspaceMode = OrchestrationV2ThreadLaunchWorkspaceStrategy["type"];
+export type BotProjectScopeMode = "home_only" | "selected" | "all";
 
 export interface BotEditorDraft {
   readonly editingId: BotId | null;
@@ -40,6 +41,8 @@ export interface BotEditorDraft {
   readonly avatar: string;
   readonly purpose: string;
   readonly projectId: ProjectId | "";
+  readonly projectScopeMode: BotProjectScopeMode;
+  readonly managedProjectIds: ReadonlyArray<ProjectId>;
   readonly workspaceMode: BotWorkspaceMode;
   readonly baseRef: string;
   readonly startFromOrigin: boolean;
@@ -73,6 +76,8 @@ export function emptyBotEditorDraft(projectId: ProjectId | "" = ""): BotEditorDr
     avatar: "",
     purpose: "",
     projectId,
+    projectScopeMode: "home_only",
+    managedProjectIds: [],
     workspaceMode: "root",
     baseRef: "",
     startFromOrigin: true,
@@ -88,6 +93,11 @@ export function emptyBotEditorDraft(projectId: ProjectId | "" = ""): BotEditorDr
 
 export function botEditorDraftFromBot(bot: Bot): BotEditorDraft {
   const strategy = bot.workspaceStrategy;
+  const managedProjectIds = (bot.managedProjectIds ?? []).filter(
+    (projectId) => projectId !== bot.homeProjectId,
+  );
+  const projectScopeMode: BotProjectScopeMode =
+    bot.allProjects === true ? "all" : managedProjectIds.length > 0 ? "selected" : "home_only";
   return {
     editingId: bot.id,
     name: bot.name,
@@ -95,6 +105,8 @@ export function botEditorDraftFromBot(bot: Bot): BotEditorDraft {
     avatar: readBotAvatar(bot) ?? "",
     purpose: bot.purpose,
     projectId: bot.homeProjectId,
+    projectScopeMode,
+    managedProjectIds,
     workspaceMode: strategy.type,
     baseRef: strategy.type === "worktree" ? (strategy.baseRef ?? "") : "",
     startFromOrigin: strategy.type === "worktree" ? strategy.startFromOrigin !== false : true,
@@ -193,6 +205,14 @@ export function buildBotEditorUpsertInput(input: {
   });
   const normalizedSlug = normalizeBotSlugInput(draft.slug);
   const trimmedAvatar = draft.avatar.trim();
+  const extraManagedProjectIds = [
+    ...new Set(draft.managedProjectIds.filter((projectId) => projectId !== draft.projectId)),
+  ];
+  const allProjects = draft.projectScopeMode === "all";
+  const managedProjectIds =
+    draft.projectScopeMode === "selected" && extraManagedProjectIds.length > 0
+      ? extraManagedProjectIds
+      : null;
 
   return {
     ...(draft.editingId ? { id: draft.editingId, requireExisting: true } : {}),
@@ -204,6 +224,8 @@ export function buildBotEditorUpsertInput(input: {
     avatar: trimmedAvatar.length > 0 ? trimmedAvatar : null,
     purpose: draft.purpose,
     homeProjectId: draft.projectId,
+    allProjects,
+    managedProjectIds,
     modelSelection,
     runtimeMode,
     interactionMode: draft.interactionMode,

@@ -1,4 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -8,6 +9,8 @@ const { Children, mocks } = vi.hoisted(() => ({
   mocks: {
     navigate: vi.fn(),
     refresh: vi.fn(),
+    savePreferences: vi.fn(),
+    showBotsInSidebar: true,
     filter: {
       availableTargets: [] as readonly {
         readonly environmentId: string;
@@ -117,7 +120,21 @@ vi.mock("./components/SettingsSection", () => ({
     </section>
   ),
 }));
-vi.mock("./components/SettingsSwitchRow", () => ({ SettingsSwitchRow: () => null }));
+vi.mock("./components/SettingsSwitchRow", () => ({
+  SettingsSwitchRow: ({
+    label,
+    value,
+    onValueChange,
+  }: {
+    readonly label: string;
+    readonly value: boolean;
+    readonly onValueChange: (value: boolean) => void;
+  }) => (
+    <button type="button" aria-pressed={value} onClick={() => onValueChange(!value)}>
+      {label}
+    </button>
+  ),
+}));
 vi.mock("./components/SettingsEnvironmentFilterHeader", () => ({
   useSettingsEnvironmentMenu: () => ({
     title: "Filter",
@@ -134,10 +151,19 @@ vi.mock("../../state/entities", () => ({
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: () => ({ data: null, error: null, refresh: mocks.refresh }),
 }));
+vi.mock("../../state/preferences", () => ({
+  mobilePreferencesAtom: Atom.make(() =>
+    AsyncResult.success({ showBotsInSidebar: mocks.showBotsInSidebar }),
+  ),
+  saveMobilePreferences: { kind: "saveMobilePreferences" },
+}));
 vi.mock("../../state/server", () => ({
   serverEnvironment: { updateSettings: { kind: "updateSettings" } },
 }));
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: (command: { readonly kind?: string }) =>
+    command?.kind === "saveMobilePreferences" ? mocks.savePreferences : vi.fn(),
+}));
 vi.mock("../../state/session", () => ({
   readEnvironmentScope: () => true,
   useEnvironmentScope: () => true,
@@ -184,6 +210,8 @@ beforeEach(() => {
   root = createRoot(container);
   mocks.navigate.mockReset();
   mocks.refresh.mockReset();
+  mocks.savePreferences.mockReset();
+  mocks.showBotsInSidebar = true;
   mocks.filter = {
     availableTargets: [target("environment-a", "Environment A")],
     selectedTargets: [target("environment-a", "Environment A")],
@@ -202,6 +230,13 @@ describe("bots screen navigation", () => {
 
     act(() => button("Bot groups").click());
     expect(mocks.navigate).toHaveBeenCalledWith("SettingsBotGroups");
+  });
+
+  it("toggles Show Bots in sidebar preference", () => {
+    render();
+
+    act(() => button("Show Bots in sidebar").click());
+    expect(mocks.savePreferences).toHaveBeenCalledWith({ showBotsInSidebar: false });
   });
 });
 

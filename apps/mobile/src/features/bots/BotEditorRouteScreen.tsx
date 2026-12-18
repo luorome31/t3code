@@ -26,6 +26,7 @@ import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -55,6 +56,7 @@ import {
   type BotDeleteAutomationsChoice,
   type BotEditorDraft,
   type BotMoveAutomationsChoice,
+  type BotProjectScopeMode,
   type BotWorkspaceMode,
 } from "./botEditor.logic";
 import {
@@ -68,10 +70,17 @@ import {
   validateBotSlug,
 } from "./botPresentation";
 
+const PROJECT_SCOPE_MODES: ReadonlyArray<BotProjectScopeMode> = ["home_only", "selected", "all"];
 const WORKSPACE_MODES: ReadonlyArray<BotWorkspaceMode> = ["root", "worktree", "existing_worktree"];
 const RUNTIME_MODES: ReadonlyArray<RuntimeMode> = ["approval-required", "auto", "full-access"];
 const INTERACTION_MODES: ReadonlyArray<ProviderInteractionMode> = ["default", "plan"];
 const FOLLOW_UP_POLICIES: ReadonlyArray<BotFollowUpPolicy> = ["steer", "queue"];
+
+const PROJECT_SCOPE_LABELS: Record<BotProjectScopeMode, string> = {
+  home_only: msg("Home project only"),
+  selected: msg("Selected projects"),
+  all: msg("All projects (Butler)"),
+};
 
 const WORKSPACE_MODE_LABELS: Record<BotWorkspaceMode, string> = {
   root: msg("Project checkout"),
@@ -249,6 +258,7 @@ function BotEditorForm({
   const [draft, setDraft] = useState<BotEditorDraft>(() =>
     existingBot ? botEditorDraftFromBot(existingBot) : emptyBotEditorDraft(defaultProjectId),
   );
+  const [moreOptionsExpanded, setMoreOptionsExpanded] = useState(existingBot !== null);
   const [modelPickerExpanded, setModelPickerExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -524,99 +534,8 @@ function BotEditorForm({
             </View>
 
             <View className="gap-1.5">
-              <View className="flex-row items-center justify-between">
-                <Text className="text-sm text-foreground-muted">
-                  <T>Slug (optional)</T>
-                </Text>
-                {effectiveDraft.name.trim().length > 0 && !effectiveDraft.slug.trim() ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={busy}
-                    onPress={() =>
-                      setDraft((current) => ({
-                        ...current,
-                        slug: suggestBotSlug(current.name),
-                      }))
-                    }
-                  >
-                    <Text className="text-xs font-t3-medium text-primary">
-                      {gt("Use @{slug}", { slug: suggestBotSlug(effectiveDraft.name) })}
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-              <AppTextInput
-                accessibilityLabel={gt("Bot slug")}
-                value={effectiveDraft.slug}
-                editable={!busy}
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder={
-                  effectiveDraft.name.trim().length > 0
-                    ? suggestBotSlug(effectiveDraft.name)
-                    : gt("e.g. issue-triage")
-                }
-                onChangeText={(slug) => setDraft((current) => ({ ...current, slug }))}
-              />
-              {slugIssue !== null ? (
-                <Text className="text-xs text-danger-foreground">
-                  {botSlugValidationMessage(slugIssue, m)}
-                </Text>
-              ) : null}
-            </View>
-
-            <View className="gap-2">
-              <View className="flex-row items-center justify-between">
-                <Text className="text-sm text-foreground-muted">
-                  <T>Avatar (optional)</T>
-                </Text>
-                {effectiveDraft.avatar.trim().length > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={busy}
-                    onPress={() => setDraft((current) => ({ ...current, avatar: "" }))}
-                  >
-                    <Text className="text-xs font-t3-medium text-foreground-muted">
-                      <T>Clear</T>
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-              <View className="flex-row flex-wrap gap-2">
-                {BOT_AVATAR_PRESETS.map((preset) => {
-                  const selected = effectiveDraft.avatar.trim() === preset;
-                  return (
-                    <Pressable
-                      key={preset}
-                      accessibilityRole="button"
-                      accessibilityLabel={gt("Avatar {preset}", { preset })}
-                      disabled={busy}
-                      onPress={() => setDraft((current) => ({ ...current, avatar: preset }))}
-                      className={
-                        selected
-                          ? "h-9 w-9 items-center justify-center rounded-xl border border-primary bg-primary/10"
-                          : "h-9 w-9 items-center justify-center rounded-xl border border-border-subtle bg-subtle"
-                      }
-                    >
-                      <Text className="text-base">{preset}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <AppTextInput
-                accessibilityLabel={gt("Bot avatar")}
-                value={effectiveDraft.avatar}
-                editable={!busy}
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder={gt("Emoji, initials, or image URL")}
-                onChangeText={(avatar) => setDraft((current) => ({ ...current, avatar }))}
-              />
-            </View>
-
-            <View className="gap-1.5">
               <Text className="text-sm text-foreground-muted">
-                <T>Purpose</T>
+                <T>Purpose (optional)</T>
               </Text>
               <AppTextInput
                 accessibilityLabel={gt("Bot purpose")}
@@ -633,8 +552,16 @@ function BotEditorForm({
         </SettingsSection>
 
         <SettingsSection
-          title={gt("Home project & workspace")}
-          footer={botWorkspaceBoundaryHint(m)}
+          title={gt("Home project & access")}
+          footer={
+            effectiveDraft.projectScopeMode === "all"
+              ? gt(
+                  "Butler bots cover every project in this environment and can be @mentioned anywhere.",
+                )
+              : effectiveDraft.projectScopeMode === "selected"
+                ? gt("Choose additional projects this bot can cover and be @mentioned in.")
+                : botWorkspaceBoundaryHint(m)
+          }
         >
           {projects.length === 0 ? (
             <Text className="p-4 text-sm text-foreground-muted">
@@ -655,6 +582,9 @@ function BotEditorForm({
                     setDraft((current) => ({
                       ...current,
                       projectId: project.id,
+                      managedProjectIds: current.managedProjectIds.filter(
+                        (id) => id !== project.id,
+                      ),
                       baseRef: "",
                     }))
                   }
@@ -664,160 +594,352 @@ function BotEditorForm({
           )}
           <View className="gap-2 border-t border-border-subtle px-4 py-3">
             <Text className="text-sm text-foreground-muted">
-              <T>Workspace</T>
+              <T>Project access</T>
             </Text>
             <SegmentedControl
               variant="card"
-              options={WORKSPACE_MODES.map((mode) => ({
+              options={PROJECT_SCOPE_MODES.map((mode) => ({
                 value: mode,
-                label: m(WORKSPACE_MODE_LABELS[mode]),
+                label: m(PROJECT_SCOPE_LABELS[mode]),
               }))}
-              selected={effectiveDraft.workspaceMode}
+              selected={effectiveDraft.projectScopeMode}
               onSelect={(value) =>
-                setDraft((current) => ({ ...current, workspaceMode: value as BotWorkspaceMode }))
+                setDraft((current) => ({
+                  ...current,
+                  projectScopeMode: value as BotProjectScopeMode,
+                }))
               }
             />
-            {effectiveDraft.workspaceMode === "worktree" ? (
-              <AppTextInput
-                accessibilityLabel={gt("Base branch")}
-                value={effectiveDraft.baseRef}
-                editable={!busy}
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder={gt("Base branch (leave empty for default)")}
-                onChangeText={(baseRef) => setDraft((current) => ({ ...current, baseRef }))}
-              />
-            ) : null}
-            {effectiveDraft.workspaceMode === "existing_worktree" ? (
-              <AppTextInput
-                accessibilityLabel={gt("Checkout path")}
-                value={effectiveDraft.existingWorktreePath}
-                editable={!busy}
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder={gt("/path/to/checkout")}
-                onChangeText={(existingWorktreePath) =>
-                  setDraft((current) => ({ ...current, existingWorktreePath }))
-                }
-              />
-            ) : null}
           </View>
+          {effectiveDraft.projectScopeMode === "selected" ? (
+            <View className="border-t border-border-subtle">
+              <Text className="px-4 pt-3 pb-1 text-xs font-t3-medium text-foreground-muted">
+                <T>Additional projects</T>
+              </Text>
+              {projects.filter((project) => project.id !== effectiveDraft.projectId).length ===
+              0 ? (
+                <Text className="px-4 py-2 text-sm text-foreground-muted">
+                  <T>No other projects in this environment yet.</T>
+                </Text>
+              ) : (
+                projects
+                  .filter((project) => project.id !== effectiveDraft.projectId)
+                  .map((project, index) => {
+                    const included = effectiveDraft.managedProjectIds.includes(project.id);
+                    return (
+                      <View
+                        key={project.id}
+                        className={index === 0 ? undefined : "border-t border-border-subtle"}
+                      >
+                        <ListRow
+                          label={project.title}
+                          description={project.workspaceRoot}
+                          selected={included}
+                          disabled={busy}
+                          onPress={() =>
+                            setDraft((current) => ({
+                              ...current,
+                              managedProjectIds: current.managedProjectIds.includes(project.id)
+                                ? current.managedProjectIds.filter((id) => id !== project.id)
+                                : [...current.managedProjectIds, project.id],
+                            }))
+                          }
+                        />
+                      </View>
+                    );
+                  })
+              )}
+            </View>
+          ) : null}
         </SettingsSection>
 
-        <SettingsSection title={gt("Agent & behavior")}>
-          <View className="gap-2 px-4 py-3">
-            <Text className="text-sm text-foreground-muted">
-              <T>Default model</T>
-            </Text>
-            <Text className="text-base text-foreground">
-              {activeModelChoice
-                ? `${activeModelChoice.providerLabel} · ${activeModelChoice.modelLabel}`
-                : activeSelection
-                  ? `${activeSelection.instanceId} / ${activeSelection.model}`
-                  : gt("No available models")}
-            </Text>
-            <Button
-              size="compact"
-              label={modelPickerExpanded ? gt("Hide models") : gt("Choose model")}
-              disabled={busy || modelChoices.length === 0}
-              onPress={() => setModelPickerExpanded((value) => !value)}
+        <SettingsSection
+          title={gt("More options")}
+          footer={
+            moreOptionsExpanded
+              ? undefined
+              : gt("Handle (@slug), avatar, model, permissions, workspace, and busy behavior.")
+          }
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: moreOptionsExpanded }}
+            onPress={() => setMoreOptionsExpanded((value) => !value)}
+            className="flex-row items-center justify-between gap-3 px-4 py-3 active:opacity-70"
+          >
+            <View className="min-w-0 flex-1 gap-0.5">
+              <Text className="text-base font-t3-medium text-foreground">
+                {moreOptionsExpanded ? gt("Hide more options") : gt("More options")}
+              </Text>
+              <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+                {`${activeModelChoice ? activeModelChoice.modelLabel : (activeSelection?.model ?? gt("Default model"))} · ${botRuntimeModeLabel(effectiveDraft.runtimeMode, m)} · ${m(WORKSPACE_MODE_LABELS[effectiveDraft.workspaceMode])}`}
+              </Text>
+            </View>
+            <SymbolView
+              name={moreOptionsExpanded ? "chevron.up" : "chevron.down"}
+              size={13}
+              tintColorClassName="accent-foreground-muted"
+              type="monochrome"
             />
-          </View>
-          {modelPickerExpanded
-            ? modelChoices.map((choice) => (
-                <View key={choice.key} className="border-t border-border-subtle">
-                  <ListRow
-                    label={`${choice.providerLabel} · ${choice.modelLabel}`}
-                    description={choice.model}
-                    selected={
-                      activeSelection !== null &&
-                      choice.instanceId === activeSelection.instanceId &&
-                      choice.model === activeSelection.model
+          </Pressable>
+        </SettingsSection>
+
+        {moreOptionsExpanded ? (
+          <>
+            <SettingsSection title={gt("Handle & avatar")}>
+              <View className="gap-3 px-4 py-3">
+                <View className="gap-1.5">
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-sm text-foreground-muted">
+                      <T>Slug (optional)</T>
+                    </Text>
+                    {effectiveDraft.name.trim().length > 0 && !effectiveDraft.slug.trim() ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={busy}
+                        onPress={() =>
+                          setDraft((current) => ({
+                            ...current,
+                            slug: suggestBotSlug(current.name),
+                          }))
+                        }
+                      >
+                        <Text className="text-xs font-t3-medium text-primary">
+                          {gt("Use @{slug}", { slug: suggestBotSlug(effectiveDraft.name) })}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                  <AppTextInput
+                    accessibilityLabel={gt("Bot slug")}
+                    value={effectiveDraft.slug}
+                    editable={!busy}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    placeholder={
+                      effectiveDraft.name.trim().length > 0
+                        ? suggestBotSlug(effectiveDraft.name)
+                        : gt("e.g. issue-triage")
                     }
-                    disabled={busy}
-                    onPress={() => {
-                      setDraft((current) => ({ ...current, modelKey: choice.key }));
-                      setModelPickerExpanded(false);
-                    }}
+                    onChangeText={(slug) => setDraft((current) => ({ ...current, slug }))}
+                  />
+                  {slugIssue !== null ? (
+                    <Text className="text-xs text-danger-foreground">
+                      {botSlugValidationMessage(slugIssue, m)}
+                    </Text>
+                  ) : null}
+                </View>
+
+                <View className="gap-2">
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-sm text-foreground-muted">
+                      <T>Avatar (optional)</T>
+                    </Text>
+                    {effectiveDraft.avatar.trim().length > 0 ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={busy}
+                        onPress={() => setDraft((current) => ({ ...current, avatar: "" }))}
+                      >
+                        <Text className="text-xs font-t3-medium text-foreground-muted">
+                          <T>Clear</T>
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                  <View className="flex-row flex-wrap gap-2">
+                    {BOT_AVATAR_PRESETS.map((preset) => {
+                      const selected = effectiveDraft.avatar.trim() === preset;
+                      return (
+                        <Pressable
+                          key={preset}
+                          accessibilityRole="button"
+                          accessibilityLabel={gt("Avatar {preset}", { preset })}
+                          disabled={busy}
+                          onPress={() => setDraft((current) => ({ ...current, avatar: preset }))}
+                          className={
+                            selected
+                              ? "h-9 w-9 items-center justify-center rounded-xl border border-primary bg-primary/10"
+                              : "h-9 w-9 items-center justify-center rounded-xl border border-border-subtle bg-subtle"
+                          }
+                        >
+                          <Text className="text-base">{preset}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <AppTextInput
+                    accessibilityLabel={gt("Bot avatar")}
+                    value={effectiveDraft.avatar}
+                    editable={!busy}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    placeholder={gt("Emoji, initials, or image URL")}
+                    onChangeText={(avatar) => setDraft((current) => ({ ...current, avatar }))}
                   />
                 </View>
-              ))
-            : null}
+              </View>
+            </SettingsSection>
 
-          <View className="gap-2 border-t border-border-subtle px-4 py-3">
-            <Text className="text-sm text-foreground-muted">
-              <T>Runtime permissions</T>
-            </Text>
-            <SegmentedControl
-              variant="card"
-              options={RUNTIME_MODES.map((mode) => ({
-                value: mode,
-                label: botRuntimeModeLabel(mode, m),
-              }))}
-              selected={
-                clampManagedRuntimeMode(managedPolicy, effectiveDraft.runtimeMode) ??
-                effectiveDraft.runtimeMode
-              }
-              onSelect={(value) => {
-                const requested = value as RuntimeMode;
-                const clamped = clampManagedRuntimeMode(managedPolicy, requested) ?? requested;
-                setDraft((current) => ({ ...current, runtimeMode: clamped }));
-              }}
-            />
-            <Text className="text-xs text-foreground-muted">
-              {botRuntimeModeDescription(
-                clampManagedRuntimeMode(managedPolicy, effectiveDraft.runtimeMode) ??
-                  effectiveDraft.runtimeMode,
-                m,
-              )}
-            </Text>
-          </View>
+            <SettingsSection title={gt("Workspace")} footer={botWorkspaceBoundaryHint(m)}>
+              <View className="gap-2 px-4 py-3">
+                <SegmentedControl
+                  variant="card"
+                  options={WORKSPACE_MODES.map((mode) => ({
+                    value: mode,
+                    label: m(WORKSPACE_MODE_LABELS[mode]),
+                  }))}
+                  selected={effectiveDraft.workspaceMode}
+                  onSelect={(value) =>
+                    setDraft((current) => ({
+                      ...current,
+                      workspaceMode: value as BotWorkspaceMode,
+                    }))
+                  }
+                />
+                {effectiveDraft.workspaceMode === "worktree" ? (
+                  <AppTextInput
+                    accessibilityLabel={gt("Base branch")}
+                    value={effectiveDraft.baseRef}
+                    editable={!busy}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    placeholder={gt("Base branch (leave empty for default)")}
+                    onChangeText={(baseRef) => setDraft((current) => ({ ...current, baseRef }))}
+                  />
+                ) : null}
+                {effectiveDraft.workspaceMode === "existing_worktree" ? (
+                  <AppTextInput
+                    accessibilityLabel={gt("Checkout path")}
+                    value={effectiveDraft.existingWorktreePath}
+                    editable={!busy}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    placeholder={gt("/path/to/checkout")}
+                    onChangeText={(existingWorktreePath) =>
+                      setDraft((current) => ({ ...current, existingWorktreePath }))
+                    }
+                  />
+                ) : null}
+              </View>
+            </SettingsSection>
 
-          <View className="gap-2 border-t border-border-subtle px-4 py-3">
-            <Text className="text-sm text-foreground-muted">
-              <T>Interaction mode</T>
-            </Text>
-            <SegmentedControl
-              variant="card"
-              options={INTERACTION_MODES.map((mode) => ({
-                value: mode,
-                label: m(INTERACTION_MODE_LABELS[mode]),
-              }))}
-              selected={effectiveDraft.interactionMode}
-              onSelect={(value) =>
-                setDraft((current) => ({
-                  ...current,
-                  interactionMode: value as ProviderInteractionMode,
-                }))
-              }
-            />
-          </View>
+            <SettingsSection title={gt("Agent & behavior")}>
+              <View className="gap-2 px-4 py-3">
+                <Text className="text-sm text-foreground-muted">
+                  <T>Default model</T>
+                </Text>
+                <Text className="text-base text-foreground">
+                  {activeModelChoice
+                    ? `${activeModelChoice.providerLabel} · ${activeModelChoice.modelLabel}`
+                    : activeSelection
+                      ? `${activeSelection.instanceId} / ${activeSelection.model}`
+                      : gt("No available models")}
+                </Text>
+                <Button
+                  size="compact"
+                  label={modelPickerExpanded ? gt("Hide models") : gt("Choose model")}
+                  disabled={busy || modelChoices.length === 0}
+                  onPress={() => setModelPickerExpanded((value) => !value)}
+                />
+              </View>
+              {modelPickerExpanded
+                ? modelChoices.map((choice) => (
+                    <View key={choice.key} className="border-t border-border-subtle">
+                      <ListRow
+                        label={`${choice.providerLabel} · ${choice.modelLabel}`}
+                        description={choice.model}
+                        selected={
+                          activeSelection !== null &&
+                          choice.instanceId === activeSelection.instanceId &&
+                          choice.model === activeSelection.model
+                        }
+                        disabled={busy}
+                        onPress={() => {
+                          setDraft((current) => ({ ...current, modelKey: choice.key }));
+                          setModelPickerExpanded(false);
+                        }}
+                      />
+                    </View>
+                  ))
+                : null}
 
-          <View className="gap-2 border-t border-border-subtle px-4 py-3">
-            <Text className="text-sm text-foreground-muted">
-              <T>While busy</T>
-            </Text>
-            <SegmentedControl
-              variant="card"
-              options={FOLLOW_UP_POLICIES.map((policy) => ({
-                value: policy,
-                label: m(FOLLOW_UP_LABELS[policy]),
-              }))}
-              selected={effectiveDraft.followUpPolicy}
-              onSelect={(value) =>
-                setDraft((current) => ({
-                  ...current,
-                  followUpPolicy: value as BotFollowUpPolicy,
-                }))
-              }
-            />
-            <Text className="text-xs text-foreground-muted">
-              {effectiveDraft.followUpPolicy === "steer"
-                ? gt("Follow-up messages steer into the current turn by default.")
-                : gt("Follow-up messages queue until the current turn finishes.")}
-            </Text>
-          </View>
-        </SettingsSection>
+              <View className="gap-2 border-t border-border-subtle px-4 py-3">
+                <Text className="text-sm text-foreground-muted">
+                  <T>Runtime permissions</T>
+                </Text>
+                <SegmentedControl
+                  variant="card"
+                  options={RUNTIME_MODES.map((mode) => ({
+                    value: mode,
+                    label: botRuntimeModeLabel(mode, m),
+                  }))}
+                  selected={
+                    clampManagedRuntimeMode(managedPolicy, effectiveDraft.runtimeMode) ??
+                    effectiveDraft.runtimeMode
+                  }
+                  onSelect={(value) => {
+                    const requested = value as RuntimeMode;
+                    const clamped = clampManagedRuntimeMode(managedPolicy, requested) ?? requested;
+                    setDraft((current) => ({ ...current, runtimeMode: clamped }));
+                  }}
+                />
+                <Text className="text-xs text-foreground-muted">
+                  {botRuntimeModeDescription(
+                    clampManagedRuntimeMode(managedPolicy, effectiveDraft.runtimeMode) ??
+                      effectiveDraft.runtimeMode,
+                    m,
+                  )}
+                </Text>
+              </View>
+
+              <View className="gap-2 border-t border-border-subtle px-4 py-3">
+                <Text className="text-sm text-foreground-muted">
+                  <T>Interaction mode</T>
+                </Text>
+                <SegmentedControl
+                  variant="card"
+                  options={INTERACTION_MODES.map((mode) => ({
+                    value: mode,
+                    label: m(INTERACTION_MODE_LABELS[mode]),
+                  }))}
+                  selected={effectiveDraft.interactionMode}
+                  onSelect={(value) =>
+                    setDraft((current) => ({
+                      ...current,
+                      interactionMode: value as ProviderInteractionMode,
+                    }))
+                  }
+                />
+              </View>
+
+              <View className="gap-2 border-t border-border-subtle px-4 py-3">
+                <Text className="text-sm text-foreground-muted">
+                  <T>While busy</T>
+                </Text>
+                <SegmentedControl
+                  variant="card"
+                  options={FOLLOW_UP_POLICIES.map((policy) => ({
+                    value: policy,
+                    label: m(FOLLOW_UP_LABELS[policy]),
+                  }))}
+                  selected={effectiveDraft.followUpPolicy}
+                  onSelect={(value) =>
+                    setDraft((current) => ({
+                      ...current,
+                      followUpPolicy: value as BotFollowUpPolicy,
+                    }))
+                  }
+                />
+                <Text className="text-xs text-foreground-muted">
+                  {effectiveDraft.followUpPolicy === "steer"
+                    ? gt("Follow-up messages steer into the current turn by default.")
+                    : gt("Follow-up messages queue until the current turn finishes.")}
+                </Text>
+              </View>
+            </SettingsSection>
+          </>
+        ) : null}
 
         {pendingAction === "move_impact" && existingBot && automationImpact ? (
           <SettingsSection

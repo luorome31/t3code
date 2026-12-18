@@ -105,6 +105,8 @@ export function WorkspaceBotsSection(props: {
   readonly projectRefs: ReadonlyArray<ScopedProjectRef> | null;
   readonly pane?: "screen" | "sidebar";
   readonly hidden?: boolean;
+  readonly inboxOnly?: boolean;
+  readonly onHideFromSidebar?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
@@ -152,6 +154,72 @@ export function WorkspaceBotsSection(props: {
       return next;
     });
   };
+
+  if (props.inboxOnly) {
+    const inboxSections = sections.filter((section) => section.inboxNeedsYou.length > 0);
+    if (inboxSections.length === 0) return null;
+    return (
+      <View className={cn("mb-2 gap-2", sidebar ? "px-2 pt-1" : "px-4 pt-1")}>
+        {inboxSections.map((section) => (
+          <View
+            key={section.environmentId}
+            className="overflow-hidden rounded-2xl border border-border-subtle bg-grouped-card"
+          >
+            {showEnvironmentHeaders ? (
+              <View className="flex-row items-center justify-between border-b border-border-subtle bg-subtle/40 px-3 py-1.5">
+                <Text className="text-2xs font-t3-semibold text-foreground-muted" numberOfLines={1}>
+                  {section.environmentLabel}
+                </Text>
+              </View>
+            ) : null}
+            <View className="bg-warning/5 px-3 py-2">
+              <Text className="mb-1 text-2xs font-t3-semibold text-warning-foreground">
+                <T>Needs your attention</T>
+              </Text>
+              <View className="gap-1.5">
+                {section.inboxNeedsYou.slice(0, 4).map((entry) => (
+                  <Pressable
+                    key={entry.dedupeKey}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      if (entry.scope === "personal") {
+                        openBotHome(section.environmentId, entry.item.botId, entry.item.id);
+                      } else {
+                        navigation.navigate("SettingsBotGroupWorkspace", {
+                          environmentId: section.environmentId,
+                          groupId: entry.item.groupId,
+                          itemId: entry.item.id,
+                        });
+                      }
+                    }}
+                    className="flex-row items-center justify-between gap-2 rounded-lg bg-grouped-card px-2.5 py-1.5 active:opacity-70"
+                  >
+                    <View className="min-w-0 flex-1">
+                      <Text className="text-xs font-t3-medium text-foreground" numberOfLines={1}>
+                        {entry.item.title}
+                      </Text>
+                      <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
+                        {entry.scope === "personal"
+                          ? (entry.bot?.name ?? gt("Bot"))
+                          : (entry.group?.name ?? gt("Bot group"))}
+                        {entry.isStale ? ` · ${gt("Stale request")}` : ""}
+                      </Text>
+                    </View>
+                    <SymbolView
+                      name="chevron.right"
+                      size={10}
+                      tintColorClassName="accent-foreground-muted"
+                      type="monochrome"
+                    />
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          </View>
+        ))}
+      </View>
+    );
+  }
 
   return (
     <View className={cn("mb-2", sidebar ? "px-2 pt-1" : "px-4 pt-1")}>
@@ -225,6 +293,21 @@ export function WorkspaceBotsSection(props: {
               type="monochrome"
             />
           </Pressable>
+          {props.onHideFromSidebar ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Hide from sidebar")}
+              onPress={props.onHideFromSidebar}
+              className="h-6 w-6 items-center justify-center rounded-full bg-subtle active:opacity-70"
+            >
+              <SymbolView
+                name="eye.slash"
+                size={11}
+                tintColorClassName="accent-foreground-muted"
+                type="monochrome"
+              />
+            </Pressable>
+          ) : null}
         </View>
       </View>
 
@@ -385,6 +468,9 @@ function WorkspaceBotRow(props: {
   const gt = useGT();
   const { row } = props;
   const activeCount = row.itemCounts.inProgress + row.activeRunCount;
+  const extraProjectCount = (row.bot.managedProjectIds ?? []).filter(
+    (projectId) => projectId !== row.bot.homeProjectId,
+  ).length;
   const subtitleParts = [
     row.slug ? `@${row.slug}` : null,
     row.itemCounts.waiting > 0 ? gt("{count} waiting", { count: row.itemCounts.waiting }) : null,
@@ -409,6 +495,19 @@ function WorkspaceBotRow(props: {
               <Text className="shrink text-sm font-t3-semibold text-foreground" numberOfLines={1}>
                 {row.bot.name}
               </Text>
+              {row.bot.allProjects === true ? (
+                <View className="rounded-full bg-subtle px-1.5 py-0.5">
+                  <Text className="text-2xs font-t3-medium text-foreground-muted">
+                    <T>All projects</T>
+                  </Text>
+                </View>
+              ) : extraProjectCount > 0 ? (
+                <View className="rounded-full bg-subtle px-1.5 py-0.5">
+                  <Text className="text-2xs font-t3-medium text-foreground-muted">
+                    {gt("+{count} projects", { count: extraProjectCount })}
+                  </Text>
+                </View>
+              ) : null}
               {row.itemCounts.needsYou > 0 ? (
                 <View className="rounded-full bg-warning/20 px-1.5 py-0.5">
                   <Text className="text-2xs font-t3-semibold tabular-nums text-warning-foreground">
