@@ -1,6 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
+import { BOT_AVATAR_THEME_IDS } from "@t3tools/client-runtime/bot-avatars";
+import { DEFAULT_BOT_AVATAR_THEME, type BotAvatarTheme } from "@t3tools/contracts/settings";
 import { AsyncResult } from "effect/reactivity";
-import { T, useGT } from "gt-react-native";
+import { msg, T, useGT, useMessages } from "gt-react-native";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -15,7 +17,7 @@ import {
   type EnvironmentId,
   type ProjectId,
 } from "@t3tools/contracts";
-import { Platform, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
@@ -28,6 +30,7 @@ import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { botProjectIdsForGroup, filterBotsByProject } from "./botsSettings.logic";
 import { BotAvatarBadge } from "../bots/BotAvatarBadge";
+import { cn } from "../../lib/cn";
 import { readBotAvatar, readBotSlug } from "../bots/botPresentation";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
@@ -48,8 +51,16 @@ type SettingsBotRoutes = {
   SettingsBotGroups: undefined;
 };
 
+const BOT_AVATAR_THEME_LABELS: Readonly<Record<BotAvatarTheme, string>> = {
+  "gba-trainers": msg("GBA Trainers", { $context: "bot avatar theme profile" }),
+  "pixel-rpg": msg("16-Bit RPG", { $context: "bot avatar theme profile" }),
+  mascots: msg("Vector Mascots", { $context: "bot avatar theme profile" }),
+  "minimal-geo": msg("Minimal Geo", { $context: "bot avatar theme profile" }),
+};
+
 export function SettingsBotsRouteScreen() {
   const gt = useGT();
+  const m = useMessages();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<SettingsBotRoutes>>();
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
@@ -57,6 +68,9 @@ export function SettingsBotsRouteScreen() {
   const showBotsInSidebar =
     !AsyncResult.isSuccess(preferencesResult) ||
     preferencesResult.value.showBotsInSidebar !== false;
+  const botAvatarTheme: BotAvatarTheme = AsyncResult.isSuccess(preferencesResult)
+    ? (preferencesResult.value.botAvatarTheme ?? DEFAULT_BOT_AVATAR_THEME)
+    : DEFAULT_BOT_AVATAR_THEME;
   const environmentMenu = useSettingsEnvironmentMenu();
   const { availableTargets, selectedTargets, selectedProjectKey, projectGroups } =
     useSettingsEnvironmentFilter();
@@ -129,6 +143,53 @@ export function SettingsBotsRouteScreen() {
               void savePreferences({ showBotsInSidebar: value });
             }}
           />
+          <View className="gap-2.5 border-t border-border-subtle px-4 py-3">
+            <View className="gap-0.5">
+              <Text className="text-base font-t3-medium text-foreground">
+                <T>Avatar theme</T>
+              </Text>
+              <Text className="text-sm text-foreground-muted">
+                <T>Default avatar style for bots without a custom override.</T>
+              </Text>
+            </View>
+            <View className="flex-row flex-wrap gap-2">
+              {BOT_AVATAR_THEME_IDS.map((themeId) => {
+                const selected = botAvatarTheme === themeId;
+                return (
+                  <Pressable
+                    key={themeId}
+                    accessibilityRole="button"
+                    accessibilityLabel={m(BOT_AVATAR_THEME_LABELS[themeId])}
+                    accessibilityState={{ selected }}
+                    onPress={() => {
+                      void savePreferences({ botAvatarTheme: themeId });
+                    }}
+                    className={cn(
+                      "flex-row items-center gap-1.5 rounded-xl border px-2.5 py-2 active:opacity-70",
+                      selected
+                        ? "border-primary bg-primary/10"
+                        : "border-border-subtle bg-subtle/40",
+                    )}
+                  >
+                    <BotAvatarBadge
+                      size="xs"
+                      theme={themeId}
+                      avatar="mascot:owl-scout:indigo:glasses"
+                      seed="preview-1"
+                    />
+                    <Text
+                      className={cn(
+                        "text-xs font-t3-medium",
+                        selected ? "text-primary" : "text-foreground-secondary",
+                      )}
+                    >
+                      {m(BOT_AVATAR_THEME_LABELS[themeId])}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
           <View className="border-t border-border-subtle">
             <ListRow
               icon="robot"

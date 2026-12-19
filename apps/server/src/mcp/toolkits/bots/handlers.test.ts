@@ -18,6 +18,7 @@ import {
   type Bot,
   type BotAgentSwitchResult,
   type BotAgentSwitchServiceInput,
+  type BotCreateServiceInput,
   type BotGroup,
   type BotGroupItem,
   type BotGroupItemHandoffResult,
@@ -380,8 +381,16 @@ it.effect("bot item tools and bot_mention stamp provenance and map failures", ()
       },
     ]);
     expect(handoffOptions).toEqual([
-      { modeCeiling: { runtimeMode: "auto-accept-edits", interactionMode: "default" } },
-      { modeCeiling: { runtimeMode: "auto-accept-edits", interactionMode: "default" } },
+      {
+        modeCeiling: { runtimeMode: "auto-accept-edits", interactionMode: "default" },
+        createdBy: "agent",
+        creationSource: "mcp",
+      },
+      {
+        modeCeiling: { runtimeMode: "auto-accept-edits", interactionMode: "default" },
+        createdBy: "agent",
+        creationSource: "mcp",
+      },
     ]);
     expect(toolChecks).toContainEqual({
       botId: targetBotId,
@@ -539,7 +548,11 @@ it.effect("bot item tools use the calling thread as the item source and apply ca
     expect(handed).toEqual([
       {
         input: { itemId: item.id, to: "user", note: "Over to you" },
-        options: { modeCeiling: { runtimeMode: "full-access", interactionMode: "default" } },
+        options: {
+          modeCeiling: { runtimeMode: "full-access", interactionMode: "default" },
+          createdBy: "agent",
+          creationSource: "mcp",
+        },
       },
     ]);
   }),
@@ -643,6 +656,7 @@ it("advertises the phase 3 bot tools with object input schemas", () => {
     "bot_suggestion_create",
     "bot_upkeep_apply",
     "bot_template_create",
+    "bot_create",
     "bot_import_inspect",
     "bot_skill_list",
     "bot_tool_policy_get",
@@ -1945,5 +1959,130 @@ it.effect(
       });
       expect(resolvedRefs).toContain("triage-bot");
       expect(resolvedRefs).toContain("operator");
+    }),
+);
+
+it.effect(
+  "bot_create inherits thread defaults, enforces caller ceilings, and blocks bot threads",
+  () =>
+    Effect.gen(function* () {
+      const created: Array<BotCreateServiceInput> = [];
+      let callingBotId: BotId | null = null;
+      const agentShell = {
+        ...liveThreadShell(threadId, {
+          runtimeMode: "auto-accept-edits",
+          interactionMode: "default",
+        }),
+        projectId,
+        modelSelection: bot.modelSelection,
+      };
+      const makeLayer = (scope: McpInvocationContext.McpInvocationScope) =>
+        Layer.mergeAll(
+          Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadShell: () => Effect.succeed(agentShell),
+          }),
+          Layer.mock(BotService.BotService)({
+            threadBotId: () => Effect.succeed(callingBotId),
+            assertToolAllowed: () => Effect.void,
+            createFromScratch: (input) => {
+              created.push(input);
+              return Effect.succeed({
+                bot: { ...bot, name: input.name, purpose: input.purpose },
+                soul: homeFile("soul", input.soul ?? "default soul"),
+                memory: homeFile("memory", input.memory ?? "default memory"),
+                skills: [],
+                createdTaskIds: [],
+                toolPolicy: {
+                  botId,
+                  policy: input.toolPolicy ?? { mode: "inherit" },
+                  effective: {
+                    mode: input.toolPolicy?.mode ?? "inherit",
+                    readOnly: input.toolPolicy?.readOnly ?? false,
+                    allowedCapabilities: [],
+                    deniedCapabilities: [],
+                  },
+                  enforcement: { enforced: [], sandboxDependent: [] },
+                },
+              } as never);
+            },
+          }),
+        );
+      const runWithScope = (
+        scope: McpInvocationContext.McpInvocationScope,
+        params: Record<string, unknown>,
+      ) => {
+        const deps = makeLayer(scope);
+        return BotsToolkit.pipe(
+          Effect.provide(
+            McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(Layer.provide(deps)),
+          ),
+          Effect.flatMap((toolkit) =>
+            toolkit.handle("bot_create", params as never).pipe(
+              Stream.unwrap,
+              Stream.runCollect,
+              Effect.provide(deps),
+              Effect.map((results) => results.at(-1)?.result),
+            ),
+          ),
+        );
+      };
+
+      // User-driven thread inherits homeProjectId & modelSelection, defaults to approval-required
+      const ok = yield* runWithScope(threadScope, {
+        name: "Triage Helper",
+        purpose: "Summarize failing CI checks.",
+      });
+      expect(ok).toMatchObject({ bot: { name: "Triage Helper" } });
+      expect(created[0]).toMatchObject({
+        homeProjectId: projectId,
+        modelSelection: bot.modelSelection,
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+
+      // Cannot escalate runtimeMode above caller ceiling
+      const escalated = yield* runWithScope(threadScope, {
+        name: "Too Broad",
+        purpose: "Try to escalate permissions.",
+        runtimeMode: "full-access",
+      });
+      expect(escalated).toMatchObject({
+        code: "runtime_mode_escalation_denied",
+      });
+
+      // Direct MCP client outside a thread must pass modelSelection and records createdBy: "user"
+      const missingModel = yield* runWithScope(clientScope, {
+        name: "Direct Bot",
+        purpose: "Missing model selection.",
+        homeProjectId: projectId,
+      });
+      expect(missingModel).toMatchObject({
+        code: "invalid_request",
+      });
+
+      const directOk = yield* runWithScope(clientScope, {
+        name: "Direct Bot",
+        purpose: "Created from direct MCP client.",
+        homeProjectId: projectId,
+        modelSelection: bot.modelSelection,
+      });
+      expect(directOk).toMatchObject({ bot: { name: "Direct Bot" } });
+      expect(created[1]).toMatchObject({
+        createdBy: "user",
+        creationSource: "mcp",
+      });
+
+      // Bot threads cannot create new bots
+      callingBotId = botId;
+      const botDenied = yield* runWithScope(threadScope, {
+        name: "Self Clone",
+        purpose: "Blocked inside bot thread.",
+      });
+      expect(botDenied).toMatchObject({
+        code: "capability_denied",
+      });
     }),
 );

@@ -1686,6 +1686,62 @@ export const BotToolPolicyResult = Schema.Struct({
 });
 export type BotToolPolicyResult = typeof BotToolPolicyResult.Type;
 
+export const BotCreateSkillInput = Schema.Struct({
+  name: BotSkillName,
+  content: Schema.String.check(Schema.isMaxLength(BOT_SKILL_FILE_MAX_CHARS)),
+});
+export type BotCreateSkillInput = typeof BotCreateSkillInput.Type;
+
+export const BotCreateScheduleInput = Schema.Struct({
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(160)),
+  prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(20_000)),
+  schedule: BotTemplateTaskSchedule,
+});
+export type BotCreateScheduleInput = typeof BotCreateScheduleInput.Type;
+
+export const BotCreateInput = Schema.Struct({
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+  purpose: TrimmedNonEmptyString.check(Schema.isMaxLength(4_000)),
+  id: Schema.optional(BotId),
+  clientRequestId: Schema.optional(BotClientRequestId),
+  slug: Schema.optional(BotSlug),
+  avatar: Schema.optional(BotAvatar),
+  homeProjectId: Schema.optional(ProjectId),
+  managedProjectIds: Schema.optional(Schema.NullOr(Schema.Array(ProjectId))),
+  allProjects: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  modelSelection: Schema.optional(ModelSelection),
+  runtimeMode: Schema.optional(RuntimeMode),
+  interactionMode: Schema.optional(ProviderInteractionMode),
+  workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
+  soul: Schema.optional(Schema.String.check(Schema.isMaxLength(BOT_SOUL_MAX_CHARS))),
+  memory: Schema.optional(Schema.String.check(Schema.isMaxLength(BOT_MEMORY_MAX_CHARS))),
+  skills: Schema.optional(Schema.Array(BotCreateSkillInput).check(Schema.isMaxLength(20))),
+  schedules: Schema.optional(Schema.Array(BotCreateScheduleInput).check(Schema.isMaxLength(10))),
+  toolPolicy: Schema.optional(BotToolPolicy),
+});
+export type BotCreateInput = typeof BotCreateInput.Type;
+
+export const BotCreateServiceInput = Schema.Struct({
+  ...BotCreateInput.fields,
+  homeProjectId: ProjectId,
+  modelSelection: ModelSelection,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+  createdBy: Schema.optional(OrchestrationV2Actor),
+  creationSource: Schema.optional(OrchestrationV2CreationSource),
+});
+export type BotCreateServiceInput = typeof BotCreateServiceInput.Type;
+
+export const BotCreateResult = Schema.Struct({
+  bot: Bot,
+  soul: BotHomeFile,
+  memory: BotHomeFile,
+  skills: Schema.Array(BotSkillSummary),
+  createdTaskIds: Schema.Array(ScheduledTaskId),
+  toolPolicy: BotToolPolicyResult,
+});
+export type BotCreateResult = typeof BotCreateResult.Type;
+
 export const BotGroupSettings = Schema.Struct({
   mentionOnly: Schema.Boolean.annotate({
     description: "Only trigger members explicitly mentioned in a room message.",

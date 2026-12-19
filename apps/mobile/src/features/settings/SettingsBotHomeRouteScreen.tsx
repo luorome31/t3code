@@ -10,6 +10,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import {
   AuthOrchestrationOperateScope,
   BotId,
@@ -39,6 +40,7 @@ import { Notice } from "../../components/ui/Notice";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { uuidv4 } from "../../lib/uuid";
+import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useProjects, useThreadShells } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -57,6 +59,7 @@ import {
 } from "../bots/botPresentation";
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import {
@@ -1015,13 +1018,16 @@ function BotHomeFileReadFirstViewer({
 }) {
   const gt = useGT();
   const locale = useLocale();
+  const markdownStyles = useMarkdownPreviewStyles();
   const [viewMode, setViewMode] = useState<"read" | "edit" | "history">("read");
+  const [showSource, setShowSource] = useState(false);
   const fileQuery = useEnvironmentQuery(
     serverEnvironment.botHomeFile({ environmentId, input: { botId, kind } }),
   );
   const file = fileQuery.data;
   const filename = kind === "soul" ? "SOUL.md" : "MEMORY.md";
   const numberFormat = new Intl.NumberFormat(locale);
+  const hasContent = file !== null && file.content.trim().length > 0;
 
   if (viewMode !== "read") {
     return (
@@ -1049,6 +1055,17 @@ function BotHomeFileReadFirstViewer({
               : gt("Loading file…")}
           </Text>
           <View className="flex-row gap-2">
+            {hasContent ? (
+              <Button
+                size="compact"
+                label={
+                  showSource
+                    ? gt("Preview", { $context: "file view mode" })
+                    : gt("Source", { $context: "file view mode, raw source text" })
+                }
+                onPress={() => setShowSource((current) => !current)}
+              />
+            ) : null}
             <Button size="compact" label={gt("Edit")} onPress={() => setViewMode("edit")} />
             <Button size="compact" label={gt("History")} onPress={() => setViewMode("history")} />
           </View>
@@ -1063,8 +1080,13 @@ function BotHomeFileReadFirstViewer({
           <Text className="text-sm text-foreground-muted">
             <T>Empty. Tap Edit to define this file.</T>
           </Text>
+        ) : showSource ? (
+          <Text className="font-mono text-xs text-foreground">{file.content}</Text>
         ) : (
-          <Text className="text-sm text-foreground">{file.content}</Text>
+          <SelectableMarkdownText
+            markdown={maskMarkdownFrontmatter(file.content)}
+            textStyle={markdownStyles.nativeTextStyle}
+          />
         )}
       </View>
     </SettingsSection>
@@ -1094,6 +1116,7 @@ function BotSkillReadFirstViewer({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const markdownStyles = useMarkdownPreviewStyles();
   const canWrite = useAtomValue(serverEnvironment.botsSkillWrite.permissionAtom(environmentId));
   const canDelete = useAtomValue(serverEnvironment.botsSkillDelete.permissionAtom(environmentId));
   const writeSkill = useAtomCommand(serverEnvironment.botsSkillWrite, {
@@ -1105,6 +1128,7 @@ function BotSkillReadFirstViewer({
     reportFailure: false,
   });
   const [editing, setEditing] = useState(false);
+  const [showSource, setShowSource] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1259,6 +1283,17 @@ function BotSkillReadFirstViewer({
                 <View />
               )}
               <View className="flex-row gap-2">
+                {skill && skill.content.trim().length > 0 ? (
+                  <Button
+                    size="compact"
+                    label={
+                      showSource
+                        ? gt("Preview", { $context: "file view mode" })
+                        : gt("Source", { $context: "file view mode, raw source text" })
+                    }
+                    onPress={() => setShowSource((current) => !current)}
+                  />
+                ) : null}
                 <Button
                   size="compact"
                   label={gt("Edit")}
@@ -1284,8 +1319,13 @@ function BotSkillReadFirstViewer({
               <Text className="text-sm text-foreground-muted">
                 <T>Empty skill file.</T>
               </Text>
+            ) : showSource ? (
+              <Text className="font-mono text-xs text-foreground">{skill.content}</Text>
             ) : (
-              <Text className="text-sm text-foreground">{skill.content}</Text>
+              <SelectableMarkdownText
+                markdown={maskMarkdownFrontmatter(skill.content)}
+                textStyle={markdownStyles.nativeTextStyle}
+              />
             )}
           </>
         )}

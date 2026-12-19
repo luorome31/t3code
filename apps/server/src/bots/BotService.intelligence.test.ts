@@ -1402,7 +1402,7 @@ it.effect(
 );
 
 it.effect(
-  "lists all 7 built-in templates with category and avatar and forwards slug/avatar on create",
+  "lists all 12 built-in templates with category, avatar, structured soul, clean memory, and valid skills",
   () => {
     const upserts: Array<ScheduledTaskUpsertInput> = [];
     return Effect.gen(function* () {
@@ -1417,10 +1417,30 @@ it.effect(
         "worktree-janitor",
         "test-regression-watcher",
         "env-doctor",
+        "bug-investigator",
+        "security-checker",
+        "dependency-updater",
+        "docs-upkeep",
+        "daily-standup",
       ]);
       for (const template of templates) {
         assert.isDefined(template.category);
         assert.isDefined(template.avatar);
+        const preview = yield* service.previewTemplate({ templateId: template.id });
+        const soul = preview.files.find((file) => file.path === "soul.md");
+        const memory = preview.files.find((file) => file.path === "memory.md");
+        assert.isDefined(soul);
+        assert.isDefined(memory);
+        assert.include(soul?.content ?? "", "## How I work");
+        assert.include(soul?.content ?? "", "## Voice");
+        assert.include(soul?.content ?? "", "## Never");
+        assert.include(memory?.content ?? "", "One line per fact");
+        for (const file of preview.files) {
+          if (file.path.startsWith("skills/")) {
+            assert.match(file.content, /^---\nname: [^\n]+\ndescription: [^\n]+\n---/);
+            assert.notInclude(file.content, "`orca ");
+          }
+        }
       }
 
       const defaultAvatar = yield* service.createFromTemplate({
@@ -1724,5 +1744,94 @@ it.effect(
       assert.isDefined(betaFinding);
       assert.include(betaFinding?.evidence[0]?.label ?? "", "[Beta Repo]");
     }).pipe(Effect.provide(testLayer({ extraProjects, gitStatusByCwd })));
+  },
+);
+
+it.effect(
+  "createFromScratch populates best-practice defaults, applies skills/policy/paused schedules, replays idempotently, and rejects bots_disabled",
+  () => {
+    const upserts: Array<ScheduledTaskUpsertInput> = [];
+    return Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+
+      // Default soul/memory and omitted avatar (inherits active client theme)
+      const defaults = yield* service.createFromScratch({
+        name: "Release Guard",
+        purpose: "Check release readiness before tagging.",
+        homeProjectId: projectId,
+        modelSelection: botInput.modelSelection,
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+      });
+      assert.equal(defaults.bot.name, "Release Guard");
+      assert.isUndefined(defaults.bot.avatar);
+      assert.include(defaults.soul.content, "## How I work");
+      assert.include(defaults.soul.content, "## Voice");
+      assert.include(defaults.soul.content, "## Never");
+      assert.include(defaults.memory.content, "One line per fact");
+      assert.equal(defaults.toolPolicy.policy.mode, "inherit");
+
+      // Custom soul/memory/skills/toolPolicy/paused schedule + idempotent replay
+      const customInput = {
+        clientRequestId: "req-custom-bot-1" as never,
+        name: "Perf Auditor",
+        purpose: "Flag bundle and query regressions.",
+        homeProjectId: projectId,
+        modelSelection: botInput.modelSelection,
+        runtimeMode: "approval-required" as const,
+        interactionMode: "default" as const,
+        soul: "# Perf Auditor\n\nKeep answers crisp.\n",
+        memory: "# Memory\n\n- Track p95 latency.\n",
+        skills: [
+          {
+            name: "perf-check",
+            content: "---\nname: perf-check\ndescription: Check perf.\n---\n\nMeasure first.\n",
+          },
+        ],
+        schedules: [
+          {
+            title: "Nightly perf check",
+            prompt: "Run perf-check skill.",
+            schedule: {
+              type: "fixed_time" as const,
+              timeOfDay: "02:00",
+              weekdays: [1, 2, 3, 4, 5],
+            },
+          },
+        ],
+        toolPolicy: { mode: "override" as const, readOnly: true },
+        createdBy: "agent" as const,
+        creationSource: "mcp" as const,
+      };
+      const first = yield* service.createFromScratch(customInput);
+      assert.equal(first.soul.content, customInput.soul);
+      assert.equal(first.memory.content, customInput.memory);
+      assert.deepEqual(
+        first.skills.map((skill) => skill.name),
+        ["perf-check"],
+      );
+      assert.equal(first.toolPolicy.effective.readOnly, true);
+      assert.lengthOf(first.createdTaskIds, 1);
+      assert.equal(upserts[0]?.enabled, false);
+
+      const replay = yield* service.createFromScratch(customInput);
+      assert.equal(replay.bot.id, first.bot.id);
+      assert.lengthOf(upserts, 1);
+
+      const disabledErr = yield* service
+        .createFromScratch({
+          name: "Blocked Bot",
+          purpose: "Should fail when bots are disabled.",
+          homeProjectId: projectId,
+          modelSelection: botInput.modelSelection,
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+        })
+        .pipe(Effect.provide(ServerSettings.layerTest({ botsEnabled: false })), Effect.flip);
+      assert.isTrue(isBotError(disabledErr));
+      if (isBotError(disabledErr)) {
+        assert.equal(disabledErr.reason, "bots_disabled");
+      }
+    }).pipe(Effect.provide(testLayer({ upserts })));
   },
 );

@@ -3,17 +3,23 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   BOT_AVATAR_COLOR_IDS,
   BOT_AVATAR_COLORS,
+  BOT_AVATAR_THEME_IDS,
   BOT_AVATAR_VIEWBOX,
   BOT_MASCOT_ACCESSORIES,
   BOT_MASCOT_ACCESSORY_IDS,
   BOT_MASCOT_IDS,
   BOT_MASCOTS,
+  BOT_THEMED_AVATARS,
+  BUILT_IN_TEMPLATE_AVATAR_THEME_MAP,
+  DEFAULT_BOT_AVATAR_THEME,
+  deriveDefaultBotAvatarSpec,
   deriveDefaultBotMascotSpec,
   formatBotAvatar,
   getBotAvatarPalette,
   getBotMascotAccessoryDefinition,
   getBotMascotDefinition,
   getBotMascotShapes,
+  getBotThemedAvatarShapes,
   parseBotAvatar,
   resolveBotAvatarSpec,
   type BotAvatarSpec,
@@ -137,5 +143,83 @@ describe("botAvatars", () => {
     }
     expect(mascots.size).toBeGreaterThanOrEqual(10);
     expect(colors.size).toBeGreaterThanOrEqual(8);
+  });
+
+  it("supports avatar theme profiles, GBA pixel portraits, and template default adaptation", () => {
+    expect(DEFAULT_BOT_AVATAR_THEME).toBe("gba-trainers");
+    expect(BOT_AVATAR_THEME_IDS).toEqual(["gba-trainers", "pixel-rpg", "mascots", "minimal-geo"]);
+    expect(BOT_THEMED_AVATARS["gba-trainers"]).toHaveLength(16);
+    expect(BOT_THEMED_AVATARS["pixel-rpg"]).toHaveLength(12);
+    expect(BOT_THEMED_AVATARS["minimal-geo"]).toHaveLength(12);
+
+    for (const themeId of ["gba-trainers", "pixel-rpg", "minimal-geo"] as const) {
+      const characters = BOT_THEMED_AVATARS[themeId];
+      expect(new Set(characters.map((c) => c.id)).size).toBe(characters.length);
+      for (const character of characters) {
+        const rendered = getBotThemedAvatarShapes(themeId, character.id, character.defaultColor);
+        expect(rendered.pixelated).toBe(themeId !== "minimal-geo");
+        expect(rendered.shapes.length).toBeGreaterThanOrEqual(3);
+        for (const shape of rendered.shapes) {
+          if (shape.tag === "rect") {
+            expect(shape.x).toBeGreaterThanOrEqual(0);
+            expect(shape.y).toBeGreaterThanOrEqual(0);
+            expect(shape.x + shape.width).toBeLessThanOrEqual(64);
+            expect(shape.y + shape.height).toBeLessThanOrEqual(64);
+          }
+        }
+      }
+    }
+
+    const themedSpec: BotAvatarSpec = {
+      kind: "themed",
+      themeId: "gba-trainers",
+      characterId: "cynthia",
+      color: "indigo",
+    };
+    expect(parseBotAvatar(formatBotAvatar(themedSpec))).toEqual(themedSpec);
+    expect(parseBotAvatar("theme:unknown:missing:neon")).toEqual({
+      kind: "themed",
+      themeId: "gba-trainers",
+      characterId: "red",
+      color: "rose",
+    });
+
+    const derived = deriveDefaultBotAvatarSpec({ id: "bot-alpha" }, "gba-trainers");
+    expect(derived.kind).toBe("themed");
+    expect(resolveBotAvatarSpec({ id: "bot-alpha" }, { theme: "pixel-rpg" })).toMatchObject({
+      kind: "themed",
+      themeId: "pixel-rpg",
+    });
+
+    // Built-in template default adapts to active theme; explicit custom avatar is preserved.
+    const templateAvatar = "mascot:owl-scout:indigo:glasses";
+    expect(BUILT_IN_TEMPLATE_AVATAR_THEME_MAP[templateAvatar]).toBeDefined();
+    expect(
+      resolveBotAvatarSpec({ id: "reviewer", avatar: templateAvatar }, { theme: "gba-trainers" }),
+    ).toEqual({
+      kind: "themed",
+      themeId: "gba-trainers",
+      characterId: "steven",
+      color: "sky",
+    });
+    expect(
+      resolveBotAvatarSpec({ id: "reviewer", avatar: templateAvatar }, { theme: "mascots" }),
+    ).toEqual({
+      kind: "mascot",
+      mascotId: "owl-scout",
+      color: "indigo",
+      accessory: "glasses",
+    });
+    expect(
+      resolveBotAvatarSpec(
+        { id: "custom", avatar: "mascot:fox-coder:rose:crown" },
+        { theme: "gba-trainers" },
+      ),
+    ).toEqual({
+      kind: "mascot",
+      mascotId: "fox-coder",
+      color: "rose",
+      accessory: "crown",
+    });
   });
 });

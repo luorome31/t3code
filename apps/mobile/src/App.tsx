@@ -23,6 +23,10 @@ import { pipe } from "effect/Function";
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { DEFAULT_BOT_AVATAR_THEME } from "@t3tools/contracts/settings";
+import { AsyncResult } from "effect/reactivity";
+import { BotAvatarThemeContext } from "./features/bots/botAvatarThemeContext";
+import { mobilePreferencesAtom } from "./state/preferences";
 import { ProjectChipIconRasterizer } from "./native/ProjectChipIconImages";
 import { ThreadArrangementHost } from "./features/threads/ThreadArrangementSheet";
 import * as Dialog from "./components/ui/Dialog";
@@ -277,11 +281,25 @@ export default function App() {
       <CloudAuthProvider>
         <AppearancePreferencesProvider>
           <I18nProvider>
-            <AppContent />
+            <BotAvatarThemeProvider>
+              <AppContent />
+            </BotAvatarThemeProvider>
           </I18nProvider>
         </AppearancePreferencesProvider>
       </CloudAuthProvider>
     </RegistryContext.Provider>
+  );
+}
+
+function BotAvatarThemeProvider({ children }: { readonly children: React.ReactNode }) {
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const botAvatarTheme = AsyncResult.isSuccess(preferencesResult)
+    ? (preferencesResult.value.botAvatarTheme ?? DEFAULT_BOT_AVATAR_THEME)
+    : DEFAULT_BOT_AVATAR_THEME;
+  return (
+    <BotAvatarThemeContext.Provider value={botAvatarTheme}>
+      {children}
+    </BotAvatarThemeContext.Provider>
   );
 }
 

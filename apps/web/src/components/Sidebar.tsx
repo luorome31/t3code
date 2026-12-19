@@ -78,7 +78,6 @@ import {
 import {
   CheckIcon,
   ChevronDownIcon,
-  ChevronRightIcon,
   FolderIcon,
   ListFilterIcon,
   PlusIcon,
@@ -3520,25 +3519,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             )
           ) : null}
           {!isSearchingThreads && botInboxEntries.length > 0 ? (
-            <div className="mb-2 px-1" data-testid="sidebar-bot-inbox">
-              <div className="flex items-center justify-between gap-1 px-1.5 py-1">
+            <div
+              className="mb-1.5 border-b border-sidebar-border/60 pb-2"
+              data-testid="sidebar-bot-inbox"
+            >
+              <div className="flex h-8 items-center justify-between gap-1 px-(--sidebar-row-content-inset)">
                 <button
                   type="button"
                   onClick={() => setBotInboxCollapsed((current) => !current)}
                   aria-expanded={!botInboxCollapsed}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded px-0.5 py-0.5 text-left text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:text-sidebar-foreground"
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md py-1 text-left text-xs font-semibold tracking-tight text-sidebar-muted-foreground transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 >
-                  {botInboxCollapsed ? (
-                    <ChevronRightIcon className="size-3 shrink-0" />
-                  ) : (
-                    <ChevronDownIcon className="size-3 shrink-0" />
-                  )}
                   <span className="truncate">
                     <T>Inbox</T>
                   </span>
-                  <span className="ml-1 shrink-0 rounded-full bg-warning/15 px-1.5 py-0.25 text-2xs font-medium text-warning">
+                  <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.5 text-3xs font-semibold tabular-nums text-warning">
                     {botInboxEntries.length}
                   </span>
+                  <ChevronDownIcon
+                    aria-hidden="true"
+                    className={cn(
+                      "size-3 shrink-0 text-sidebar-muted-foreground/75 transition-transform",
+                      botInboxCollapsed && "-rotate-90",
+                    )}
+                  />
                 </button>
               </div>
               {!botInboxCollapsed ? (
@@ -3581,30 +3585,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               });
                             }
                           }}
-                          className="flex w-full cursor-pointer items-start gap-2 rounded-md border border-border/60 bg-sidebar-row-hover/40 px-2 py-1.5 text-left transition-colors hover:bg-sidebar-row-hover"
+                          className="flex w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) py-1.5 text-left transition-colors hover:bg-sidebar-row-hover"
                         >
-                          <div className="mt-0.5 shrink-0">
+                          <div className="shrink-0">
                             {entry.scope === "personal" ? (
-                              <BotAvatar bot={entry.bot ?? null} size="xs" status="needs_you" />
+                              <BotAvatar bot={entry.bot ?? null} size="sm" status="needs_you" />
                             ) : (
                               <BotGroupAvatar
                                 group={entry.group ?? null}
                                 members={groupMembers}
-                                size="xs"
+                                size="sm"
                                 status="needs_you"
                               />
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="truncate text-xs font-medium text-sidebar-foreground">
+                              <span className="truncate text-sm leading-5 font-medium text-sidebar-foreground">
                                 {entry.item.title}
                               </span>
-                              <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.25 text-2xs font-medium text-warning">
+                              <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.5 text-3xs font-semibold text-warning">
                                 {entry.isStale ? gt("Stale") : gt("Needs you")}
                               </span>
                             </div>
-                            <span className="block truncate text-2xs text-sidebar-muted-foreground">
+                            <span className="block truncate text-xs leading-4 text-sidebar-muted-foreground">
                               {sourceLabel}
                               {entry.item.waitingReason ? ` · ${entry.item.waitingReason}` : ""}
                             </span>

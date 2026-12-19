@@ -148,7 +148,7 @@ export function BotGroupAvatar({
         aria-hidden="true"
         className={cn("relative inline-flex shrink-0 select-none", styles.box, className)}
       >
-        <span className="relative inline-flex size-full overflow-hidden rounded-[inherit] border border-border/60 bg-muted/40">
+        <span className="relative inline-flex size-full overflow-hidden rounded-[inherit] border border-black/[0.06] bg-muted/40 dark:border-white/[0.08]">
           <BotAvatar
             avatar={first.avatar}
             seed={memberSeed(first)}
@@ -180,7 +180,7 @@ export function BotGroupAvatar({
         aria-hidden="true"
         className={cn("relative inline-flex shrink-0 select-none", styles.box, className)}
       >
-        <span className="grid size-full grid-cols-2 grid-rows-2 gap-0.5 overflow-hidden rounded-[inherit] border border-border/60 bg-muted/50 p-0.5">
+        <span className="grid size-full grid-cols-2 grid-rows-2 gap-0.5 overflow-hidden rounded-[inherit] border border-black/[0.06] bg-muted/50 p-0.5 dark:border-white/[0.08]">
           {visibleMembers.map((member, index) => (
             <BotAvatar
               key={memberKey(member, index)}

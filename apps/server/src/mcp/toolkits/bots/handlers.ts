@@ -13,7 +13,13 @@ import * as BotGroupService from "../../../bots/BotGroupService.ts";
 import * as BotService from "../../../bots/BotService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { assertFullAccess, readCaller } from "../../threadAccess.ts";
+import { resolveInteractionMode, resolveRuntimeMode } from "../../delegatedTaskModes.ts";
+import {
+  assertFullAccess,
+  assertLiveCaller,
+  readCaller,
+  resolveProjectId,
+} from "../../threadAccess.ts";
 import { BotsToolkit } from "./tools.ts";
 
 const botFailure = (error: BotError) =>
@@ -593,6 +599,48 @@ const handlers = {
       yield* assertBotTool({}, "bot_template_create", "templates", true);
       const bots = yield* BotService.BotService;
       return yield* bots.createFromTemplate(input).pipe(Effect.mapError(botFailure));
+    }),
+  ),
+  bot_create: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      const callerBot = yield* callerBotId();
+      if (callerBot !== null) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Bot threads cannot create new bots.",
+        });
+      }
+      const caller = yield* readCaller();
+      yield* assertLiveCaller(caller);
+      const homeProjectId = yield* resolveProjectId(caller, input.homeProjectId);
+      const modelSelection = input.modelSelection ?? caller.caller?.modelSelection;
+      if (modelSelection === undefined) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Pass modelSelection when calling bot_create outside a T3 thread.",
+        });
+      }
+      const runtimeMode =
+        input.runtimeMode === undefined
+          ? "approval-required"
+          : yield* resolveRuntimeMode(caller.limits.runtimeMode, input.runtimeMode);
+      const interactionMode =
+        input.interactionMode === undefined
+          ? caller.limits.interactionMode
+          : yield* resolveInteractionMode(caller.limits.interactionMode, input.interactionMode);
+      yield* assertBotTool({}, "bot_create", "templates", true);
+      const bots = yield* BotService.BotService;
+      return yield* bots
+        .createFromScratch({
+          ...input,
+          homeProjectId,
+          modelSelection,
+          runtimeMode,
+          interactionMode,
+          createdBy: caller.scope.thread === undefined ? "user" : "agent",
+          creationSource: "mcp",
+        })
+        .pipe(Effect.mapError(botFailure));
     }),
   ),
   bot_import_inspect: McpToolAccess.reads((input) =>

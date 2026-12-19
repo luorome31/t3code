@@ -1,16 +1,20 @@
 import {
   BOT_AVATAR_COLORS,
   BOT_AVATAR_COLOR_IDS,
+  BOT_AVATAR_THEME_IDS,
   BOT_MASCOTS,
   BOT_MASCOT_ACCESSORIES,
   BOT_MASCOT_ACCESSORY_IDS,
   BOT_MASCOT_IDS,
+  deriveDefaultBotAvatarSpec,
   deriveDefaultBotMascotSpec,
   formatBotAvatar,
   getBotAvatarPalette,
+  getBotAvatarThemeCharacters,
   parseBotAvatar,
   type BotAvatarColor,
   type BotAvatarSpec,
+  type BotAvatarThemeId,
   type BotMascotAccessory,
   type BotMascotId,
 } from "@t3tools/client-runtime/bot-avatars";
@@ -19,6 +23,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { CameraIcon, ImagePlusIcon, RotateCcwIcon, ShuffleIcon, XIcon } from "lucide-react";
 import { createElement, useRef, useState } from "react";
 
+import { useClientSettings } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { lucideIconByName } from "../../lib/lucideIconByName";
 import { cn } from "../../lib/utils";
@@ -36,7 +41,13 @@ import {
 import { Input } from "../ui/input";
 import { ScrollArea } from "../ui/scroll-area";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { BotAvatar, BotMascotSvg, type BotAvatarSeed, type BotAvatarSize } from "./BotAvatar";
+import {
+  BotAvatar,
+  BotMascotSvg,
+  BotThemedAvatarSvg,
+  type BotAvatarSeed,
+  type BotAvatarSize,
+} from "./BotAvatar";
 import { BotGroupAvatar, type BotGroupAvatarMember } from "./BotGroupAvatar";
 import { cropImageFileToAvatarDataUrl } from "./botAvatarImageCrop";
 import type { BotOptionalIdentityFields } from "./botIdentity";
@@ -57,6 +68,56 @@ const ACCESSORY_LABELS: Readonly<Record<BotMascotAccessory, string>> = {
   visor: msg("Visor", { $context: "bot mascot accessory" }),
   sprout: msg("Sprout", { $context: "bot mascot accessory" }),
   wrench: msg("Wrench", { $context: "bot mascot accessory" }),
+};
+
+const THEME_LABELS: Readonly<Record<BotAvatarThemeId, string>> = {
+  "gba-trainers": msg("GBA Trainers", { $context: "bot avatar theme profile" }),
+  "pixel-rpg": msg("16-Bit RPG", { $context: "bot avatar theme profile" }),
+  mascots: msg("Vector Mascots", { $context: "bot avatar theme profile" }),
+  "minimal-geo": msg("Minimal Geo", { $context: "bot avatar theme profile" }),
+};
+
+const THEMED_CHARACTER_LABELS: Readonly<Record<string, string>> = {
+  red: msg("Red", { $context: "gba trainer avatar" }),
+  blue: msg("Blue", { $context: "gba trainer avatar" }),
+  leaf: msg("Leaf", { $context: "gba trainer avatar" }),
+  misty: msg("Misty", { $context: "gba trainer avatar" }),
+  brock: msg("Brock", { $context: "gba trainer avatar" }),
+  ethan: msg("Ethan", { $context: "gba trainer avatar" }),
+  brendan: msg("Brendan", { $context: "gba trainer avatar" }),
+  may: msg("May", { $context: "gba trainer avatar" }),
+  steven: msg("Steven", { $context: "gba trainer avatar" }),
+  cynthia: msg("Cynthia", { $context: "gba trainer avatar" }),
+  dawn: msg("Dawn", { $context: "gba trainer avatar" }),
+  n: msg("N", { $context: "gba trainer avatar" }),
+  lillie: msg("Lillie", { $context: "gba trainer avatar" }),
+  lance: msg("Lance", { $context: "gba trainer avatar" }),
+  oak: msg("Prof. Oak", { $context: "gba trainer avatar" }),
+  rocket: msg("Rocket", { $context: "gba trainer avatar" }),
+  knight: msg("Knight", { $context: "pixel rpg avatar" }),
+  mage: msg("Mage", { $context: "pixel rpg avatar" }),
+  ranger: msg("Ranger", { $context: "pixel rpg avatar" }),
+  rogue: msg("Rogue", { $context: "pixel rpg avatar" }),
+  alchemist: msg("Alchemist", { $context: "pixel rpg avatar" }),
+  cleric: msg("Cleric", { $context: "pixel rpg avatar" }),
+  bard: msg("Bard", { $context: "pixel rpg avatar" }),
+  smith: msg("Smith", { $context: "pixel rpg avatar" }),
+  scholar: msg("Scholar", { $context: "pixel rpg avatar" }),
+  paladin: msg("Paladin", { $context: "pixel rpg avatar" }),
+  summoner: msg("Summoner", { $context: "pixel rpg avatar" }),
+  pilot: msg("Pilot", { $context: "pixel rpg avatar" }),
+  prism: msg("Prism", { $context: "minimal geo avatar" }),
+  orbit: msg("Orbit", { $context: "minimal geo avatar" }),
+  horizon: msg("Horizon", { $context: "minimal geo avatar" }),
+  diamond: msg("Diamond", { $context: "minimal geo avatar" }),
+  compass: msg("Compass", { $context: "minimal geo avatar" }),
+  arch: msg("Arch", { $context: "minimal geo avatar" }),
+  grid: msg("Grid", { $context: "minimal geo avatar" }),
+  crescent: msg("Crescent", { $context: "minimal geo avatar" }),
+  chevron: msg("Chevron", { $context: "minimal geo avatar" }),
+  monolith: msg("Monolith", { $context: "minimal geo avatar" }),
+  pulse: msg("Pulse", { $context: "minimal geo avatar" }),
+  knot: msg("Knot", { $context: "minimal geo avatar" }),
 };
 
 const MASCOT_LABELS: Readonly<Record<BotMascotId, string>> = {
@@ -213,6 +274,7 @@ function BotAvatarPickerBody({
   const gt = useGT();
   const messages = useMessages();
   const { resolvedTheme } = useTheme();
+  const defaultAvatarTheme = useClientSettings((settings) => settings.botAvatarTheme);
   const isDark = resolvedTheme === "dark";
 
   const effectiveSeed: BotAvatarSeed = {
@@ -221,6 +283,7 @@ function BotAvatarPickerBody({
     name: seed?.name ?? group?.name ?? (seedName?.trim() || "new-bot"),
   };
   const automaticMascot = deriveDefaultBotMascotSpec(effectiveSeed);
+  const automaticThemed = deriveDefaultBotAvatarSpec(effectiveSeed, defaultAvatarTheme);
   const parsedInitial = parseBotAvatar(value);
 
   const initialMode: PickerMode =
@@ -232,19 +295,37 @@ function BotAvatarPickerBody({
           ? "emoji"
           : "mascot";
 
+  const initialTheme: BotAvatarThemeId =
+    parsedInitial?.kind === "themed"
+      ? parsedInitial.themeId
+      : parsedInitial?.kind === "mascot"
+        ? "mascots"
+        : defaultAvatarTheme;
+
   const [mode, setMode] = useState<PickerMode>(initialMode);
+  const [activeTheme, setActiveTheme] = useState<BotAvatarThemeId>(initialTheme);
   const [cleared, setCleared] = useState(parsedInitial === null);
   const [mascotId, setMascotId] = useState<BotMascotId>(
     parsedInitial?.kind === "mascot" ? parsedInitial.mascotId : automaticMascot.mascotId,
   );
+  const [themedCharacterId, setThemedCharacterId] = useState<string>(
+    parsedInitial?.kind === "themed"
+      ? parsedInitial.characterId
+      : automaticThemed.kind === "themed"
+        ? automaticThemed.characterId
+        : "red",
+  );
   const [color, setColor] = useState<BotAvatarColor>(
     parsedInitial?.kind === "mascot" ||
+      parsedInitial?.kind === "themed" ||
       parsedInitial?.kind === "lucide" ||
       parsedInitial?.kind === "monogram"
       ? parsedInitial.color
       : parsedInitial?.kind === "emoji" && parsedInitial.color
         ? parsedInitial.color
-        : automaticMascot.color,
+        : automaticThemed.kind === "themed"
+          ? automaticThemed.color
+          : automaticMascot.color,
   );
   const [accessory, setAccessory] = useState<BotMascotAccessory>(
     parsedInitial?.kind === "mascot" ? parsedInitial.accessory : "none",
@@ -279,7 +360,9 @@ function BotAvatarPickerBody({
   const currentSpec: BotAvatarSpec | null = cleared
     ? null
     : mode === "mascot"
-      ? { kind: "mascot", mascotId, color, accessory }
+      ? activeTheme === "mascots"
+        ? { kind: "mascot", mascotId, color, accessory }
+        : { kind: "themed", themeId: activeTheme, characterId: themedCharacterId, color }
       : mode === "image"
         ? imageUrl.trim().length > 0
           ? { kind: "image", url: imageUrl.trim() }
@@ -308,9 +391,8 @@ function BotAvatarPickerBody({
       setImageError(
         error instanceof Error ? error.message : gt("Could not process the selected image."),
       );
-    } finally {
-      setProcessingImage(false);
     }
+    setProcessingImage(false);
   };
 
   const handlePaste = (event: React.ClipboardEvent<HTMLDivElement>) => {
@@ -329,17 +411,31 @@ function BotAvatarPickerBody({
   };
 
   const handleRandomize = () => {
-    setMascotId(randomItem(BOT_MASCOT_IDS));
-    setColor(randomItem(BOT_AVATAR_COLOR_IDS));
-    setAccessory(randomItem(BOT_MASCOT_ACCESSORY_IDS));
+    if (activeTheme === "mascots") {
+      setMascotId(randomItem(BOT_MASCOT_IDS));
+      setColor(randomItem(BOT_AVATAR_COLOR_IDS));
+      setAccessory(randomItem(BOT_MASCOT_ACCESSORY_IDS));
+    } else {
+      const pick = randomItem(getBotAvatarThemeCharacters(activeTheme));
+      setThemedCharacterId(pick.id);
+      setColor(
+        activeTheme === "minimal-geo" ? randomItem(BOT_AVATAR_COLOR_IDS) : pick.defaultColor,
+      );
+    }
     setMode("mascot");
     setCleared(false);
   };
 
   const handleReset = () => {
     setCleared(true);
+    setActiveTheme(defaultAvatarTheme);
     setMascotId(automaticMascot.mascotId);
-    setColor(automaticMascot.color);
+    if (automaticThemed.kind === "themed") {
+      setThemedCharacterId(automaticThemed.characterId);
+      setColor(automaticThemed.color);
+    } else {
+      setColor(automaticMascot.color);
+    }
     setAccessory("none");
     setImageUrl("");
     setImageUrlInput("");
@@ -385,7 +481,11 @@ function BotAvatarPickerBody({
                     ? gt("Using member composite")
                     : gt("Using default character")
                   : mode === "mascot"
-                    ? messages(MASCOT_LABELS[mascotId])
+                    ? activeTheme === "mascots"
+                      ? messages(MASCOT_LABELS[mascotId])
+                      : THEMED_CHARACTER_LABELS[themedCharacterId]
+                        ? messages(THEMED_CHARACTER_LABELS[themedCharacterId])
+                        : themedCharacterId
                     : mode === "image"
                       ? gt("Custom picture")
                       : mode === "lucide"
@@ -450,43 +550,132 @@ function BotAvatarPickerBody({
 
         {mode === "mascot" ? (
           <div className="space-y-3.5">
+            <div
+              className="flex flex-wrap gap-1.5"
+              role="group"
+              aria-label={gt("Avatar theme profile")}
+            >
+              {BOT_AVATAR_THEME_IDS.map((themeId) => {
+                const selected = activeTheme === themeId;
+                return (
+                  <Button
+                    key={themeId}
+                    type="button"
+                    size="xs"
+                    variant={selected ? "secondary" : "outline"}
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setActiveTheme(themeId);
+                      if (themeId !== "mascots") {
+                        const chars = getBotAvatarThemeCharacters(themeId);
+                        const match = chars.find((entry) => entry.id === themedCharacterId);
+                        const nextChar = match ?? chars[0]!;
+                        setThemedCharacterId(nextChar.id);
+                        if (!match && themeId !== "minimal-geo") {
+                          setColor(nextChar.defaultColor);
+                        }
+                      }
+                    }}
+                  >
+                    {messages(THEME_LABELS[themeId])}
+                  </Button>
+                );
+              })}
+            </div>
+
             <ScrollArea scrollFade className="max-h-52">
               <div className="grid grid-cols-5 gap-1.5 p-0.5 sm:grid-cols-5">
-                {BOT_MASCOTS.map((mascot) => {
-                  const selected = !cleared && mascotId === mascot.id;
-                  const palette = getBotAvatarPalette(color);
-                  return (
-                    <button
-                      key={mascot.id}
-                      type="button"
-                      aria-label={messages(MASCOT_LABELS[mascot.id])}
-                      aria-pressed={selected}
-                      onClick={() => {
-                        setMascotId(mascot.id);
-                        setCleared(false);
-                      }}
-                      className={cn(
-                        "flex flex-col items-center gap-1 rounded-lg border p-1.5 text-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                        selected
-                          ? "border-primary bg-accent/70"
-                          : "border-transparent hover:border-border/70 hover:bg-accent/40",
-                      )}
-                    >
-                      <span
-                        style={{
-                          backgroundColor: isDark ? palette.tileBgDark : palette.tileBgLight,
-                          borderColor: isDark ? palette.tileBorderDark : palette.tileBorderLight,
-                        }}
-                        className="inline-flex size-10 items-center justify-center overflow-hidden rounded-lg border"
-                      >
-                        <BotMascotSvg mascotId={mascot.id} color={color} accessory={accessory} />
-                      </span>
-                      <span className="w-full truncate text-2xs text-muted-foreground">
-                        {messages(MASCOT_LABELS[mascot.id])}
-                      </span>
-                    </button>
-                  );
-                })}
+                {activeTheme === "mascots"
+                  ? BOT_MASCOTS.map((mascot) => {
+                      const selected = !cleared && mascotId === mascot.id;
+                      const palette = getBotAvatarPalette(color);
+                      return (
+                        <button
+                          key={mascot.id}
+                          type="button"
+                          aria-label={messages(MASCOT_LABELS[mascot.id])}
+                          aria-pressed={selected}
+                          onClick={() => {
+                            setMascotId(mascot.id);
+                            setCleared(false);
+                          }}
+                          className={cn(
+                            "flex flex-col items-center gap-1 rounded-lg border p-1.5 text-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                            selected
+                              ? "border-primary bg-accent/70"
+                              : "border-transparent hover:border-border/70 hover:bg-accent/40",
+                          )}
+                        >
+                          <span
+                            style={{
+                              backgroundColor: isDark ? palette.tileBgDark : palette.tileBgLight,
+                              borderColor: isDark
+                                ? palette.tileBorderDark
+                                : palette.tileBorderLight,
+                            }}
+                            className="inline-flex size-10 items-center justify-center overflow-hidden rounded-lg border"
+                          >
+                            <BotMascotSvg
+                              mascotId={mascot.id}
+                              color={color}
+                              accessory={accessory}
+                            />
+                          </span>
+                          <span className="w-full truncate text-2xs text-muted-foreground">
+                            {messages(MASCOT_LABELS[mascot.id])}
+                          </span>
+                        </button>
+                      );
+                    })
+                  : getBotAvatarThemeCharacters(activeTheme).map((character) => {
+                      const selected = !cleared && themedCharacterId === character.id;
+                      const previewColor =
+                        activeTheme === "minimal-geo" ? color : character.defaultColor;
+                      const palette = getBotAvatarPalette(previewColor);
+                      const label = THEMED_CHARACTER_LABELS[character.id]
+                        ? messages(THEMED_CHARACTER_LABELS[character.id])
+                        : character.id;
+                      return (
+                        <button
+                          key={character.id}
+                          type="button"
+                          aria-label={label}
+                          aria-pressed={selected}
+                          onClick={() => {
+                            setThemedCharacterId(character.id);
+                            if (activeTheme !== "minimal-geo") {
+                              setColor(character.defaultColor);
+                            }
+                            setCleared(false);
+                          }}
+                          className={cn(
+                            "flex flex-col items-center gap-1 rounded-lg border p-1.5 text-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                            selected
+                              ? "border-primary bg-accent/70"
+                              : "border-transparent hover:border-border/70 hover:bg-accent/40",
+                          )}
+                        >
+                          <span
+                            style={{
+                              backgroundColor: isDark ? palette.tileBgDark : palette.tileBgLight,
+                              borderColor: isDark
+                                ? palette.tileBorderDark
+                                : palette.tileBorderLight,
+                            }}
+                            className="inline-flex size-10 items-center justify-center overflow-hidden rounded-lg border"
+                          >
+                            <BotThemedAvatarSvg
+                              themeId={activeTheme}
+                              characterId={character.id}
+                              color={previewColor}
+                            />
+                          </span>
+                          <span className="w-full truncate text-2xs text-muted-foreground">
+                            {label}
+                          </span>
+                        </button>
+                      );
+                    })}
               </div>
             </ScrollArea>
 
@@ -523,35 +712,37 @@ function BotAvatarPickerBody({
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <div className="text-xs font-medium text-muted-foreground">
-                <T>Accessory</T>
+            {activeTheme === "mascots" ? (
+              <div className="space-y-1.5">
+                <div className="text-xs font-medium text-muted-foreground">
+                  <T>Accessory</T>
+                </div>
+                <div
+                  className="flex flex-wrap gap-1.5"
+                  role="group"
+                  aria-label={gt("Character accessory")}
+                >
+                  {BOT_MASCOT_ACCESSORIES.map((item) => {
+                    const selected = accessory === item.id;
+                    return (
+                      <Button
+                        key={item.id}
+                        type="button"
+                        size="xs"
+                        variant={selected ? "secondary" : "outline"}
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setAccessory(item.id);
+                          setCleared(false);
+                        }}
+                      >
+                        {messages(ACCESSORY_LABELS[item.id])}
+                      </Button>
+                    );
+                  })}
+                </div>
               </div>
-              <div
-                className="flex flex-wrap gap-1.5"
-                role="group"
-                aria-label={gt("Character accessory")}
-              >
-                {BOT_MASCOT_ACCESSORIES.map((item) => {
-                  const selected = accessory === item.id;
-                  return (
-                    <Button
-                      key={item.id}
-                      type="button"
-                      size="xs"
-                      variant={selected ? "secondary" : "outline"}
-                      aria-pressed={selected}
-                      onClick={() => {
-                        setAccessory(item.id);
-                        setCleared(false);
-                      }}
-                    >
-                      {messages(ACCESSORY_LABELS[item.id])}
-                    </Button>
-                  );
-                })}
-              </div>
-            </div>
+            ) : null}
           </div>
         ) : mode === "image" ? (
           <div className="space-y-3.5">

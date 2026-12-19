@@ -1,17 +1,20 @@
 import {
   BOT_AVATAR_VIEWBOX,
-  deriveDefaultBotMascotSpec,
+  deriveDefaultBotAvatarSpec,
   getBotAvatarPalette,
   getBotMascotShapes,
+  getBotThemedAvatarShapes,
   resolveBotAvatarSpec,
   type BotAvatarColor,
   type BotAvatarSvgShape,
   type BotMascotAccessory,
   type BotMascotId,
+  type BotThemedAvatarThemeId,
 } from "@t3tools/client-runtime/bot-avatars";
-import type { Bot } from "@t3tools/contracts";
+import type { Bot, BotAvatarTheme } from "@t3tools/contracts";
 import { createElement, useState, type CSSProperties } from "react";
 
+import { useClientSettings } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { lucideIconByName } from "../../lib/lucideIconByName";
 import { cn } from "../../lib/utils";
@@ -173,11 +176,37 @@ export function BotMascotSvg({
   );
 }
 
+export function BotThemedAvatarSvg({
+  themeId,
+  characterId,
+  color,
+  className,
+}: {
+  readonly themeId: BotThemedAvatarThemeId;
+  readonly characterId: string;
+  readonly color: BotAvatarColor;
+  readonly className?: string | undefined;
+}) {
+  const { shapes, pixelated } = getBotThemedAvatarShapes(themeId, characterId, color);
+  return (
+    <svg
+      viewBox={BOT_AVATAR_VIEWBOX}
+      shapeRendering={pixelated ? "crispEdges" : undefined}
+      className={cn("size-full", className)}
+      aria-hidden="true"
+      focusable="false"
+    >
+      {shapes.map(renderSvgShape)}
+    </svg>
+  );
+}
+
 export function BotAvatar({
   bot,
   seed,
   seedName,
   avatar: avatarOverride,
+  theme: themeOverride,
   size = "sm",
   status = null,
   className,
@@ -186,11 +215,14 @@ export function BotAvatar({
   readonly seed?: BotAvatarSeed | undefined;
   readonly seedName?: string | undefined;
   readonly avatar?: string | undefined;
+  readonly theme?: BotAvatarTheme | undefined;
   readonly size?: BotAvatarSize | undefined;
   readonly status?: BotAvatarStatus | undefined;
   readonly className?: string | undefined;
 }) {
   const { resolvedTheme } = useTheme();
+  const clientAvatarTheme = useClientSettings((settings) => settings.botAvatarTheme);
+  const effectiveTheme: BotAvatarTheme = themeOverride ?? clientAvatarTheme;
   const isDark = resolvedTheme === "dark";
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
@@ -200,11 +232,14 @@ export function BotAvatar({
     slug: seed?.slug ?? (bot ? readBotSlug(bot) : undefined),
     name: seed?.name ?? bot?.name ?? (seedName?.trim() || "new-bot"),
   };
-  const spec = resolveBotAvatarSpec({
-    ...effectiveSeed,
-    avatar: rawAvatar.length > 0 ? rawAvatar : undefined,
-  });
-  const fallbackMascot = deriveDefaultBotMascotSpec(effectiveSeed);
+  const spec = resolveBotAvatarSpec(
+    {
+      ...effectiveSeed,
+      avatar: rawAvatar.length > 0 ? rawAvatar : undefined,
+    },
+    { theme: effectiveTheme },
+  );
+  const fallbackSpec = deriveDefaultBotAvatarSpec(effectiveSeed, effectiveTheme);
   const styles = SIZE_CLASSES[size];
 
   let tileStyle: CSSProperties | undefined;
@@ -228,13 +263,22 @@ export function BotAvatar({
         className: styles.icon,
         style: { color: isDark ? palette.bodyPrimary : palette.bodySecondary },
       });
-    } else {
-      tileStyle = botAvatarTileStyle(fallbackMascot.color, isDark);
+    } else if (fallbackSpec.kind === "themed") {
+      tileStyle = botAvatarTileStyle(fallbackSpec.color, isDark);
+      content = (
+        <BotThemedAvatarSvg
+          themeId={fallbackSpec.themeId}
+          characterId={fallbackSpec.characterId}
+          color={fallbackSpec.color}
+        />
+      );
+    } else if (fallbackSpec.kind === "mascot") {
+      tileStyle = botAvatarTileStyle(fallbackSpec.color, isDark);
       content = (
         <BotMascotSvg
-          mascotId={fallbackMascot.mascotId}
-          color={fallbackMascot.color}
-          accessory={fallbackMascot.accessory}
+          mascotId={fallbackSpec.mascotId}
+          color={fallbackSpec.color}
+          accessory={fallbackSpec.accessory}
         />
       );
     }
@@ -258,8 +302,27 @@ export function BotAvatar({
         {Array.from(spec.text).slice(0, 2).join("")}
       </span>
     );
+  } else if (spec.kind === "themed") {
+    tileStyle = botAvatarTileStyle(spec.color, isDark);
+    content = (
+      <BotThemedAvatarSvg
+        themeId={spec.themeId}
+        characterId={spec.characterId}
+        color={spec.color}
+      />
+    );
   } else {
-    const mascotSpec = spec.kind === "mascot" ? spec : fallbackMascot;
+    const mascotSpec =
+      spec.kind === "mascot"
+        ? spec
+        : fallbackSpec.kind === "mascot"
+          ? fallbackSpec
+          : {
+              kind: "mascot" as const,
+              mascotId: "orb-bot" as const,
+              color: "sky" as const,
+              accessory: "none" as const,
+            };
     tileStyle = botAvatarTileStyle(mascotSpec.color, isDark);
     content = (
       <BotMascotSvg
@@ -278,7 +341,7 @@ export function BotAvatar({
       <span
         style={tileStyle}
         className={cn(
-          "inline-flex size-full items-center justify-center overflow-hidden rounded-[inherit] border border-border/60 bg-muted/70",
+          "inline-flex size-full items-center justify-center overflow-hidden rounded-[inherit] border border-black/[0.06] bg-muted/70 dark:border-white/[0.08]",
         )}
       >
         {content}

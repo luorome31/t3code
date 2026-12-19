@@ -1208,6 +1208,25 @@ describe("BotsSettings", () => {
     expect(state.updateSettings).toHaveBeenCalledTimes(1);
   });
 
+  it("updates the bot avatar theme profile", async () => {
+    setup();
+    const { getClientSettings, __setClientSettingsForTests } =
+      await import("../../hooks/useSettings");
+    using stack = new DisposableStack();
+    const previous = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previous));
+
+    await using screen = await render(<BotsSettings />);
+    const rpgRadio = screen.getByRole("radio", { name: "16-Bit RPG", exact: true });
+    await expect
+      .element(screen.getByRole("radio", { name: "GBA Trainers", exact: true }))
+      .toHaveAttribute("aria-checked", "true");
+    await userEvent.click(rpgRadio);
+    await vi.waitFor(() => {
+      expect(getClientSettings().botAvatarTheme).toBe("pixel-rpg");
+    });
+  });
+
   it("shows the disabled notice instead of bots when an environment disables them", async () => {
     setup();
     state.botsEnabled = false;

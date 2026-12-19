@@ -1,3 +1,28 @@
+import {
+  BOT_AVATAR_THEME_IDS,
+  BOT_THEMED_AVATARS,
+  BUILT_IN_TEMPLATE_AVATAR_THEME_MAP,
+  DEFAULT_BOT_AVATAR_THEME,
+  getBotAvatarThemeCharacters,
+  getBotThemedAvatarDefinition,
+  getBotThemedAvatarRenderData,
+  isBotThemedAvatarThemeId,
+  type BotAvatarThemeId,
+  type BotThemedAvatarCharacter,
+  type BotThemedAvatarThemeId,
+} from "./botAvatarThemes.ts";
+
+export {
+  BOT_AVATAR_THEME_IDS,
+  BOT_THEMED_AVATARS,
+  BUILT_IN_TEMPLATE_AVATAR_THEME_MAP,
+  DEFAULT_BOT_AVATAR_THEME,
+  getBotAvatarThemeCharacters,
+  type BotAvatarThemeId,
+  type BotThemedAvatarCharacter,
+  type BotThemedAvatarThemeId,
+};
+
 export const BOT_AVATAR_VIEWBOX = "0 0 64 64";
 
 export type BotAvatarSvgShape =
@@ -1197,12 +1222,26 @@ export function getBotMascotShapes(
   return [...mascotShapes, ...accessoryShapes];
 }
 
+export function getBotThemedAvatarShapes(
+  themeId: BotThemedAvatarThemeId,
+  characterId: string,
+  color: BotAvatarColor,
+): { readonly shapes: ReadonlyArray<BotAvatarSvgShape>; readonly pixelated: boolean } {
+  return getBotThemedAvatarRenderData(themeId, characterId, getBotAvatarPalette(color));
+}
+
 export type BotAvatarSpec =
   | {
       readonly kind: "mascot";
       readonly mascotId: BotMascotId;
       readonly color: BotAvatarColor;
       readonly accessory: BotMascotAccessory;
+    }
+  | {
+      readonly kind: "themed";
+      readonly themeId: BotThemedAvatarThemeId;
+      readonly characterId: string;
+      readonly color: BotAvatarColor;
     }
   | {
       readonly kind: "image";
@@ -1245,6 +1284,19 @@ export function parseBotAvatar(avatar: string | undefined | null): BotAvatarSpec
       ? rawAccessory
       : "none";
     return { kind: "mascot", mascotId, color, accessory };
+  }
+
+  if (trimmed.startsWith("theme:")) {
+    const parts = trimmed.split(":");
+    const rawTheme = parts[1] ?? "";
+    const rawCharacter = parts[2] ?? "";
+    const rawColor = parts[3] ?? "";
+    const themeId: BotThemedAvatarThemeId = isBotThemedAvatarThemeId(rawTheme)
+      ? rawTheme
+      : "gba-trainers";
+    const character = getBotThemedAvatarDefinition(themeId, rawCharacter);
+    const color: BotAvatarColor = isBotAvatarColor(rawColor) ? rawColor : character.defaultColor;
+    return { kind: "themed", themeId, characterId: character.id, color };
   }
 
   if (trimmed.startsWith("lucide:")) {
@@ -1301,6 +1353,8 @@ export function formatBotAvatar(spec: BotAvatarSpec): string {
       return spec.accessory === "none"
         ? `mascot:${spec.mascotId}:${spec.color}`
         : `mascot:${spec.mascotId}:${spec.color}:${spec.accessory}`;
+    case "themed":
+      return `theme:${spec.themeId}:${spec.characterId}:${spec.color}`;
     case "image":
       return spec.url;
     case "lucide":
@@ -1321,16 +1375,25 @@ function fnv1a32(input: string): number {
   return hash >>> 0;
 }
 
+function resolveBotAvatarSeedKey(seed: {
+  readonly id?: string | undefined;
+  readonly slug?: string | undefined;
+  readonly name?: string | undefined;
+}): string {
+  return (
+    (seed.id && seed.id.trim().length > 0 ? seed.id.trim() : undefined) ??
+    (seed.slug && seed.slug.trim().length > 0 ? seed.slug.trim() : undefined) ??
+    (seed.name && seed.name.trim().length > 0 ? seed.name.trim() : undefined) ??
+    "bot"
+  );
+}
+
 export function deriveDefaultBotMascotSpec(seed: {
   readonly id?: string | undefined;
   readonly slug?: string | undefined;
   readonly name?: string | undefined;
 }): Extract<BotAvatarSpec, { readonly kind: "mascot" }> {
-  const key =
-    (seed.id && seed.id.trim().length > 0 ? seed.id.trim() : undefined) ??
-    (seed.slug && seed.slug.trim().length > 0 ? seed.slug.trim() : undefined) ??
-    (seed.name && seed.name.trim().length > 0 ? seed.name.trim() : undefined) ??
-    "bot";
+  const key = resolveBotAvatarSeedKey(seed);
   const mascotHash = fnv1a32(key);
   const colorHash = fnv1a32(`${key}::palette`);
   const mascotId = BOT_MASCOT_IDS[mascotHash % BOT_MASCOT_IDS.length]!;
@@ -1338,11 +1401,65 @@ export function deriveDefaultBotMascotSpec(seed: {
   return { kind: "mascot", mascotId, color, accessory: "none" };
 }
 
-export function resolveBotAvatarSpec(bot: {
-  readonly id?: string | undefined;
-  readonly slug?: string | undefined;
-  readonly name?: string | undefined;
-  readonly avatar?: string | null | undefined;
-}): BotAvatarSpec {
-  return parseBotAvatar(bot.avatar) ?? deriveDefaultBotMascotSpec(bot);
+export function deriveDefaultBotAvatarSpec(
+  seed: {
+    readonly id?: string | undefined;
+    readonly slug?: string | undefined;
+    readonly name?: string | undefined;
+  },
+  theme: BotAvatarThemeId = "mascots",
+): BotAvatarSpec {
+  if (theme === "mascots") {
+    return deriveDefaultBotMascotSpec(seed);
+  }
+  const key = resolveBotAvatarSeedKey(seed);
+  const characters = getBotAvatarThemeCharacters(theme);
+  const character = characters[fnv1a32(key) % characters.length]!;
+  if (theme === "minimal-geo") {
+    const color = BOT_AVATAR_COLOR_IDS[fnv1a32(`${key}::palette`) % BOT_AVATAR_COLOR_IDS.length]!;
+    return { kind: "themed", themeId: theme, characterId: character.id, color };
+  }
+  return {
+    kind: "themed",
+    themeId: theme,
+    characterId: character.id,
+    color: character.defaultColor,
+  };
+}
+
+export interface ResolveBotAvatarOptions {
+  readonly theme?: BotAvatarThemeId | undefined;
+  readonly adaptTemplateDefaults?: boolean | undefined;
+}
+
+export function resolveBotAvatarSpec(
+  bot: {
+    readonly id?: string | undefined;
+    readonly slug?: string | undefined;
+    readonly name?: string | undefined;
+    readonly avatar?: string | null | undefined;
+  },
+  options?: ResolveBotAvatarOptions,
+): BotAvatarSpec {
+  const theme = options?.theme;
+  if (theme === undefined) {
+    return parseBotAvatar(bot.avatar) ?? deriveDefaultBotMascotSpec(bot);
+  }
+  const trimmed = bot.avatar?.trim() ?? "";
+  if (trimmed.length === 0) {
+    return deriveDefaultBotAvatarSpec(bot, theme);
+  }
+  if (options?.adaptTemplateDefaults !== false && theme !== "mascots") {
+    const mappedCharacterId = BUILT_IN_TEMPLATE_AVATAR_THEME_MAP[trimmed]?.[theme];
+    if (mappedCharacterId !== undefined) {
+      const character = getBotThemedAvatarDefinition(theme, mappedCharacterId);
+      return {
+        kind: "themed",
+        themeId: theme,
+        characterId: character.id,
+        color: character.defaultColor,
+      };
+    }
+  }
+  return parseBotAvatar(trimmed) ?? deriveDefaultBotAvatarSpec(bot, theme);
 }

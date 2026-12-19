@@ -529,6 +529,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide show bots sidebar navigation section agents")],
   },
   {
+    id: "bot-avatar-theme",
+    title: msg("Bot avatar theme"),
+    to: "/settings/bots",
+    searchTerms: [msg("pokemon gba pixel trainer rpg mascot minimal geometric avatar profile")],
+  },
+  {
     id: "boring-sidebar",
     title: msg("Boring sidebar (group by project)"),
     to: "/settings/labs",

@@ -262,6 +262,14 @@ vi.mock("@t3tools/client-runtime/state/runtime", () => ({
   isAtomCommandInterrupted: () => false,
   squashAtomCommandFailure: (result: { readonly cause?: unknown }) => result.cause ?? result,
 }));
+vi.mock("../files/FileMarkdownPreview", () => ({
+  useMarkdownPreviewStyles: () => ({ nativeTextStyle: {} }),
+}));
+vi.mock("../../native/SelectableMarkdownText", () => ({
+  SelectableMarkdownText: ({ markdown }: { readonly markdown: string }) => (
+    <span data-markdown="true">{markdown}</span>
+  ),
+}));
 
 import { appAtomRegistry } from "../../state/atom-registry";
 import {

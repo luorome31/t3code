@@ -2,6 +2,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import {
   isBotError,
   AuthOrchestrationOperateScope,
@@ -29,6 +30,7 @@ import { Notice } from "../../components/ui/Notice";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { buildModelOptions } from "../../lib/modelOptions";
 import { uuidv4 } from "../../lib/uuid";
+import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useEnvironmentServerConfig, useProjects } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope } from "../../state/session";
@@ -36,6 +38,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomValue } from "@effect/atom-react";
 import { BotAvatarBadge } from "../bots/BotAvatarBadge";
+import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { botKeyedEntries, botTemplateCreateInput } from "./botIntelligence.logic";
 import { botProjectIdsForGroup, filterBotsByProject } from "./botsSettings.logic";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -196,8 +199,10 @@ function ExpandableContent(props: {
   readonly label: string;
   readonly content: string;
   readonly expandedLabel: string;
+  readonly markdown?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const markdownStyles = useMarkdownPreviewStyles();
   return (
     <View className="gap-1">
       <Button
@@ -206,9 +211,18 @@ function ExpandableContent(props: {
         onPress={() => setOpen((current) => !current)}
       />
       {open ? (
-        <Text className="rounded-2xl border border-border-subtle p-3 text-sm text-foreground">
-          {props.content}
-        </Text>
+        props.markdown ? (
+          <View className="rounded-2xl border border-border-subtle p-3">
+            <SelectableMarkdownText
+              markdown={maskMarkdownFrontmatter(props.content)}
+              textStyle={markdownStyles.nativeTextStyle}
+            />
+          </View>
+        ) : (
+          <Text className="rounded-2xl border border-border-subtle p-3 text-sm text-foreground">
+            {props.content}
+          </Text>
+        )
       ) : null}
     </View>
   );
@@ -569,6 +583,7 @@ export function SettingsBotTemplatesRouteScreen() {
                         label={gt("Show file content")}
                         expandedLabel={gt("Hide file content")}
                         content={file.content}
+                        markdown={file.path.toLowerCase().endsWith(".md")}
                       />
                     </View>
                   ))}

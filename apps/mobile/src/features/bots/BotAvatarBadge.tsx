@@ -1,16 +1,20 @@
 import {
   BOT_AVATAR_COLORS,
   BOT_AVATAR_VIEWBOX,
+  deriveDefaultBotAvatarSpec,
   deriveDefaultBotMascotSpec,
   getBotAvatarPalette,
   getBotMascotShapes,
+  getBotThemedAvatarShapes,
   parseBotAvatar,
   resolveBotAvatarSpec,
   type BotAvatarColor,
   type BotAvatarSvgShape,
   type BotMascotAccessory,
   type BotMascotId,
+  type BotThemedAvatarThemeId,
 } from "@t3tools/client-runtime/bot-avatars";
+import type { BotAvatarTheme } from "@t3tools/contracts/settings";
 import { useState } from "react";
 import { Image, useColorScheme, View } from "react-native";
 import { Circle, Ellipse, Path, Rect, Svg } from "react-native-svg";
@@ -18,6 +22,7 @@ import { Circle, Ellipse, Path, Rect, Svg } from "react-native-svg";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
+import { useBotAvatarTheme } from "./botAvatarThemeContext";
 
 export type BotAvatarBadgeSize = "xs" | "sm" | "md" | "lg";
 
@@ -170,6 +175,19 @@ export function BotMascotSvg(props: {
   );
 }
 
+export function BotThemedAvatarSvg(props: {
+  readonly themeId: BotThemedAvatarThemeId;
+  readonly characterId: string;
+  readonly color: BotAvatarColor;
+}) {
+  const { shapes } = getBotThemedAvatarShapes(props.themeId, props.characterId, props.color);
+  return (
+    <Svg width="100%" height="100%" viewBox={BOT_AVATAR_VIEWBOX}>
+      {shapes.map(renderSvgShape)}
+    </Svg>
+  );
+}
+
 function tileColors(color: BotAvatarColor, isDark: boolean) {
   const palette = BOT_AVATAR_COLORS[color];
   return {
@@ -183,11 +201,14 @@ export function BotAvatarBadge(props: {
   readonly avatar?: string | null | undefined;
   readonly bot?: BotAvatarBadgeBotLike | null | undefined;
   readonly seed?: string | undefined;
+  readonly theme?: BotAvatarTheme | undefined;
   readonly size?: BotAvatarBadgeSize | undefined;
   readonly status?: BotAvatarBadgeStatus | undefined;
   readonly className?: string | undefined;
 }) {
   const colorScheme = useColorScheme();
+  const contextTheme = useBotAvatarTheme();
+  const effectiveTheme = props.theme ?? contextTheme;
   const isDark = colorScheme === "dark";
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
@@ -199,11 +220,14 @@ export function BotAvatarBadge(props: {
     slug: props.bot?.slug ?? undefined,
     name: props.bot?.name ?? (props.seed?.trim() || "new-bot"),
   };
-  const spec = resolveBotAvatarSpec({
-    ...effectiveSeed,
-    avatar: rawAvatar.length > 0 ? rawAvatar : undefined,
-  });
-  const fallbackMascot = deriveDefaultBotMascotSpec(effectiveSeed);
+  const spec = resolveBotAvatarSpec(
+    {
+      ...effectiveSeed,
+      avatar: rawAvatar.length > 0 ? rawAvatar : undefined,
+    },
+    { theme: effectiveTheme },
+  );
+  const fallbackSpec = deriveDefaultBotAvatarSpec(effectiveSeed, effectiveTheme);
 
   let tileStyle:
     | {
@@ -244,8 +268,22 @@ export function BotAvatarBadge(props: {
         {Array.from(spec.text).slice(0, 2).join("")}
       </Text>
     );
+  } else if (spec.kind === "themed") {
+    tileStyle = tileColors(spec.color, isDark);
+    content = (
+      <BotThemedAvatarSvg
+        themeId={spec.themeId}
+        characterId={spec.characterId}
+        color={spec.color}
+      />
+    );
   } else {
-    const mascotSpec = spec.kind === "mascot" ? spec : fallbackMascot;
+    const mascotSpec =
+      spec.kind === "mascot"
+        ? spec
+        : fallbackSpec.kind === "mascot"
+          ? fallbackSpec
+          : deriveDefaultBotMascotSpec(effectiveSeed);
     tileStyle = tileColors(mascotSpec.color, isDark);
     content = (
       <BotMascotSvg
@@ -301,6 +339,7 @@ export function BotGroupAvatarBadge(props: {
   } | null;
   readonly avatar?: string | null | undefined;
   readonly members?: ReadonlyArray<BotGroupAvatarMember> | undefined;
+  readonly theme?: BotAvatarTheme | undefined;
   readonly size?: BotAvatarBadgeSize | undefined;
   readonly status?: "running" | "needs_you" | null | undefined;
   readonly className?: string | undefined;
@@ -317,6 +356,7 @@ export function BotGroupAvatarBadge(props: {
       <BotAvatarBadge
         avatar={effectiveAvatar}
         seed={props.group?.id || props.group?.name || "bot-group"}
+        theme={props.theme}
         size={size}
         status={props.status}
         className={props.className}

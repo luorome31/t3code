@@ -281,6 +281,7 @@ it.effect("starts the home thread with bot context, then injects only changed co
     assert.equal(launch?.createdBy, "user");
     assert.equal(launch?.creationSource, "web");
     assert.include(launch?.initialText ?? "", "# Bot Context");
+    assert.include(launch?.initialText ?? "", "## How to reply here");
     assert.include(launch?.initialText ?? "", "Reviewer");
     assert.include(launch?.initialText ?? "", "Review changes carefully");
     assert.include(launch?.initialText ?? "", "Be direct.");
@@ -974,6 +975,8 @@ it.effect(
       assert.equal(launch?.creationSource, "web");
       assert.equal(launch?.workspaceStrategy.type, "root");
       assert.include(launch?.initialText ?? "", "# Bot Context");
+      assert.include(launch?.initialText ?? "", "## How to reply here");
+      assert.include(launch?.initialText ?? "", "You were @mentioned in an existing thread");
       assert.include(launch?.initialText ?? "", "Be direct.");
       assert.include(launch?.initialText ?? "", "Please check this PR.");
 
@@ -2459,6 +2462,7 @@ it.effect("refreshes worker context once after MEMORY.md update when resuming vi
       });
       assert.equal(sends.length, 1);
       assert.include(sends[0]?.text ?? "", "# Bot Context");
+      assert.include(sends[0]?.text ?? "", "## How to work here");
       assert.include(sends[0]?.text ?? "", "Always check migrations before shipping.");
 
       const updatedAssoc = yield* store.findThreadAssociation(workerThreadId);

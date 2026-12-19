@@ -42,6 +42,19 @@ const { Children, mocks } = vi.hoisted(() => ({
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   Image: () => null,
+  Pressable: ({
+    children,
+    onPress,
+    accessibilityLabel,
+  }: {
+    readonly children?: ReactNode;
+    readonly onPress?: () => void;
+    readonly accessibilityLabel?: string;
+  }) => (
+    <button type="button" aria-label={accessibilityLabel} onClick={onPress}>
+      {children}
+    </button>
+  ),
   useColorScheme: () => "light",
   View: Children,
 }));

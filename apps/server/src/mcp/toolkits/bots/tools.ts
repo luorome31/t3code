@@ -3,6 +3,8 @@ import {
   BOT_GROUP_MAX_MENTION_TARGETS,
   BotAgentSwitchInput,
   BotAgentSwitchResult,
+  BotCreateInput,
+  BotCreateResult,
   BotGetInput,
   BotGetResult,
   BotGroupCreateInput,
@@ -489,6 +491,18 @@ const BotTemplatePreviewTool = Tool.make("bot_template_preview", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
+const BotCreateTool = Tool.make("bot_create", {
+  description:
+    "Create a custom local bot from scratch. Prefer bot_template_create when a built-in template fits. Best practices: keep purpose to one concise sentence; structure soul.md with ## How I work, ## Voice (1-3 short, calm, human replies in chat), and ## Never guardrails; put only durable facts and preferences (never secrets or transient state) in memory.md; default to approval-required or toolPolicy.readOnly for least privilege. Schedules are always created paused. Omit avatar to inherit the user's active avatar theme. Bot threads cannot call this tool.",
+  parameters: BotCreateInput,
+  success: BotCreateResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Create a custom bot")
+  .annotate(Tool.Destructive, false);
+
 const BotTemplateCreateTool = Tool.make("bot_template_create", {
   description:
     "Create a bot from a built-in template. Requires a chosen homeProjectId; template schedules are created paused. Template updates never change existing bots.",
@@ -843,6 +857,7 @@ export const BotsToolkit = Toolkit.make(
   BotTemplateListTool,
   BotTemplatePreviewTool,
   BotTemplateCreateTool,
+  BotCreateTool,
   BotImportInspectTool,
   BotImportApplyTool,
   BotSkillListTool,

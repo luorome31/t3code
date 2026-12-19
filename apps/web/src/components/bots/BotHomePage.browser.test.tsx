@@ -1717,6 +1717,42 @@ describe("BotHomePage", () => {
     await expect.element(timeline.getByText("MEMORY.md · Revision #2")).not.toBeInTheDocument();
   });
 
+  it("renders SOUL.md, MEMORY.md, and skills as Markdown with a raw source toggle", async () => {
+    setup({ tab: "files", file: "SOUL.md" });
+    state.soul = homeFile(
+      "soul",
+      2,
+      "# Code Reviewer\n\n- Keep replies short\n- Use `bot_skill_read`",
+    );
+    state.memory = homeFile("memory", 1, "# Memory\n\n- 2026-12-01 Main branch is `main`.");
+    state.skillContents.review =
+      "---\nname: review\ndescription: Review skill\n---\n\n# Review checklist\n\n- Read the diff";
+    await using screen = await renderBotHomePage();
+
+    const panel = screen.getByTestId("bot-right-panel");
+    await expect.element(panel.getByRole("heading", { name: "Code Reviewer" })).toBeVisible();
+    await expect.element(panel.getByText("Keep replies short")).toBeVisible();
+    await expect.element(panel.getByText("bot_skill_read")).toBeVisible();
+
+    await userEvent.click(panel.getByRole("button", { name: "Show markdown source" }));
+    await expect
+      .element(panel.getByRole("heading", { name: "Code Reviewer" }))
+      .not.toBeInTheDocument();
+    await expect.element(panel.getByText(/# Code Reviewer/)).toBeVisible();
+    await userEvent.click(panel.getByRole("button", { name: "Show rendered markdown" }));
+    await expect.element(panel.getByRole("heading", { name: "Code Reviewer" })).toBeVisible();
+
+    await userEvent.click(panel.getByRole("button", { name: /MEMORY\.md/ }));
+    await expect.element(panel.getByRole("heading", { name: "Memory" })).toBeVisible();
+
+    await userEvent.click(panel.getByRole("button", { name: "review", exact: true }));
+    await expect.element(panel.getByRole("heading", { name: "Review checklist" })).toBeVisible();
+    await expect.element(panel.getByText(/name: review/)).not.toBeInTheDocument();
+
+    await userEvent.click(panel.getByRole("button", { name: "Show markdown source" }));
+    await expect.element(panel.getByText(/name: review/)).toBeVisible();
+  });
+
   it("shows the active dispatch strip above ChatView when work is active", async () => {
     setup({ view: "chat" });
     state.bots = [{ ...bot, homeThreadId }];
@@ -1885,6 +1921,12 @@ describe("BotHomePage", () => {
       .element(page.getByRole("heading", { name: "Choose avatar", exact: true }))
       .toBeVisible();
 
+    // Default theme profile is GBA Trainers; verify Steven renders and can be selected, then switch to Vector Mascots.
+    await expect
+      .element(page.getByRole("button", { name: "GBA Trainers", exact: true }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.element(page.getByRole("button", { name: "Steven", exact: true })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Vector Mascots", exact: true }));
     await userEvent.click(page.getByRole("button", { name: "Owl Scout", exact: true }));
     await userEvent.click(page.getByRole("button", { name: "Glasses", exact: true }));
     await userEvent.click(page.getByRole("button", { name: "Save avatar", exact: true }));

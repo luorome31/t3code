@@ -1,3 +1,4 @@
+import { BOT_AVATAR_THEME_IDS } from "@t3tools/client-runtime/bot-avatars";
 import { botItemsForBot, countBotItems } from "@t3tools/client-runtime/bots";
 import {
   isAtomCommandInterrupted,
@@ -9,13 +10,14 @@ import {
   AuthSettingsWriteScope,
   resolveEnvironmentMachineKind,
   type Bot,
+  type BotAvatarTheme,
   type BotItem,
   type BotUnlinkedAutomationsMode,
   type EnvironmentId,
   type ScheduledTask,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import {
   BotIcon,
   FolderInputIcon,
@@ -80,6 +82,13 @@ const botCreatePermissionsAtom = environmentAtomList(
   "web-bot-create-permissions",
   serverEnvironment.upsertBot.permissionAtom,
 );
+
+const BOT_AVATAR_THEME_LABELS: Readonly<Record<BotAvatarTheme, string>> = {
+  "gba-trainers": msg("GBA Trainers", { $context: "bot avatar theme profile" }),
+  "pixel-rpg": msg("16-Bit RPG", { $context: "bot avatar theme profile" }),
+  mascots: msg("Vector Mascots", { $context: "bot avatar theme profile" }),
+  "minimal-geo": msg("Minimal Geo", { $context: "bot avatar theme profile" }),
+};
 
 export function BotsSettings() {
   const setting = useSearchableSetting();
@@ -215,6 +224,7 @@ function BotEnvironmentSection({
   const environmentId = environment.environmentId;
   const botsEnabled = useEnvironmentSettings(environmentId, (settings) => settings.botsEnabled);
   const sidebarBotsEnabled = useClientSettings((settings) => settings.sidebarBotsEnabled);
+  const botAvatarTheme = useClientSettings((settings) => settings.botAvatarTheme);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const canUpdateSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const connected =
@@ -277,6 +287,62 @@ function BotEnvironmentSection({
             }}
             aria-label={gt("Show Bots in sidebar")}
           />
+        }
+      />
+      <SettingsRow
+        title={gt("Bot avatar theme")}
+        description={gt(
+          "Default avatar style for bots without a custom image or explicit avatar override.",
+        )}
+        control={
+          <div
+            className="flex flex-wrap justify-end gap-1.5"
+            role="radiogroup"
+            aria-label={gt("Bot avatar theme")}
+          >
+            {BOT_AVATAR_THEME_IDS.map((themeId) => {
+              const selected = botAvatarTheme === themeId;
+              const label = messages(BOT_AVATAR_THEME_LABELS[themeId]);
+              return (
+                <button
+                  key={themeId}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => {
+                    void updateClientSettings({ botAvatarTheme: themeId });
+                  }}
+                  className={
+                    selected
+                      ? "flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-primary bg-accent/70 px-2 py-1.5 text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      : "flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-border/70 bg-background/60 px-2 py-1.5 text-muted-foreground transition-colors hover:border-border hover:bg-accent/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  }
+                >
+                  <span className="flex items-center gap-1">
+                    <BotAvatar
+                      size="xs"
+                      theme={themeId}
+                      avatar="mascot:owl-scout:indigo:glasses"
+                      seed={{ id: "preview-1" }}
+                    />
+                    <BotAvatar
+                      size="xs"
+                      theme={themeId}
+                      avatar="mascot:bear-guard:rose:shield"
+                      seed={{ id: "preview-2" }}
+                    />
+                    <BotAvatar
+                      size="xs"
+                      theme={themeId}
+                      avatar="mascot:penguin-capt:amber:crown"
+                      seed={{ id: "preview-3" }}
+                    />
+                  </span>
+                  <span className="text-2xs font-medium">{label}</span>
+                </button>
+              );
+            })}
+          </div>
         }
       />
       {!connected ? (

@@ -55,6 +55,7 @@ import {
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useLocale, useMessages } from "gt-react";
+import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import {
   AlertCircleIcon,
   ArrowLeftIcon,
@@ -64,6 +65,8 @@ import {
   CalendarClockIcon,
   CheckCircle2Icon,
   ClockIcon,
+  Code2Icon,
+  EyeIcon,
   FileCode2Icon,
   FileTextIcon,
   FolderInputIcon,
@@ -92,7 +95,7 @@ import {
 import { requestConfirmDialog } from "../../confirmDialog";
 import { m } from "../../i18n/messages";
 import { randomUUID } from "../../lib/utils";
-import { useThreadShells } from "../../state/entities";
+import { useProjects, useThreadShells } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope } from "../../state/session";
@@ -103,6 +106,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import ChatMarkdown from "../ChatMarkdown";
 import { BotAgentControls } from "./BotAgentControls";
 import { BotAutomationsPanel } from "./BotAutomationsPanel";
 import { BotAvatar } from "./BotAvatar";
@@ -1340,6 +1344,10 @@ function BotRightPanelFilesTab({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const projects = useProjects();
+  const homeProjectCwd = projects.find(
+    (project) => project.environmentId === environmentId && project.id === bot.homeProjectId,
+  )?.workspaceRoot;
   const canUpdateBot = useAtomValue(serverEnvironment.upsertBot.permissionAtom(environmentId));
   const upsertBot = useAtomCommand(serverEnvironment.upsertBot, {
     label: "bot avatar update",
@@ -1460,6 +1468,7 @@ function BotRightPanelFilesTab({
                 environmentId={environmentId}
                 botId={bot.id}
                 kind={selectedFileId}
+                cwd={homeProjectCwd}
                 onSaved={onBotChanged}
               />
             ) : selectedFileId.startsWith("skill:") ? (
@@ -1468,6 +1477,7 @@ function BotRightPanelFilesTab({
                 environmentId={environmentId}
                 bot={bot}
                 skillName={selectedFileId.slice("skill:".length)}
+                cwd={homeProjectCwd}
                 skills={skills}
                 skillsLoaded={skillsQuery.data !== null}
                 skillsError={skillsQuery.error}
@@ -1564,17 +1574,20 @@ function BotHomeFileReadFirstViewer({
   environmentId,
   botId,
   kind,
+  cwd,
   onSaved,
 }: {
   readonly environmentId: EnvironmentId;
   readonly botId: BotId;
   readonly kind: BotHomeFileKind;
+  readonly cwd: string | undefined;
   readonly onSaved?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const locale = useLocale();
   const [viewMode, setViewMode] = useState<"read" | "edit" | "history">("read");
+  const [showSource, setShowSource] = useState(false);
   const fileQuery = useEnvironmentQuery(
     serverEnvironment.botHomeFile({ environmentId, input: { botId, kind } }),
     messages,
@@ -1582,6 +1595,8 @@ function BotHomeFileReadFirstViewer({
   const file = fileQuery.data;
   const filename = kind === "soul" ? "SOUL.md" : "MEMORY.md";
   const numberFormat = new Intl.NumberFormat(locale);
+  const hasContent = file !== null && file.content.trim().length > 0;
+  const sourceToggleLabel = showSource ? gt("Show rendered markdown") : gt("Show markdown source");
 
   if (viewMode !== "read") {
     return (
@@ -1635,6 +1650,18 @@ function BotHomeFileReadFirstViewer({
           ) : null}
         </div>
         <div className="flex items-center gap-1">
+          {hasContent ? (
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={sourceToggleLabel}
+              aria-pressed={showSource}
+              title={sourceToggleLabel}
+              onClick={() => setShowSource((current) => !current)}
+            >
+              {showSource ? <EyeIcon className="size-3.5" /> : <Code2Icon className="size-3.5" />}
+            </Button>
+          ) : null}
           <Button size="xs" variant="outline" onClick={() => setViewMode("edit")}>
             <PencilIcon className="size-3" />
             <T>Edit</T>
@@ -1658,10 +1685,20 @@ function BotHomeFileReadFirstViewer({
         <p className="rounded-md border border-dashed border-border/60 p-3 text-xs text-muted-foreground">
           <T>Empty. Click Edit to define this file.</T>
         </p>
-      ) : (
-        <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border/60 bg-background/60 p-3 font-mono text-xs text-foreground">
+      ) : showSource ? (
+        <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap break-words rounded-md border border-border/60 bg-background/60 p-3 font-mono text-xs text-foreground">
           {file.content}
         </pre>
+      ) : (
+        <div className="max-h-[32rem] overflow-auto rounded-md border border-border/60 bg-background/60 p-3.5">
+          <ChatMarkdown
+            text={maskMarkdownFrontmatter(file.content)}
+            cwd={cwd}
+            environmentId={environmentId}
+            headingLevelOffset={2}
+            className="text-xs leading-relaxed"
+          />
+        </div>
       )}
     </div>
   );
@@ -1671,6 +1708,7 @@ function BotSkillReadFirstViewer({
   environmentId,
   bot,
   skillName,
+  cwd,
   skills,
   skillsLoaded,
   skillsError,
@@ -1681,6 +1719,7 @@ function BotSkillReadFirstViewer({
   readonly environmentId: EnvironmentId;
   readonly bot: Bot;
   readonly skillName: string;
+  readonly cwd: string | undefined;
   readonly skills: ReadonlyArray<BotSkillSummary>;
   readonly skillsLoaded: boolean;
   readonly skillsError: string | null;
@@ -1698,6 +1737,7 @@ function BotSkillReadFirstViewer({
   });
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [showSource, setShowSource] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const summary = skills.find((entry) => entry.name === skillName) ?? null;
   const skillQuery = useEnvironmentQuery(
@@ -1709,6 +1749,8 @@ function BotSkillReadFirstViewer({
       : null,
     messages,
   );
+  const hasContent = skillQuery.data !== null && skillQuery.data.content.trim().length > 0;
+  const sourceToggleLabel = showSource ? gt("Show rendered markdown") : gt("Show markdown source");
 
   const handleDelete = async () => {
     if (
@@ -1778,6 +1820,18 @@ function BotSkillReadFirstViewer({
           ) : null}
         </div>
         <div className="flex items-center gap-1">
+          {hasContent ? (
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={sourceToggleLabel}
+              aria-pressed={showSource}
+              title={sourceToggleLabel}
+              onClick={() => setShowSource((current) => !current)}
+            >
+              {showSource ? <EyeIcon className="size-3.5" /> : <Code2Icon className="size-3.5" />}
+            </Button>
+          ) : null}
           <Button
             size="xs"
             variant="outline"
@@ -1807,10 +1861,20 @@ function BotSkillReadFirstViewer({
         <p className="text-xs text-muted-foreground" role="status">
           <T>Loading skill…</T>
         </p>
-      ) : (
-        <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border/60 bg-background/60 p-3 font-mono text-xs text-foreground">
+      ) : showSource ? (
+        <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap break-words rounded-md border border-border/60 bg-background/60 p-3 font-mono text-xs text-foreground">
           {skillQuery.data.content}
         </pre>
+      ) : (
+        <div className="max-h-[32rem] overflow-auto rounded-md border border-border/60 bg-background/60 p-3.5">
+          <ChatMarkdown
+            text={maskMarkdownFrontmatter(skillQuery.data.content)}
+            cwd={cwd}
+            environmentId={environmentId}
+            headingLevelOffset={2}
+            className="text-xs leading-relaxed"
+          />
+        </div>
       )}
 
       {error ? (

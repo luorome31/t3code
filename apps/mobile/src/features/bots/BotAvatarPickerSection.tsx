@@ -1,18 +1,24 @@
 import {
   BOT_AVATAR_COLORS,
   BOT_AVATAR_COLOR_IDS,
+  BOT_AVATAR_THEME_IDS,
   BOT_MASCOTS,
   BOT_MASCOT_ACCESSORIES,
   BOT_MASCOT_ACCESSORY_IDS,
   BOT_MASCOT_IDS,
+  deriveDefaultBotAvatarSpec,
   deriveDefaultBotMascotSpec,
   formatBotAvatar,
+  getBotAvatarPalette,
+  getBotAvatarThemeCharacters,
   parseBotAvatar,
   type BotAvatarColor,
+  type BotAvatarThemeId,
   type BotMascotAccessory,
   type BotMascotId,
 } from "@t3tools/client-runtime/bot-avatars";
 import { msg, T, useGT, useMessages } from "gt-react-native";
+import { useState } from "react";
 import { Pressable, useColorScheme, View } from "react-native";
 
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
@@ -22,10 +28,62 @@ import {
   BotAvatarBadge,
   BotGroupAvatarBadge,
   BotMascotSvg,
+  BotThemedAvatarSvg,
   type BotAvatarBadgeBotLike,
   type BotGroupAvatarMember,
 } from "./BotAvatarBadge";
+import { useBotAvatarTheme } from "./botAvatarThemeContext";
 import { BOT_AVATAR_PRESETS } from "./botPresentation";
+
+const THEME_LABELS: Readonly<Record<BotAvatarThemeId, string>> = {
+  "gba-trainers": msg("GBA Trainers", { $context: "bot avatar theme profile" }),
+  "pixel-rpg": msg("16-Bit RPG", { $context: "bot avatar theme profile" }),
+  mascots: msg("Vector Mascots", { $context: "bot avatar theme profile" }),
+  "minimal-geo": msg("Minimal Geo", { $context: "bot avatar theme profile" }),
+};
+
+const THEMED_CHARACTER_LABELS: Readonly<Record<string, string>> = {
+  red: msg("Red", { $context: "gba trainer avatar" }),
+  blue: msg("Blue", { $context: "gba trainer avatar" }),
+  leaf: msg("Leaf", { $context: "gba trainer avatar" }),
+  misty: msg("Misty", { $context: "gba trainer avatar" }),
+  brock: msg("Brock", { $context: "gba trainer avatar" }),
+  ethan: msg("Ethan", { $context: "gba trainer avatar" }),
+  brendan: msg("Brendan", { $context: "gba trainer avatar" }),
+  may: msg("May", { $context: "gba trainer avatar" }),
+  steven: msg("Steven", { $context: "gba trainer avatar" }),
+  cynthia: msg("Cynthia", { $context: "gba trainer avatar" }),
+  dawn: msg("Dawn", { $context: "gba trainer avatar" }),
+  n: msg("N", { $context: "gba trainer avatar" }),
+  lillie: msg("Lillie", { $context: "gba trainer avatar" }),
+  lance: msg("Lance", { $context: "gba trainer avatar" }),
+  oak: msg("Prof. Oak", { $context: "gba trainer avatar" }),
+  rocket: msg("Rocket", { $context: "gba trainer avatar" }),
+  knight: msg("Knight", { $context: "pixel rpg avatar" }),
+  mage: msg("Mage", { $context: "pixel rpg avatar" }),
+  ranger: msg("Ranger", { $context: "pixel rpg avatar" }),
+  rogue: msg("Rogue", { $context: "pixel rpg avatar" }),
+  alchemist: msg("Alchemist", { $context: "pixel rpg avatar" }),
+  cleric: msg("Cleric", { $context: "pixel rpg avatar" }),
+  bard: msg("Bard", { $context: "pixel rpg avatar" }),
+  smith: msg("Smith", { $context: "pixel rpg avatar" }),
+  scholar: msg("Scholar", { $context: "pixel rpg avatar" }),
+  paladin: msg("Paladin", { $context: "pixel rpg avatar" }),
+  summoner: msg("Summoner", { $context: "pixel rpg avatar" }),
+  pilot: msg("Pilot", { $context: "pixel rpg avatar" }),
+  prism: msg("Prism", { $context: "minimal geo avatar" }),
+  orbit: msg("Orbit", { $context: "minimal geo avatar" }),
+  horizon: msg("Horizon", { $context: "minimal geo avatar" }),
+  diamond: msg("Diamond", { $context: "minimal geo avatar" }),
+  compass: msg("Compass", { $context: "minimal geo avatar" }),
+  arch: msg("Arch", { $context: "minimal geo avatar" }),
+  grid: msg("Grid", { $context: "minimal geo avatar" }),
+  crescent: msg("Crescent", { $context: "minimal geo avatar" }),
+  chevron: msg("Chevron", { $context: "minimal geo avatar" }),
+  monolith: msg("Monolith", { $context: "minimal geo avatar" }),
+  pulse: msg("Pulse", { $context: "minimal geo avatar" }),
+  knot: msg("Knot", { $context: "minimal geo avatar" }),
+};
 
 const ACCESSORY_LABELS: Readonly<Record<BotMascotAccessory, string>> = {
   none: msg("None", { $context: "bot mascot accessory" }),
@@ -100,22 +158,46 @@ export function BotAvatarPickerSection(props: {
   const gt = useGT();
   const m = useMessages();
   const isDark = useColorScheme() === "dark";
+  const defaultAvatarTheme = useBotAvatarTheme();
   const trimmed = props.value.trim();
   const parsed = parseBotAvatar(trimmed);
-  const automaticMascot = deriveDefaultBotMascotSpec({
+  const seed = {
     id: props.bot?.id ?? props.group?.id ?? (props.seed?.trim() || undefined),
     slug: props.bot?.slug ?? undefined,
     name: props.bot?.name ?? props.group?.name ?? (props.seed?.trim() || "new-bot"),
-  });
+  };
+  const automaticMascot = deriveDefaultBotMascotSpec(seed);
+  const automaticThemed = deriveDefaultBotAvatarSpec(seed, defaultAvatarTheme);
+
+  const [activeTheme, setActiveTheme] = useState<BotAvatarThemeId>(
+    parsed?.kind === "themed"
+      ? parsed.themeId
+      : parsed?.kind === "mascot"
+        ? "mascots"
+        : defaultAvatarTheme,
+  );
 
   const activeMascotId: BotMascotId =
     parsed?.kind === "mascot" ? parsed.mascotId : automaticMascot.mascotId;
+  const activeThemedCharacterId: string =
+    parsed?.kind === "themed" && parsed.themeId === activeTheme
+      ? parsed.characterId
+      : automaticThemed.kind === "themed" && automaticThemed.themeId === activeTheme
+        ? automaticThemed.characterId
+        : activeTheme === "mascots"
+          ? "red"
+          : getBotAvatarThemeCharacters(activeTheme)[0]!.id;
   const activeColor: BotAvatarColor =
-    parsed?.kind === "mascot" || parsed?.kind === "lucide" || parsed?.kind === "monogram"
+    parsed?.kind === "mascot" ||
+    parsed?.kind === "themed" ||
+    parsed?.kind === "lucide" ||
+    parsed?.kind === "monogram"
       ? parsed.color
       : parsed?.kind === "emoji" && parsed.color
         ? parsed.color
-        : automaticMascot.color;
+        : automaticThemed.kind === "themed"
+          ? automaticThemed.color
+          : automaticMascot.color;
   const activeAccessory: BotMascotAccessory = parsed?.kind === "mascot" ? parsed.accessory : "none";
   const activePalette = BOT_AVATAR_COLORS[activeColor];
   const hasCustomValue = trimmed.length > 0;
@@ -128,15 +210,33 @@ export function BotAvatarPickerSection(props: {
     props.onChange(formatBotAvatar({ kind: "mascot", mascotId, color, accessory }));
   };
 
+  const selectThemed = (
+    themeId: Exclude<BotAvatarThemeId, "mascots">,
+    characterId: string,
+    color: BotAvatarColor,
+  ) => {
+    props.onChange(formatBotAvatar({ kind: "themed", themeId, characterId, color }));
+  };
+
   const handleRandomize = () => {
-    selectMascot(
-      randomItem(BOT_MASCOT_IDS),
-      randomItem(BOT_AVATAR_COLOR_IDS),
-      randomItem(BOT_MASCOT_ACCESSORY_IDS),
+    if (activeTheme === "mascots") {
+      selectMascot(
+        randomItem(BOT_MASCOT_IDS),
+        randomItem(BOT_AVATAR_COLOR_IDS),
+        randomItem(BOT_MASCOT_ACCESSORY_IDS),
+      );
+      return;
+    }
+    const pick = randomItem(getBotAvatarThemeCharacters(activeTheme));
+    selectThemed(
+      activeTheme,
+      pick.id,
+      activeTheme === "minimal-geo" ? randomItem(BOT_AVATAR_COLOR_IDS) : pick.defaultColor,
     );
   };
 
   const handleReset = () => {
+    setActiveTheme(defaultAvatarTheme);
     props.onChange("");
   };
 
@@ -146,11 +246,15 @@ export function BotAvatarPickerSection(props: {
       : gt("Using default character")
     : parsed?.kind === "mascot"
       ? m(MASCOT_LABELS[parsed.mascotId])
-      : parsed?.kind === "image"
-        ? gt("Custom picture")
-        : parsed?.kind === "emoji"
-          ? gt("Emoji avatar")
-          : gt("Custom avatar");
+      : parsed?.kind === "themed"
+        ? THEMED_CHARACTER_LABELS[parsed.characterId]
+          ? m(THEMED_CHARACTER_LABELS[parsed.characterId])
+          : parsed.characterId
+        : parsed?.kind === "image"
+          ? gt("Custom picture")
+          : parsed?.kind === "emoji"
+            ? gt("Emoji avatar")
+            : gt("Custom avatar");
 
   return (
     <View className="gap-3">
@@ -198,40 +302,116 @@ export function BotAvatarPickerSection(props: {
           <T>Characters</T>
         </Text>
         <View className="flex-row flex-wrap gap-1.5">
-          {BOT_MASCOTS.map((mascot) => {
-            const selected = parsed?.kind === "mascot" && parsed.mascotId === mascot.id;
+          {BOT_AVATAR_THEME_IDS.map((themeId) => {
+            const selected = activeTheme === themeId;
             return (
               <Pressable
-                key={mascot.id}
+                key={themeId}
                 accessibilityRole="button"
-                accessibilityLabel={m(MASCOT_LABELS[mascot.id])}
+                accessibilityLabel={m(THEME_LABELS[themeId])}
                 accessibilityState={{ selected }}
                 disabled={props.disabled}
-                onPress={() => selectMascot(mascot.id, activeColor, activeAccessory)}
+                onPress={() => setActiveTheme(themeId)}
                 className={cn(
-                  "h-11 w-11 items-center justify-center rounded-xl border p-1 active:opacity-70",
-                  selected ? "border-primary bg-primary/10" : "border-border-subtle bg-subtle/40",
+                  "rounded-full border px-2.5 py-1 active:opacity-70",
+                  selected ? "border-primary bg-primary/15" : "border-border-subtle bg-subtle",
                 )}
               >
-                <View
-                  style={{
-                    backgroundColor: isDark ? activePalette.tileBgDark : activePalette.tileBgLight,
-                    borderColor: isDark
-                      ? activePalette.tileBorderDark
-                      : activePalette.tileBorderLight,
-                    borderWidth: 1,
-                  }}
-                  className="h-8 w-8 overflow-hidden rounded-lg"
+                <Text
+                  className={cn(
+                    "text-xs font-t3-medium",
+                    selected ? "text-primary" : "text-foreground-secondary",
+                  )}
                 >
-                  <BotMascotSvg
-                    mascotId={mascot.id}
-                    color={activeColor}
-                    accessory={activeAccessory}
-                  />
-                </View>
+                  {m(THEME_LABELS[themeId])}
+                </Text>
               </Pressable>
             );
           })}
+        </View>
+        <View className="flex-row flex-wrap gap-1.5">
+          {activeTheme === "mascots"
+            ? BOT_MASCOTS.map((mascot) => {
+                const selected = parsed?.kind === "mascot" && parsed.mascotId === mascot.id;
+                return (
+                  <Pressable
+                    key={mascot.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={m(MASCOT_LABELS[mascot.id])}
+                    accessibilityState={{ selected }}
+                    disabled={props.disabled}
+                    onPress={() => selectMascot(mascot.id, activeColor, activeAccessory)}
+                    className={cn(
+                      "h-11 w-11 items-center justify-center rounded-xl border p-1 active:opacity-70",
+                      selected
+                        ? "border-primary bg-primary/10"
+                        : "border-border-subtle bg-subtle/40",
+                    )}
+                  >
+                    <View
+                      style={{
+                        backgroundColor: isDark
+                          ? activePalette.tileBgDark
+                          : activePalette.tileBgLight,
+                        borderColor: isDark
+                          ? activePalette.tileBorderDark
+                          : activePalette.tileBorderLight,
+                        borderWidth: 1,
+                      }}
+                      className="h-8 w-8 overflow-hidden rounded-lg"
+                    >
+                      <BotMascotSvg
+                        mascotId={mascot.id}
+                        color={activeColor}
+                        accessory={activeAccessory}
+                      />
+                    </View>
+                  </Pressable>
+                );
+              })
+            : getBotAvatarThemeCharacters(activeTheme).map((character) => {
+                const selected =
+                  parsed?.kind === "themed" &&
+                  parsed.themeId === activeTheme &&
+                  parsed.characterId === character.id;
+                const previewColor =
+                  activeTheme === "minimal-geo" ? activeColor : character.defaultColor;
+                const palette = getBotAvatarPalette(previewColor);
+                const label = THEMED_CHARACTER_LABELS[character.id]
+                  ? m(THEMED_CHARACTER_LABELS[character.id])
+                  : character.id;
+                return (
+                  <Pressable
+                    key={character.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    accessibilityState={{ selected }}
+                    disabled={props.disabled}
+                    onPress={() => selectThemed(activeTheme, character.id, previewColor)}
+                    className={cn(
+                      "h-11 w-11 items-center justify-center rounded-xl border p-1 active:opacity-70",
+                      selected
+                        ? "border-primary bg-primary/10"
+                        : "border-border-subtle bg-subtle/40",
+                    )}
+                  >
+                    <View
+                      style={{
+                        backgroundColor: isDark ? palette.tileBgDark : palette.tileBgLight,
+                        borderColor: isDark ? palette.tileBorderDark : palette.tileBorderLight,
+                        borderWidth: 1,
+                      }}
+                      className="h-8 w-8 overflow-hidden rounded-lg"
+                    >
+                      <BotThemedAvatarSvg
+                        themeId={activeTheme}
+                        characterId={character.id}
+                        color={previewColor}
+                      />
+                    </View>
+                  </Pressable>
+                );
+              })}
         </View>
       </View>
 
@@ -250,7 +430,13 @@ export function BotAvatarPickerSection(props: {
                 accessibilityLabel={m(COLOR_LABELS[colorId])}
                 accessibilityState={{ selected }}
                 disabled={props.disabled}
-                onPress={() => selectMascot(activeMascotId, colorId, activeAccessory)}
+                onPress={() => {
+                  if (activeTheme === "mascots") {
+                    selectMascot(activeMascotId, colorId, activeAccessory);
+                  } else {
+                    selectThemed(activeTheme, activeThemedCharacterId, colorId);
+                  }
+                }}
                 className={cn(
                   "h-7 w-7 items-center justify-center rounded-full border active:opacity-70",
                   selected ? "border-foreground" : "border-transparent",
@@ -266,39 +452,41 @@ export function BotAvatarPickerSection(props: {
         </View>
       </View>
 
-      <View className="gap-1.5">
-        <Text className="text-xs font-t3-medium text-foreground-muted">
-          <T>Accessory</T>
-        </Text>
-        <View className="flex-row flex-wrap gap-1.5">
-          {BOT_MASCOT_ACCESSORIES.map((item) => {
-            const selected = activeAccessory === item.id;
-            return (
-              <Pressable
-                key={item.id}
-                accessibilityRole="button"
-                accessibilityLabel={m(ACCESSORY_LABELS[item.id])}
-                accessibilityState={{ selected }}
-                disabled={props.disabled}
-                onPress={() => selectMascot(activeMascotId, activeColor, item.id)}
-                className={cn(
-                  "rounded-full border px-2.5 py-1 active:opacity-70",
-                  selected ? "border-primary bg-primary/15" : "border-border-subtle bg-subtle",
-                )}
-              >
-                <Text
+      {activeTheme === "mascots" ? (
+        <View className="gap-1.5">
+          <Text className="text-xs font-t3-medium text-foreground-muted">
+            <T>Accessory</T>
+          </Text>
+          <View className="flex-row flex-wrap gap-1.5">
+            {BOT_MASCOT_ACCESSORIES.map((item) => {
+              const selected = activeAccessory === item.id;
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={m(ACCESSORY_LABELS[item.id])}
+                  accessibilityState={{ selected }}
+                  disabled={props.disabled}
+                  onPress={() => selectMascot(activeMascotId, activeColor, item.id)}
                   className={cn(
-                    "text-xs font-t3-medium",
-                    selected ? "text-primary" : "text-foreground-secondary",
+                    "rounded-full border px-2.5 py-1 active:opacity-70",
+                    selected ? "border-primary bg-primary/15" : "border-border-subtle bg-subtle",
                   )}
                 >
-                  {m(ACCESSORY_LABELS[item.id])}
-                </Text>
-              </Pressable>
-            );
-          })}
+                  <Text
+                    className={cn(
+                      "text-xs font-t3-medium",
+                      selected ? "text-primary" : "text-foreground-secondary",
+                    )}
+                  >
+                    {m(ACCESSORY_LABELS[item.id])}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
-      </View>
+      ) : null}
 
       <View className="gap-2">
         <Text className="text-xs font-t3-medium text-foreground-muted">

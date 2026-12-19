@@ -1728,6 +1728,7 @@ it.effect(
         assert.lengthOf(launches, 1);
         const launchInput = launches[0] as { initialMessage: { text: string } };
         assert.include(launchInput.initialMessage.text, "# Bot Context");
+        assert.include(launchInput.initialMessage.text, "## How to work here");
         assert.include(launchInput.initialMessage.text, "Stay careful.");
         assert.include(launchInput.initialMessage.text, "Prod is fragile.");
         assert.isTrue(launchInput.initialMessage.text.endsWith("## User message\nfirst prompt"));

@@ -12,6 +12,7 @@ import {
   type ProjectId,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
+import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { T, useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
@@ -24,6 +25,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope } from "../../state/session";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import ChatMarkdown from "../ChatMarkdown";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { scheduleLabel } from "../settings/scheduledTasksSettings.logic";
@@ -480,9 +482,21 @@ export function BotTemplateDialog({
                           ({gt("{bytes} B", { bytes: file.bytes })})
                         </span>
                       </summary>
-                      <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-border/60 bg-muted/30 px-2 py-1.5">
-                        {file.content}
-                      </pre>
+                      {file.path.toLowerCase().endsWith(".md") ? (
+                        <div className="mt-1 max-h-56 overflow-auto rounded-md border border-border/60 bg-muted/20 px-3 py-2">
+                          <ChatMarkdown
+                            text={maskMarkdownFrontmatter(file.content)}
+                            cwd={selectedProject?.workspaceRoot}
+                            environmentId={environmentId}
+                            headingLevelOffset={3}
+                            className="text-xs leading-relaxed"
+                          />
+                        </div>
+                      ) : (
+                        <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-border/60 bg-muted/30 px-2 py-1.5">
+                          {file.content}
+                        </pre>
+                      )}
                     </details>
                   ))}
                 </div>

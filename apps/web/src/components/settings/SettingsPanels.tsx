@@ -547,6 +547,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarBotsEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarBotsEnabled
       ? [gt("Show Bots in sidebar")]
       : []),
+    ...(settings.botAvatarTheme !== DEFAULT_UNIFIED_SETTINGS.botAvatarTheme
+      ? [gt("Bot avatar theme")]
+      : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
       ? [gt("Auto-settle inactive threads")]
       : []),
@@ -741,6 +744,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
       sidebarBotsEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarBotsEnabled,
+      botAvatarTheme: DEFAULT_UNIFIED_SETTINGS.botAvatarTheme,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,

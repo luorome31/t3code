@@ -629,6 +629,7 @@ describe("sidebar bots section", () => {
 
     const botsSection = screen.getByTestId("sidebar-bots-section");
     await expect.element(botsSection.getByText("Butler")).toBeVisible();
+    await expect.element(botsSection.getByText("Coordinate repos")).toBeVisible();
     await expect.element(botsSection.getByText("All projects")).toBeVisible();
 
     // Ordinary thread shelf shows the normal user thread, NOT bot home or worker threads.

@@ -25,7 +25,6 @@ import { T, useGT } from "gt-react";
 import {
   BotIcon,
   ChevronDownIcon,
-  ChevronRightIcon,
   EyeOffIcon,
   LayoutTemplateIcon,
   Link2Icon,
@@ -72,6 +71,7 @@ interface SidebarBotEntry {
   readonly environmentId: EnvironmentId;
   readonly bot: Bot;
   readonly needsYouCount: number;
+  readonly needsYouTitle: string | null;
   readonly openCount: number;
   readonly isRunning: boolean;
 }
@@ -85,6 +85,7 @@ interface SidebarBotGroupEntry {
     readonly isRunning: boolean;
   }>;
   readonly needsYouCount: number;
+  readonly needsYouTitle: string | null;
   readonly isRunning: boolean;
 }
 
@@ -171,6 +172,7 @@ export function SidebarBotsSection({
         scopedProjectKeys.has(`${env.environmentId}:${group.homeProjectId}`),
     );
     const groupNeedsYouById = new Map<BotGroup["id"], number>();
+    const groupNeedsYouTitleById = new Map<BotGroup["id"], string>();
     const visibleGroupIds = new Set(visibleGroups.map((group) => group.id));
     for (const groupItem of env.groupItems) {
       if (visibleGroupIds.has(groupItem.groupId) && groupItem.status === "needs_you") {
@@ -179,6 +181,12 @@ export function SidebarBotsSection({
           groupItem.groupId,
           (groupNeedsYouById.get(groupItem.groupId) ?? 0) + 1,
         );
+        if (!groupNeedsYouTitleById.has(groupItem.groupId)) {
+          const title = groupItem.title.trim();
+          if (title.length > 0) {
+            groupNeedsYouTitleById.set(groupItem.groupId, title);
+          }
+        }
       }
     }
 
@@ -205,6 +213,7 @@ export function SidebarBotsSection({
         group,
         memberBots,
         needsYouCount: groupNeedsYouById.get(group.id) ?? 0,
+        needsYouTitle: groupNeedsYouTitleById.get(group.id) ?? null,
         isRunning: groupRunning,
       });
     }
@@ -214,10 +223,13 @@ export function SidebarBotsSection({
       const counts = countBotItems(botItems);
       totalNeedsYou += counts.needsYou;
       const isRunning = botRunningById.get(bot.id) ?? false;
+      const needsYouTitle =
+        botItems.find((item) => item.status === "needs_you")?.title.trim() || null;
       botEntries.push({
         environmentId: env.environmentId,
         bot,
         needsYouCount: counts.needsYou,
+        needsYouTitle,
         openCount: counts.open,
         isRunning,
       });
@@ -284,50 +296,47 @@ export function SidebarBotsSection({
       : [];
 
   return (
-    <div className="mb-2 px-1" data-testid="sidebar-bots-section">
-      <div className="group/bots-header flex items-center justify-between gap-1 px-1.5 py-1">
+    <div
+      className="mb-1.5 border-b border-sidebar-border/60 pb-2"
+      data-testid="sidebar-bots-section"
+    >
+      <div className="group/bots-header flex h-8 items-center justify-between gap-1 px-(--sidebar-row-content-inset)">
         <button
           type="button"
           onClick={() => setCollapsed((current) => !current)}
           aria-expanded={!collapsed}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded px-0.5 py-0.5 text-left text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:text-sidebar-foreground"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md py-1 text-left text-xs font-semibold tracking-tight text-sidebar-muted-foreground transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
-          {collapsed ? (
-            <ChevronRightIcon className="size-3 shrink-0" />
-          ) : (
-            <ChevronDownIcon className="size-3 shrink-0" />
-          )}
           <span className="truncate">
             <T>Bots</T>
           </span>
           {totalCount > 0 ? (
-            <span className="text-sidebar-muted-foreground/70">{totalCount}</span>
+            <span className="text-xs font-normal tabular-nums text-sidebar-muted-foreground/70">
+              {totalCount}
+            </span>
           ) : null}
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={cn(
+              "size-3 shrink-0 text-sidebar-muted-foreground/75 transition-transform",
+              collapsed && "-rotate-90",
+            )}
+          />
           {totalNeedsYou > 0 ? (
-            <span className="ml-1 shrink-0 rounded-full bg-warning/15 px-1.5 py-0.25 text-2xs font-medium text-warning">
+            <span className="ml-0.5 shrink-0 rounded-full bg-warning/15 px-1.5 py-0.5 text-3xs font-semibold tabular-nums text-warning">
               {gt("{count} needs you", { count: totalNeedsYou })}
             </span>
           ) : null}
         </button>
 
         <div className="flex shrink-0 items-center gap-0.5">
-          {defaultEnvironmentId !== null ? (
-            <button
-              type="button"
-              aria-label={gt("New bot")}
-              onClick={() => setCreateDialogEnvId(defaultEnvironmentId)}
-              className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-            >
-              <PlusIcon className="size-3.5" />
-            </button>
-          ) : null}
           <Menu>
             <MenuTrigger
               render={
                 <button
                   type="button"
                   aria-label={gt("Bots section options")}
-                  className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                  className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground opacity-55 transition-[opacity,color,background-color] hover:bg-sidebar-row-hover hover:text-sidebar-foreground hover:opacity-100 group-hover/bots-header:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[popup-open]:opacity-100 pointer-coarse:opacity-100"
                 />
               }
             >
@@ -365,6 +374,16 @@ export function SidebarBotsSection({
               </MenuItem>
             </MenuPopup>
           </Menu>
+          {defaultEnvironmentId !== null ? (
+            <button
+              type="button"
+              aria-label={gt("New bot")}
+              onClick={() => setCreateDialogEnvId(defaultEnvironmentId)}
+              className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <PlusIcon className="size-3.5" />
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -376,9 +395,11 @@ export function SidebarBotsSection({
                 <button
                   type="button"
                   onClick={() => setCreateDialogEnvId(defaultEnvironmentId)}
-                  className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) py-1.5 text-left text-xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
                 >
-                  <BotIcon className="size-3.5 shrink-0" />
+                  <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-dashed border-sidebar-border/80 bg-sidebar-row-hover/40">
+                    <BotIcon className="size-4" />
+                  </span>
                   <span className="truncate">
                     <T>Create your first bot…</T>
                   </span>
@@ -408,6 +429,10 @@ export function SidebarBotsSection({
                   entry.bot.id,
                 );
                 const additionalProjectCount = botAdditionalManagedProjectCount(entry.bot);
+                const purpose = entry.bot.purpose.trim();
+                const subtitle =
+                  entry.needsYouTitle ??
+                  (entry.isRunning ? gt("Working") : purpose.length > 0 ? purpose : null);
 
                 return (
                   <li key={botKey}>
@@ -420,41 +445,57 @@ export function SidebarBotsSection({
                         })
                       }
                       className={cn(
-                        "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left transition-colors",
+                        "flex w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) py-1.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                         isActive
-                          ? "bg-sidebar-row-selected text-sidebar-foreground"
+                          ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
                           : "text-sidebar-foreground hover:bg-sidebar-row-hover",
                       )}
                     >
                       <BotAvatar
                         bot={entry.bot}
-                        size="xs"
+                        size="md"
                         status={
                           entry.needsYouCount > 0 ? "needs_you" : entry.isRunning ? "running" : null
                         }
                       />
-                      <span className="min-w-0 flex-1 truncate text-xs font-medium">
-                        {entry.bot.name}
-                      </span>
-                      {entry.bot.allProjects === true ? (
-                        <span className="shrink-0 rounded-full bg-sidebar-row-hover px-1.5 py-0.25 text-2xs text-sidebar-muted-foreground">
-                          <T>All projects</T>
-                        </span>
-                      ) : additionalProjectCount > 0 ? (
-                        <span className="shrink-0 rounded-full bg-sidebar-row-hover px-1.5 py-0.25 text-2xs text-sidebar-muted-foreground">
-                          {gt("+{count} projects", { count: additionalProjectCount })}
-                        </span>
-                      ) : null}
-                      {entry.needsYouCount > 0 ? (
-                        <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.25 text-2xs font-medium text-warning">
-                          {gt("{count} needs you", { count: entry.needsYouCount })}
-                        </span>
-                      ) : entry.isRunning ? (
-                        <span
-                          className="size-2 shrink-0 rounded-full bg-info"
-                          aria-label={gt("Running")}
-                        />
-                      ) : null}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="min-w-0 flex-1 truncate text-sm leading-5 font-medium text-sidebar-foreground">
+                            {entry.bot.name}
+                          </span>
+                          {entry.bot.allProjects === true ? (
+                            <span className="shrink-0 rounded-md bg-sidebar-row-hover/80 px-1.5 py-0.5 text-3xs font-medium text-sidebar-muted-foreground">
+                              <T>All projects</T>
+                            </span>
+                          ) : additionalProjectCount > 0 ? (
+                            <span className="shrink-0 rounded-md bg-sidebar-row-hover/80 px-1.5 py-0.5 text-3xs font-medium text-sidebar-muted-foreground">
+                              {gt("+{count} projects", { count: additionalProjectCount })}
+                            </span>
+                          ) : null}
+                          {entry.needsYouCount > 0 ? (
+                            <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.5 text-3xs font-semibold tabular-nums text-warning">
+                              {gt("{count} needs you", { count: entry.needsYouCount })}
+                            </span>
+                          ) : entry.isRunning ? (
+                            <span
+                              className="size-2 shrink-0 animate-pulse rounded-full bg-info"
+                              aria-label={gt("Running")}
+                            />
+                          ) : null}
+                        </div>
+                        {subtitle !== null ? (
+                          <p
+                            className={cn(
+                              "truncate text-xs leading-4",
+                              entry.needsYouTitle !== null
+                                ? "text-sidebar-foreground/80"
+                                : "text-sidebar-muted-foreground",
+                            )}
+                          >
+                            {subtitle}
+                          </p>
+                        ) : null}
+                      </div>
                     </button>
                   </li>
                 );
@@ -525,6 +566,13 @@ function SidebarBotGroupRow({
 
   const isActive = isBotGroupHomeRoutePathname(pathname, entry.environmentId, entry.group.id);
   const hasMembers = entry.memberBots.length > 0;
+  const subtitle =
+    entry.needsYouTitle ??
+    (entry.isRunning
+      ? gt("Working")
+      : entry.group.memberBotIds.length > 0
+        ? gt("{count} members", { count: entry.group.memberBotIds.length })
+        : null);
 
   const handleRemoveMember = async (bot: Bot) => {
     if (
@@ -559,12 +607,59 @@ function SidebarBotGroupRow({
     <li data-testid={`sidebar-bot-group-${entry.group.id}`}>
       <div
         className={cn(
-          "flex items-center gap-1 rounded-md px-1.5 py-1 transition-colors",
+          "flex items-center gap-1.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) py-1.5 transition-colors",
           isActive
-            ? "bg-sidebar-row-selected text-sidebar-foreground"
+            ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
             : "text-sidebar-foreground hover:bg-sidebar-row-hover",
         )}
       >
+        <button
+          type="button"
+          onClick={() =>
+            void navigate({
+              to: "/bots/groups/$environmentId/$groupId",
+              params: buildBotGroupHomeRouteParams(entry.environmentId, entry.group.id),
+            })
+          }
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left outline-none"
+        >
+          <BotGroupAvatar
+            group={entry.group}
+            members={entry.memberBots.map((member) => member.bot)}
+            size="md"
+            status={entry.needsYouCount > 0 ? "needs_you" : entry.isRunning ? "running" : null}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="min-w-0 flex-1 truncate text-sm leading-5 font-medium text-sidebar-foreground">
+                {entry.group.name}
+              </span>
+              {entry.needsYouCount > 0 ? (
+                <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.5 text-3xs font-semibold tabular-nums text-warning">
+                  {gt("{count} needs you", { count: entry.needsYouCount })}
+                </span>
+              ) : entry.isRunning ? (
+                <span
+                  className="size-2 shrink-0 animate-pulse rounded-full bg-info"
+                  aria-label={gt("Running")}
+                />
+              ) : null}
+            </div>
+            {subtitle !== null ? (
+              <p
+                className={cn(
+                  "truncate text-xs leading-4",
+                  entry.needsYouTitle !== null
+                    ? "text-sidebar-foreground/80"
+                    : "text-sidebar-muted-foreground",
+                )}
+              >
+                {subtitle}
+              </p>
+            ) : null}
+          </div>
+        </button>
+
         {hasMembers ? (
           <button
             type="button"
@@ -575,55 +670,22 @@ function SidebarBotGroupRow({
             }
             aria-expanded={isExpanded}
             onClick={onToggleExpanded}
-            className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-sidebar-muted-foreground hover:text-sidebar-foreground"
+            className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
-            {isExpanded ? (
-              <ChevronDownIcon className="size-3" />
-            ) : (
-              <ChevronRightIcon className="size-3" />
-            )}
+            <ChevronDownIcon
+              aria-hidden="true"
+              className={cn("size-3.5 transition-transform", !isExpanded && "-rotate-90")}
+            />
           </button>
-        ) : (
-          <span className="inline-block size-4 shrink-0" aria-hidden="true" />
-        )}
-
-        <button
-          type="button"
-          onClick={() =>
-            void navigate({
-              to: "/bots/groups/$environmentId/$groupId",
-              params: buildBotGroupHomeRouteParams(entry.environmentId, entry.group.id),
-            })
-          }
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
-        >
-          <BotGroupAvatar
-            group={entry.group}
-            members={entry.memberBots.map((member) => member.bot)}
-            size="xs"
-            status={entry.needsYouCount > 0 ? "needs_you" : entry.isRunning ? "running" : null}
-          />
-          <span className="min-w-0 flex-1 truncate text-xs font-medium">{entry.group.name}</span>
-          {entry.needsYouCount > 0 ? (
-            <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.25 text-2xs font-medium text-warning">
-              {gt("{count} needs you", { count: entry.needsYouCount })}
-            </span>
-          ) : entry.isRunning ? (
-            <span className="size-2 shrink-0 rounded-full bg-info" aria-label={gt("Running")} />
-          ) : entry.group.memberBotIds.length > 0 ? (
-            <span className="shrink-0 text-2xs text-sidebar-muted-foreground">
-              {entry.group.memberBotIds.length}
-            </span>
-          ) : null}
-        </button>
+        ) : null}
       </div>
 
       {isExpanded ? (
-        <ul className="mt-0.5 space-y-0.5 pl-6">
+        <ul className="mt-0.5 space-y-0.5 pr-1 pl-10">
           {entry.memberBots.map(({ bot, needsYouCount, isRunning }) => (
             <li
               key={bot.id}
-              className="group/member-row flex items-center gap-1 rounded-md px-1.5 py-0.5 text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+              className="group/member-row flex items-center gap-1 rounded-md px-1.5 py-1 text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
             >
               <button
                 type="button"
@@ -633,7 +695,7 @@ function SidebarBotGroupRow({
                     params: buildBotHomeRouteParams(entry.environmentId, bot.id),
                   })
                 }
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left text-2xs"
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-xs font-medium"
               >
                 <BotAvatar
                   bot={bot}

@@ -1055,7 +1055,7 @@ export const layer = Layer.effect(
       snapshot: BotContextSnapshot,
       text: string,
     ) {
-      const formatted = formatBotContextWithinLimit(snapshot, text);
+      const formatted = formatBotContextWithinLimit(snapshot, text, { surface: "automation" });
       if (formatted === null) {
         return yield* taskError(new BotError({ reason: "context_too_large", botId }).message, {
           taskId,

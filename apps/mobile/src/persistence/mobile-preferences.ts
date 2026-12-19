@@ -19,7 +19,11 @@ import {
   PullRequestMergeMethod,
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
-import { type SendScrollBehavior, ToolCallVisibility } from "@t3tools/contracts/settings";
+import {
+  BotAvatarTheme,
+  type SendScrollBehavior,
+  ToolCallVisibility,
+} from "@t3tools/contracts/settings";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
 import type { FollowUpBehavior } from "../lib/followUpBehavior";
@@ -51,6 +55,7 @@ export const PullRequestSavedView = Schema.Struct({
 });
 export type PullRequestSavedView = typeof PullRequestSavedView.Type;
 const isPullRequestSavedView = Schema.is(PullRequestSavedView);
+const isBotAvatarTheme = Schema.is(BotAvatarTheme);
 
 export const IssueSavedView = Schema.Struct({
   ...SavedViewIdentity.fields,
@@ -176,6 +181,7 @@ export interface Preferences {
   readonly toolCallVisibility?: ToolCallVisibility;
   readonly workingShelfEnabled?: boolean;
   readonly showBotsInSidebar?: boolean;
+  readonly botAvatarTheme?: BotAvatarTheme;
   readonly useLastProjectForNewThreads?: boolean;
   readonly lastThreadProject?: typeof ThreadProject.Type;
   readonly modelFavorites?: ReadonlyArray<{
@@ -271,6 +277,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     toolCallVisibility?: ToolCallVisibility;
     workingShelfEnabled?: boolean;
     showBotsInSidebar?: boolean;
+    botAvatarTheme?: BotAvatarTheme;
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
     modelFavorites?: Preferences["modelFavorites"];
@@ -421,6 +428,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.showBotsInSidebar === "boolean") {
     preferences.showBotsInSidebar = parsed.showBotsInSidebar;
+  }
+  if (isBotAvatarTheme(parsed.botAvatarTheme)) {
+    preferences.botAvatarTheme = parsed.botAvatarTheme;
   }
   if (typeof parsed.useLastProjectForNewThreads === "boolean") {
     preferences.useLastProjectForNewThreads = parsed.useLastProjectForNewThreads;

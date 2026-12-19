@@ -120,6 +120,14 @@ vi.mock("../../components/ui/AppBar", () => ({
   AppBar: ({ title }: { readonly title: string }) => <h1>{title}</h1>,
 }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../files/FileMarkdownPreview", () => ({
+  useMarkdownPreviewStyles: () => ({ nativeTextStyle: {} }),
+}));
+vi.mock("../../native/SelectableMarkdownText", () => ({
+  SelectableMarkdownText: ({ markdown }: { readonly markdown: string }) => (
+    <span data-markdown="true">{markdown}</span>
+  ),
+}));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
   AppTextInput: (props: InputProps) => {
@@ -1654,9 +1662,21 @@ describe("bot home phase 3 sections", () => {
     expect(folder.textContent).toContain("Decisions & activity log");
     expect(folder.textContent).toContain("Bot configuration");
     expect(section("SOUL.md").textContent).toContain("soul text");
+    expect(section("SOUL.md").querySelector('[data-markdown="true"]')).not.toBeNull();
+    act(() => buttonInSection("SOUL.md", "Source").click());
+    expect(section("SOUL.md").querySelector('[data-markdown="true"]')).toBeNull();
+    expect(section("SOUL.md").textContent).toContain("soul text");
+    act(() => buttonInSection("SOUL.md", "Preview").click());
+    expect(section("SOUL.md").querySelector('[data-markdown="true"]')).not.toBeNull();
 
     // Read-first skill preview
     act(() => buttonContaining("review").click());
+    expect(section("skills/review/SKILL.md").textContent).toContain("# Review");
+    expect(
+      section("skills/review/SKILL.md").querySelector('[data-markdown="true"]'),
+    ).not.toBeNull();
+    act(() => buttonInSection("skills/review/SKILL.md", "Source").click());
+    expect(section("skills/review/SKILL.md").querySelector('[data-markdown="true"]')).toBeNull();
     expect(section("skills/review/SKILL.md").textContent).toContain("# Review");
 
     // Decisions & activity log
