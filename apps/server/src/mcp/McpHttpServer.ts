@@ -31,7 +31,7 @@ import {
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BotStore from "../bots/BotStore.ts";
-import { botToolCapabilityForMcpTool, botToolDeniedReason } from "../bots/automation.ts";
+import { type BotMcpVisibilityCaller, isMcpToolVisibleForBotContext } from "../bots/automation.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -283,9 +283,12 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const runtimeModeCeiling = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
-  const linksEnabled = serverSettings.getSettings.pipe(
-    Effect.map((settings) => settings.linkedEnvironmentsEnabled),
-    Effect.orElseSucceed(() => false),
+  const featureFlags = serverSettings.getSettings.pipe(
+    Effect.map((settings) => ({
+      linkedEnvironments: settings.linkedEnvironmentsEnabled,
+      botsEnabled: settings.botsEnabled !== false,
+    })),
+    Effect.orElseSucceed(() => ({ linkedEnvironments: false, botsEnabled: false })),
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
@@ -335,14 +338,20 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const asked = withModeLimit(withSenderThread(invocation, request), request);
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const linkedEnvironments = yield* linksEnabled;
+    const { linkedEnvironments, botsEnabled } = yield* featureFlags;
     if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     const forge =
       limited.thread === undefined
         ? undefined
         : yield* Cache.get(forgeOfThread, limited.thread.threadId);
-    return { ...limited, linkedEnvironments, origin, ...(forge === undefined ? {} : { forge }) };
+    return {
+      ...limited,
+      linkedEnvironments,
+      botsEnabled,
+      origin,
+      ...(forge === undefined ? {} : { forge }),
+    };
   });
   // Untraced: a span here would wrap the tool call; the HTTP server span already covers it.
   return Effect.fnUntraced(function* (httpEffect) {
@@ -1420,55 +1429,60 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
     registrations: Layer.mergeAll(registrations, layerBotToolPolicyVisibility),
   }).pipe(Layer.provide(layerMcpAuthMiddleware));
 
-/** Hides tools blocked by the calling bot thread's toolPolicy on `tools/list`. */
+/** Scopes bot tool visibility and hides tools blocked by the calling bot thread's toolPolicy on `tools/list`. */
 const layerBotToolPolicyVisibility = McpServer.visibility(
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     const botStore = yield* Effect.serviceOption(BotStore.BotStore);
     const readOnlyByToolName = new Map<string, boolean>();
-    type ResolvedPolicy =
-      | Effect.Success<ReturnType<typeof McpToolAccess.resolveCallerBotToolPolicy>>
-      | "error";
-    const policyCacheByFiber = new WeakMap<object, Map<ThreadId, ResolvedPolicy>>();
-    // Untraced: runs once per tool on every list request; caches the caller policy per request fiber.
+    const accessCacheByFiber = new WeakMap<object, Map<ThreadId, BotMcpVisibilityCaller>>();
+    // Untraced: runs once per tool on every list request; caches caller access per request fiber.
     return Effect.fnUntraced(function* ({ method, target }: McpServer.MiddlewareOptions) {
       if (method !== "tools/list" || target === McpToolExposure.TOOL_SEARCH) return true;
-      if (Option.isNone(botStore)) return true;
-      const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
-      const threadId = Option.getOrUndefined(scope)?.thread?.threadId;
-      if (threadId === undefined) return true;
-      const fiber = Fiber.getCurrent();
-      let perFiber = fiber === undefined ? undefined : policyCacheByFiber.get(fiber);
-      let effective: ResolvedPolicy;
-      if (perFiber !== undefined && perFiber.has(threadId)) {
-        effective = perFiber.get(threadId) ?? null;
+      const scope = Option.getOrUndefined(
+        yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+      );
+      const botsEnabled = scope?.botsEnabled !== false;
+      const threadId = scope?.thread?.threadId;
+      let caller: BotMcpVisibilityCaller;
+      if (threadId === undefined) {
+        caller = { kind: "outside_client" };
+      } else if (Option.isNone(botStore)) {
+        caller = { kind: "normal_thread" };
       } else {
-        effective = yield* McpToolAccess.resolveCallerBotToolPolicy(botStore, threadId).pipe(
-          Effect.orElseSucceed((): ResolvedPolicy => "error"),
-        );
-        if (fiber !== undefined) {
-          if (perFiber === undefined) {
-            perFiber = new Map();
-            policyCacheByFiber.set(fiber, perFiber);
+        const fiber = Fiber.getCurrent();
+        let perFiber = fiber === undefined ? undefined : accessCacheByFiber.get(fiber);
+        const cached = perFiber?.get(threadId);
+        if (cached !== undefined) {
+          caller = cached;
+        } else {
+          caller = yield* McpToolAccess.resolveCallerBotAccess(botStore, scope);
+          if (fiber !== undefined) {
+            if (perFiber === undefined) {
+              perFiber = new Map();
+              accessCacheByFiber.set(fiber, perFiber);
+            }
+            perFiber.set(threadId, caller);
           }
-          perFiber.set(threadId, effective);
         }
       }
-      if (effective === null) return true;
-      let readOnly = readOnlyByToolName.get(target);
-      if (readOnly === undefined) {
-        const registered = server.tools.find(({ tool }) => tool.name === target);
-        readOnly = registered?.tool.annotations?.readOnlyHint === true;
-        readOnlyByToolName.set(target, readOnly);
+      let readOnly = false;
+      if (caller.kind === "bot_thread" || caller.kind === "error") {
+        const cachedReadOnly = readOnlyByToolName.get(target);
+        if (cachedReadOnly === undefined) {
+          const registered = server.tools.find(({ tool }) => tool.name === target);
+          readOnly = registered?.tool.annotations?.readOnlyHint === true;
+          readOnlyByToolName.set(target, readOnly);
+        } else {
+          readOnly = cachedReadOnly;
+        }
       }
-      if (effective === "error") return readOnly;
-      return (
-        botToolDeniedReason(effective, {
-          toolName: target,
-          capability: botToolCapabilityForMcpTool(target),
-          write: !readOnly,
-        }) === null
-      );
+      return isMcpToolVisibleForBotContext({
+        toolName: target,
+        readOnly,
+        botsEnabled,
+        caller,
+      });
     });
   }),
   { global: true },

@@ -3,10 +3,15 @@ import type { BotToolPolicy } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import {
+  BOT_THREAD_HIDDEN_BOT_TOOLS,
+  NORMAL_THREAD_BOT_TOOLS,
   botToolDeniedReason,
   botToolPolicyValidationMessage,
   defaultLookAroundConfig,
   defaultUpkeepConfig,
+  isBotGroupMcpTool,
+  isBotMcpTool,
+  isMcpToolVisibleForBotContext,
   lookAroundDue,
   memoryProposalValidationMessage,
   nextLookAroundRunAt,
@@ -225,4 +230,120 @@ it("rejects contradictory tool policies and validates allowedTools patterns", ()
   });
   assert.isNull(botToolDeniedReason(wildcard, { toolName: "t3_thread_list", write: false }));
   assert.isNotNull(botToolDeniedReason(wildcard, { toolName: "preview_open", write: true }));
+});
+
+it("scopes bot MCP tool visibility by botsEnabled, caller kind, group/room, and tool policy", () => {
+  const defaultPolicy = resolveEffectiveToolPolicy(null);
+  const readOnlyPolicy = resolveEffectiveToolPolicy({ mode: "override", readOnly: true });
+  const restrictedPolicy = resolveEffectiveToolPolicy({
+    mode: "override",
+    allowedTools: ["bot_list", "bot_group_*", "t3_thread_list"],
+    deniedCapabilities: ["items"],
+  });
+  const check = (
+    toolName: string,
+    readOnly: boolean,
+    botsEnabled: boolean,
+    caller: Parameters<typeof isMcpToolVisibleForBotContext>[0]["caller"],
+  ) => isMcpToolVisibleForBotContext({ toolName, readOnly, botsEnabled, caller });
+
+  assert.isTrue(isBotMcpTool("bot_list"));
+  assert.isFalse(isBotMcpTool("t3_thread_list"));
+  assert.isTrue(isBotGroupMcpTool("bot_group_list"));
+  assert.isFalse(isBotGroupMcpTool("bot_list"));
+  assert.deepEqual([...NORMAL_THREAD_BOT_TOOLS].sort(), [
+    "bot_create",
+    "bot_get",
+    "bot_list",
+    "bot_send",
+  ]);
+  assert.isTrue(BOT_THREAD_HIDDEN_BOT_TOOLS.has("bot_create"));
+  assert.isTrue(BOT_THREAD_HIDDEN_BOT_TOOLS.has("bot_import_inspect"));
+  assert.isTrue(BOT_THREAD_HIDDEN_BOT_TOOLS.has("bot_group_create"));
+
+  // botsEnabled=false hides every bot_* tool for every caller, leaving non-bot tools unaffected.
+  for (const caller of [
+    { kind: "outside_client" as const },
+    { kind: "normal_thread" as const },
+    {
+      kind: "bot_thread" as const,
+      association: { groupId: "g" as never, roomId: "r" as never },
+      policy: defaultPolicy,
+    },
+    { kind: "error" as const },
+  ]) {
+    assert.isFalse(check("bot_list", true, false, caller));
+    assert.isFalse(check("bot_import_inspect", true, false, caller));
+    assert.isFalse(check("bot_group_mention", false, false, caller));
+    assert.isTrue(check("t3_thread_list", true, false, caller));
+  }
+  assert.isTrue(check("t3_thread_send", false, false, { kind: "outside_client" }));
+  assert.isTrue(check("t3_thread_send", false, false, { kind: "normal_thread" }));
+  assert.isFalse(check("t3_thread_send", false, false, { kind: "error" }));
+
+  // outside_client sees all bot tools when botsEnabled=true (EnabledWhen gates thread-bound ones).
+  assert.isTrue(check("bot_list", true, true, { kind: "outside_client" }));
+  assert.isTrue(check("bot_import_inspect", true, true, { kind: "outside_client" }));
+  assert.isTrue(check("bot_group_create", false, true, { kind: "outside_client" }));
+
+  // normal_thread sees only the 4 entry bot tools plus non-bot tools.
+  assert.isTrue(check("bot_list", true, true, { kind: "normal_thread" }));
+  assert.isTrue(check("bot_get", true, true, { kind: "normal_thread" }));
+  assert.isTrue(check("bot_create", false, true, { kind: "normal_thread" }));
+  assert.isTrue(check("bot_send", false, true, { kind: "normal_thread" }));
+  assert.isFalse(check("bot_item_list", true, true, { kind: "normal_thread" }));
+  assert.isFalse(check("bot_group_list", true, true, { kind: "normal_thread" }));
+  assert.isFalse(check("bot_import_inspect", true, true, { kind: "normal_thread" }));
+  assert.isTrue(check("t3_thread_send", false, true, { kind: "normal_thread" }));
+
+  // Non-group bot thread hides bot_create, human-only tools, and all bot_group_* tools.
+  const homeBot = { kind: "bot_thread" as const, association: {}, policy: defaultPolicy };
+  assert.isTrue(check("bot_list", true, true, homeBot));
+  assert.isTrue(check("bot_memory_append", false, true, homeBot));
+  assert.isTrue(check("bot_item_list", true, true, homeBot));
+  assert.isFalse(check("bot_create", false, true, homeBot));
+  assert.isFalse(check("bot_import_inspect", true, true, homeBot));
+  assert.isFalse(check("bot_tool_policy_set", false, true, homeBot));
+  assert.isFalse(check("bot_group_list", true, true, homeBot));
+  assert.isFalse(check("bot_group_mention", false, true, homeBot));
+
+  // Group without room shows read/item group tools but hides bot_group_mention and human-only tools.
+  const groupOnlyBot = {
+    kind: "bot_thread" as const,
+    association: { groupId: "group-1" as never },
+    policy: defaultPolicy,
+  };
+  assert.isTrue(check("bot_group_list", true, true, groupOnlyBot));
+  assert.isFalse(check("bot_group_mention", false, true, groupOnlyBot));
+  assert.isFalse(check("bot_group_create", false, true, groupOnlyBot));
+
+  // Group room thread shows bot_group_mention too, still subject to policy.
+  const groupRoomBot = {
+    kind: "bot_thread" as const,
+    association: { groupId: "group-1" as never, roomId: "room-1" as never },
+    policy: defaultPolicy,
+  };
+  assert.isTrue(check("bot_group_list", true, true, groupRoomBot));
+  assert.isTrue(check("bot_group_mention", false, true, groupRoomBot));
+  assert.isFalse(check("bot_group_create", false, true, groupRoomBot));
+
+  // Tool policy overrides apply on top of bot thread visibility.
+  assert.isFalse(
+    check("bot_group_mention", false, true, { ...groupRoomBot, policy: readOnlyPolicy }),
+  );
+  assert.isTrue(check("bot_group_list", true, true, { ...groupRoomBot, policy: readOnlyPolicy }));
+  assert.isFalse(
+    check("bot_group_item_list", true, true, { ...groupRoomBot, policy: restrictedPolicy }),
+  );
+  assert.isTrue(check("bot_group_list", true, true, { ...groupRoomBot, policy: restrictedPolicy }));
+  assert.isFalse(check("bot_item_list", true, true, { ...groupRoomBot, policy: restrictedPolicy }));
+  assert.isTrue(check("t3_thread_list", true, true, { ...groupRoomBot, policy: restrictedPolicy }));
+  assert.isFalse(
+    check("t3_thread_send", false, true, { ...groupRoomBot, policy: restrictedPolicy }),
+  );
+
+  // error fails closed: hides all bot_* and non-bot writes, keeps non-bot reads.
+  assert.isFalse(check("bot_list", true, true, { kind: "error" }));
+  assert.isFalse(check("t3_thread_send", false, true, { kind: "error" }));
+  assert.isTrue(check("t3_thread_list", true, true, { kind: "error" }));
 });

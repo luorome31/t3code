@@ -19,6 +19,7 @@ import { McpSchema, Tool, type Toolkit } from "effect/ai";
 
 import * as BotStore from "../bots/BotStore.ts";
 import {
+  type BotMcpVisibilityCaller,
   botToolCapabilityForMcpTool,
   botToolDeniedReason,
   resolveEffectiveToolPolicy,
@@ -423,7 +424,7 @@ const linksUnavailable = new OrchestratorMcpFailure({
 const isUnimplementedDefect = (defect: unknown) =>
   defect instanceof Error && defect.message.includes("Not implemented");
 
-export const resolveCallerBotToolPolicy = (
+const resolveCallerBotToolPolicy = (
   botStore: Option.Option<Context.Service.Shape<typeof BotStore.BotStore>>,
   threadId: ThreadId | undefined,
 ) => {
@@ -438,6 +439,32 @@ export const resolveCallerBotToolPolicy = (
       isUnimplementedDefect(defect) ? Effect.succeed(null) : Effect.die(defect),
     ),
     Effect.mapError(unavailable),
+  );
+};
+
+export const resolveCallerBotAccess = (
+  botStore: Option.Option<Context.Service.Shape<typeof BotStore.BotStore>>,
+  scope: McpInvocationContext.McpInvocationScope | undefined,
+): Effect.Effect<BotMcpVisibilityCaller> => {
+  const threadId = scope?.thread?.threadId;
+  if (threadId === undefined) return Effect.succeed({ kind: "outside_client" });
+  if (Option.isNone(botStore)) return Effect.succeed({ kind: "normal_thread" });
+  return Effect.gen(function* () {
+    const association = yield* botStore.value.findThreadAssociation(threadId);
+    if (association === null) return { kind: "normal_thread" } as const;
+    const policy = yield* botStore.value.getToolPolicy(association.botId);
+    return {
+      kind: "bot_thread",
+      association,
+      policy: resolveEffectiveToolPolicy(policy),
+    } as const;
+  }).pipe(
+    Effect.catchDefect((defect) =>
+      isUnimplementedDefect(defect)
+        ? Effect.succeed({ kind: "normal_thread" } as const)
+        : Effect.die(defect),
+    ),
+    Effect.orElseSucceed(() => ({ kind: "error" }) as const),
   );
 };
 

@@ -8,6 +8,7 @@ import type {
   BotRunAutomationKind,
   BotRunId,
   BotSuggestionId,
+  BotThreadAssociation,
   BotToolCapability,
   BotToolPolicy,
   BotUpkeepConfig,
@@ -419,6 +420,90 @@ export function botToolDeniedReason(
     return `Tool policy does not allow the ${input.toolName} tool.`;
   }
   return null;
+}
+
+/** Bot entry tools kept visible to normal coding threads. */
+export const NORMAL_THREAD_BOT_TOOLS: ReadonlySet<string> = new Set([
+  "bot_list",
+  "bot_get",
+  "bot_create",
+  "bot_send",
+]);
+
+const HUMAN_ONLY_BOT_TOOLS: ReadonlySet<string> = new Set([
+  "bot_import_inspect",
+  "bot_import_apply",
+  "bot_tool_policy_set",
+  "bot_group_create",
+  "bot_group_update",
+  "bot_group_delete",
+  "bot_group_member_add",
+  "bot_group_member_remove",
+  "bot_group_room_create",
+  "bot_group_room_delete",
+  "bot_group_message_send",
+]);
+
+/** Bot tools whose handlers always reject calling bot threads. */
+export const BOT_THREAD_HIDDEN_BOT_TOOLS: ReadonlySet<string> = new Set([
+  ...HUMAN_ONLY_BOT_TOOLS,
+  "bot_create",
+]);
+
+export function isBotMcpTool(toolName: string): boolean {
+  return toolName.startsWith("bot_");
+}
+
+export function isBotGroupMcpTool(toolName: string): boolean {
+  return toolName.startsWith("bot_group_");
+}
+
+export type BotMcpVisibilityCaller =
+  | { readonly kind: "outside_client" }
+  | { readonly kind: "normal_thread" }
+  | {
+      readonly kind: "bot_thread";
+      readonly association: Pick<BotThreadAssociation, "groupId" | "roomId">;
+      readonly policy: EffectiveBotToolPolicy;
+    }
+  | { readonly kind: "error" };
+
+export function isMcpToolVisibleForBotContext(input: {
+  readonly toolName: string;
+  readonly readOnly: boolean;
+  readonly botsEnabled: boolean;
+  readonly caller: BotMcpVisibilityCaller;
+}): boolean {
+  const isBotTool = isBotMcpTool(input.toolName);
+  if (isBotTool && !input.botsEnabled) return false;
+  switch (input.caller.kind) {
+    case "outside_client":
+      return true;
+    case "error":
+      return isBotTool ? false : input.readOnly;
+    case "normal_thread":
+      return !isBotTool || NORMAL_THREAD_BOT_TOOLS.has(input.toolName);
+    case "bot_thread":
+      if (isBotTool) {
+        if (BOT_THREAD_HIDDEN_BOT_TOOLS.has(input.toolName)) return false;
+        if (isBotGroupMcpTool(input.toolName)) {
+          if (input.caller.association.groupId === undefined) return false;
+          if (
+            input.toolName === "bot_group_mention" &&
+            input.caller.association.roomId === undefined
+          ) {
+            return false;
+          }
+        }
+      }
+      return (
+        botToolDeniedReason(input.caller.policy, {
+          toolName: input.toolName,
+          capability: botToolCapabilityForMcpTool(input.toolName),
+          write: !input.readOnly,
+        }) === null
+      );
+  }
 }
 
 export interface BotAutomationSweepOutcome {

@@ -41,6 +41,12 @@ import { PullRequestReviewGuideService } from "../pullRequest/PullRequestReviewG
 import { PullRequestService } from "../pullRequest/PullRequestService.ts";
 import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
 import { BotService } from "../bots/BotService.ts";
+import {
+  isBotMcpTool,
+  isMcpToolVisibleForBotContext,
+  resolveEffectiveToolPolicy,
+} from "../bots/automation.ts";
+import { BotsToolkit } from "../mcp/toolkits/bots/tools.ts";
 import { SecretRequests } from "../secrets/SecretRequests.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { SourceControlRepositoryService } from "../sourceControl/SourceControlRepositoryService.ts";
@@ -139,24 +145,58 @@ it.effect("only request_secret and send_to_user ask Claude Code to load them up 
   }).pipe(Effect.provide(layerAdvertisedTools)),
 );
 
+// The model sees these fields. outputSchema and annotations are protocol metadata.
+const toolListJsonBytes = (
+  tools: ReadonlyArray<McpServer.McpServer["Service"]["tools"][number]>,
+  predicate?: (tool: McpServer.McpServer["Service"]["tools"][number]) => boolean,
+) =>
+  utf8Bytes(
+    JSON.stringify(
+      (predicate === undefined ? tools : tools.filter(predicate)).map(({ tool }) => ({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+      })),
+    ),
+  );
+
 // CI rejects a PR that raises any value above main's agentContextBudget.json, so growth
 // needs the agent-context-increase label. Lower the values when the text shrinks.
 it.effect("agent context matches the committed budget", () =>
   Effect.gen(function* () {
     const mcp = yield* McpServer.McpServer;
+    const botToolkitNames = new Set(Object.keys(BotsToolkit.tools));
+    expect(
+      mcp.tools
+        .filter(({ tool }) => isBotMcpTool(tool.name))
+        .map(({ tool }) => tool.name)
+        .filter((name) => !botToolkitNames.has(name)),
+    ).toEqual([]);
+    const defaultBotPolicy = resolveEffectiveToolPolicy(null);
     const measured = {
       claudeSystemAppendBytes: utf8Bytes(claudeSystemAppend()),
       codexAdditionalContextBytes: utf8Bytes(codexAdditionalContext()),
-      // The model sees these fields. outputSchema and annotations are protocol metadata.
-      mcpToolListJsonBytes: utf8Bytes(
-        JSON.stringify(
-          mcp.tools.map(({ tool }) => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: tool.inputSchema,
-          })),
-        ),
+      mcpToolListJsonBytes: toolListJsonBytes(mcp.tools, ({ tool }) =>
+        isMcpToolVisibleForBotContext({
+          toolName: tool.name,
+          readOnly: tool.annotations?.readOnlyHint === true,
+          botsEnabled: true,
+          caller: { kind: "normal_thread" },
+        }),
       ),
+      mcpBotThreadToolListJsonBytes: toolListJsonBytes(mcp.tools, ({ tool }) =>
+        isMcpToolVisibleForBotContext({
+          toolName: tool.name,
+          readOnly: tool.annotations?.readOnlyHint === true,
+          botsEnabled: true,
+          caller: {
+            kind: "bot_thread",
+            association: {},
+            policy: defaultBotPolicy,
+          },
+        }),
+      ),
+      mcpAllRegisteredToolListJsonBytes: toolListJsonBytes(mcp.tools),
     };
 
     expect(

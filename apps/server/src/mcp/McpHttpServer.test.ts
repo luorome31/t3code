@@ -6,6 +6,9 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  BotError,
+  BotGroupId,
+  BotGroupRoomId,
   BotId,
   type BotToolPolicy,
   DeviceId,
@@ -2333,6 +2336,347 @@ it.live(
         const deniedAllowList = yield* direct.call("schedule_task", {});
         expect(deniedAllowList.isError).toBe(true);
         expect(deniedAllowList.content?.[0]?.text ?? "").toContain("capability_denied");
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "scopes bot_* tool visibility across botsEnabled, normal threads, bot threads, groups, outside clients, and BotStore errors",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const botId = BotId.make("bot-visibility");
+        const groupId = BotGroupId.make("group-visibility");
+        const roomId = BotGroupRoomId.make("room-visibility");
+        const normalThreadId = ThreadId.make("thread-normal-vis");
+        const homeBotThreadId = ThreadId.make("thread-bot-home-vis");
+        const groupScheduledThreadId = ThreadId.make("thread-bot-group-sched-vis");
+        const groupRoomThreadId = ThreadId.make("thread-bot-group-room-vis");
+        const errorThreadId = ThreadId.make("thread-bot-error-vis");
+        const threadScopeFor = (
+          token: string,
+          id: ThreadId,
+        ): McpInvocationContext.McpThreadInvocationScope => ({
+          environmentId,
+          requestNamespace: token,
+          thread: {
+            threadId: id,
+            providerSessionId: token,
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 1,
+        });
+        const outsideScope: McpInvocationContext.McpInvocationScope = {
+          environmentId,
+          requestNamespace: "client:outside",
+          thread: undefined,
+          client: { sessionId: "outside", label: "External MCP", access: "full-access" },
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 1,
+        };
+        const scopes = new Map<string, McpInvocationContext.McpThreadInvocationScope>([
+          ["normal", threadScopeFor("normal", normalThreadId)],
+          ["normalDeferred", threadScopeFor("normalDeferred", normalThreadId)],
+          ["botHome", threadScopeFor("botHome", homeBotThreadId)],
+          ["botHomeDeferred", threadScopeFor("botHomeDeferred", homeBotThreadId)],
+          ["groupSched", threadScopeFor("groupSched", groupScheduledThreadId)],
+          ["groupRoom", threadScopeFor("groupRoom", groupRoomThreadId)],
+          ["groupRoomDeferred", threadScopeFor("groupRoomDeferred", groupRoomThreadId)],
+          ["storeError", threadScopeFor("storeError", errorThreadId)],
+          ["storeErrorDeferred", threadScopeFor("storeErrorDeferred", errorThreadId)],
+        ]);
+        const readTool = (name: string, description: string) =>
+          Tool.make(name, {
+            description,
+            success: Schema.Struct({ ok: Schema.Boolean }),
+            failure: OrchestratorMcpFailure,
+            failureMode: "return",
+          }).annotate(Tool.Readonly, true);
+        const writeTool = (name: string, description: string) =>
+          Tool.make(name, {
+            description,
+            success: Schema.Struct({ ok: Schema.Boolean }),
+            failure: OrchestratorMcpFailure,
+            failureMode: "return",
+          }).annotate(Tool.Readonly, false);
+        const VisibilityToolkit = Toolkit.make(
+          readTool("t3_thread_list", "Lists threads."),
+          writeTool("t3_thread_send", "Sends a thread message."),
+          readTool("bot_list", "Lists bots."),
+          readTool("bot_get", "Gets a bot."),
+          writeTool("bot_create", "Creates a bot."),
+          writeTool("bot_send", "Sends to a bot."),
+          writeTool("bot_memory_append", "Appends bot memory.").annotate(
+            McpSchema.EnabledWhen,
+            McpInvocationContext.hiddenFromOutsideClients,
+          ),
+          readTool("bot_item_list", "Lists bot items."),
+          readTool("bot_import_inspect", "Inspects a bot import folder."),
+          readTool("bot_group_list", "Lists bot groups."),
+          writeTool("bot_group_create", "Creates a bot group."),
+          writeTool("bot_group_mention", "Mentions a bot group member.").annotate(
+            McpSchema.EnabledWhen,
+            McpInvocationContext.hiddenFromOutsideClients,
+          ),
+        );
+        const ok = McpToolAccess.reads(() => Effect.succeed({ ok: true }));
+        const botStoreLayer = Layer.mock(BotStore.BotStore)({
+          findThreadAssociation: (id) => {
+            if (id === errorThreadId) {
+              return Effect.fail(new BotError({ reason: "storage", cause: new Error("boom") }));
+            }
+            if (id === homeBotThreadId) {
+              return Effect.succeed({
+                botId,
+                threadId: id,
+                kind: "home" as const,
+                updatedAt: "2026-01-01T00:00:00.000Z",
+              });
+            }
+            if (id === groupScheduledThreadId) {
+              return Effect.succeed({
+                botId,
+                threadId: id,
+                kind: "scheduled" as const,
+                groupId,
+                updatedAt: "2026-01-01T00:00:00.000Z",
+              });
+            }
+            if (id === groupRoomThreadId) {
+              return Effect.succeed({
+                botId,
+                threadId: id,
+                kind: "worker" as const,
+                groupId,
+                roomId,
+                updatedAt: "2026-01-01T00:00:00.000Z",
+              });
+            }
+            return Effect.succeed(null);
+          },
+          getToolPolicy: () => Effect.succeed(null),
+        });
+        const settingsContext = yield* Layer.build(ServerSettings.layerTest());
+        const settings = Context.get(settingsContext, ServerSettings.ServerSettingsService);
+        const serverLayer = McpHttpServer.layerMcpTransport(
+          Layer.mergeAll(
+            McpHttpServer.toolkitRegistration(
+              VisibilityToolkit,
+              McpToolAccess.toLayer(VisibilityToolkit, {
+                t3_thread_list: ok,
+                t3_thread_send: ok,
+                bot_list: ok,
+                bot_get: ok,
+                bot_create: ok,
+                bot_send: ok,
+                bot_memory_append: ok,
+                bot_item_list: ok,
+                bot_import_inspect: ok,
+                bot_group_list: ok,
+                bot_group_create: ok,
+                bot_group_mention: ok,
+              }),
+            ),
+            McpHttpServer.layerToolSearch,
+          ),
+        ).pipe(
+          Layer.provide(botStoreLayer),
+          Layer.provide(Layer.succeedContext(settingsContext)),
+          Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+          Layer.provide(
+            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+              resolve: (token) => Effect.succeed(scopes.get(token)),
+            }),
+          ),
+          Layer.provide(
+            Layer.succeed(McpHttpServer.McpClientAuthenticator, {
+              authenticate: (request) =>
+                Effect.succeed(
+                  request.headers.authorization === "Bearer outside.token"
+                    ? outsideScope
+                    : undefined,
+                ),
+            }),
+          ),
+        );
+        yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.build,
+        );
+        const httpClient = yield* HttpClient.HttpClient;
+        const session = (token: string, deferred = false) =>
+          Effect.gen(function* () {
+            const headers = {
+              accept: "application/json, text/event-stream",
+              authorization: `Bearer ${token}`,
+              ...(deferred ? { "t3-tool-exposure": "deferred" } : {}),
+            };
+            const initialize = yield* httpClient.post("/mcp", {
+              headers,
+              body: HttpBody.text(
+                `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+                "application/json",
+              ),
+            });
+            const rpc = (method: string, params: object) =>
+              httpClient
+                .post("/mcp", {
+                  headers: {
+                    ...headers,
+                    "mcp-session-id": initialize.headers["mcp-session-id"]!,
+                    "mcp-protocol-version": "2025-06-18",
+                  },
+                  body: HttpBody.text(
+                    JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
+                    "application/json",
+                  ),
+                })
+                .pipe(
+                  Effect.flatMap((response) => response.text),
+                  Effect.map((text): unknown =>
+                    text
+                      .split("\n")
+                      .filter((line) => line.startsWith("data: ") || line.startsWith("{"))
+                      .map((line) => JSON.parse(line.replace(/^data: /u, "")) as { id?: number })
+                      .find((message) => message.id === 2),
+                  ),
+                );
+            return {
+              listed: rpc("tools/list", {}).pipe(
+                Effect.map((body) =>
+                  (body as { result: { tools: ReadonlyArray<{ name: string }> } }).result.tools
+                    .map((listed) => listed.name)
+                    .sort(),
+                ),
+              ),
+              search: (query: string) =>
+                rpc("tools/call", { name: "tool_search", arguments: { query } }).pipe(
+                  Effect.map((body) =>
+                    (
+                      body as {
+                        result: {
+                          structuredContent: { tools: ReadonlyArray<{ name: string }> };
+                        };
+                      }
+                    ).result.structuredContent.tools
+                      .map((tool) => tool.name)
+                      .sort(),
+                  ),
+                ),
+              call: (name: string, args: object = {}) =>
+                rpc("tools/call", { name, arguments: args }).pipe(
+                  Effect.map(
+                    (body) =>
+                      (
+                        body as {
+                          result: {
+                            isError?: boolean;
+                            structuredContent?: unknown;
+                          };
+                        }
+                      ).result,
+                  ),
+                ),
+            };
+          });
+
+        const normal = yield* session("normal");
+        const normalDeferred = yield* session("normalDeferred", true);
+        const botHome = yield* session("botHome");
+        const botHomeDeferred = yield* session("botHomeDeferred", true);
+        const groupSched = yield* session("groupSched");
+        const groupRoom = yield* session("groupRoom");
+        const groupRoomDeferred = yield* session("groupRoomDeferred", true);
+        const storeError = yield* session("storeError");
+        const storeErrorDeferred = yield* session("storeErrorDeferred", true);
+        const outside = yield* session("outside.token");
+
+        // Normal thread sees only the 4 entry bot tools; unlisted bot tool remains directly callable.
+        expect(yield* normal.listed).toEqual([
+          "bot_create",
+          "bot_get",
+          "bot_list",
+          "bot_send",
+          "t3_thread_list",
+          "t3_thread_send",
+        ]);
+        expect(yield* normalDeferred.search("bot")).toEqual([
+          "bot_create",
+          "bot_get",
+          "bot_list",
+          "bot_send",
+        ]);
+        expect((yield* normal.call("bot_item_list")).structuredContent).toEqual({ ok: true });
+
+        // Non-group bot thread hides bot_create, human-only tools, and all bot_group_* tools.
+        expect(yield* botHome.listed).toEqual([
+          "bot_get",
+          "bot_item_list",
+          "bot_list",
+          "bot_memory_append",
+          "bot_send",
+          "t3_thread_list",
+          "t3_thread_send",
+        ]);
+        expect(yield* botHomeDeferred.search("group")).toEqual([]);
+        expect(yield* botHomeDeferred.search("import")).toEqual([]);
+
+        // Group threads: room sees bot_group_mention, group-level scheduled thread does not.
+        expect(yield* groupSched.listed).toEqual([
+          "bot_get",
+          "bot_group_list",
+          "bot_item_list",
+          "bot_list",
+          "bot_memory_append",
+          "bot_send",
+          "t3_thread_list",
+          "t3_thread_send",
+        ]);
+        expect(yield* groupRoom.listed).toEqual([
+          "bot_get",
+          "bot_group_list",
+          "bot_group_mention",
+          "bot_item_list",
+          "bot_list",
+          "bot_memory_append",
+          "bot_send",
+          "t3_thread_list",
+          "t3_thread_send",
+        ]);
+        expect(yield* groupRoomDeferred.search("group")).toEqual([
+          "bot_group_list",
+          "bot_group_mention",
+        ]);
+
+        // Outside client sees human-only bot tools, never thread-bound EnabledWhen tools.
+        expect(yield* outside.listed).toEqual([
+          "bot_create",
+          "bot_get",
+          "bot_group_create",
+          "bot_group_list",
+          "bot_import_inspect",
+          "bot_item_list",
+          "bot_list",
+          "bot_send",
+          "t3_thread_list",
+          "t3_thread_send",
+        ]);
+
+        // BotStore error fails closed: hides all bot_* tools and non-bot writes.
+        expect(yield* storeError.listed).toEqual(["t3_thread_list"]);
+        expect(yield* storeErrorDeferred.search("bot")).toEqual([]);
+        expect(yield* storeErrorDeferred.search("thread")).toEqual(["t3_thread_list"]);
+
+        // Turning botsEnabled off immediately hides all bot_* tools from every caller.
+        yield* settings.updateSettings({ botsEnabled: false });
+        expect(yield* normal.listed).toEqual(["t3_thread_list", "t3_thread_send"]);
+        expect(yield* normalDeferred.search("bot")).toEqual([]);
+        expect(yield* botHome.listed).toEqual(["t3_thread_list", "t3_thread_send"]);
+        expect(yield* botHomeDeferred.search("bot")).toEqual([]);
+        expect(yield* groupRoom.listed).toEqual(["t3_thread_list", "t3_thread_send"]);
+        expect(yield* groupRoomDeferred.search("bot")).toEqual([]);
+        expect(yield* outside.listed).toEqual(["t3_thread_list", "t3_thread_send"]);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

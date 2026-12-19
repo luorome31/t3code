@@ -55,6 +55,11 @@ import * as Stream from "effect/Stream";
 import { McpSchema } from "effect/ai";
 
 import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
+import {
+  BOT_THREAD_HIDDEN_BOT_TOOLS,
+  NORMAL_THREAD_BOT_TOOLS,
+  isBotMcpTool,
+} from "../../../bots/automation.ts";
 import * as BotGroupService from "../../../bots/BotGroupService.ts";
 import * as BotService from "../../../bots/BotService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -1096,6 +1101,11 @@ it("advertises group tools with object input schemas and keeps group mention hid
   expect(
     Context.getOrUndefined(BotsToolkit.tools.bot_group_mention.annotations, McpSchema.EnabledWhen),
   ).toBe(McpInvocationContext.hiddenFromOutsideClients);
+  const toolkitNames = Object.keys(BotsToolkit.tools);
+  expect(toolkitNames.filter((name) => !isBotMcpTool(name))).toEqual([]);
+  for (const name of [...NORMAL_THREAD_BOT_TOOLS, ...BOT_THREAD_HIDDEN_BOT_TOOLS]) {
+    expect(BotsToolkit.tools, name).toHaveProperty(name);
+  }
 });
 
 it.effect("group tools scope bot callers to membership and deny human-only mutations", () =>
