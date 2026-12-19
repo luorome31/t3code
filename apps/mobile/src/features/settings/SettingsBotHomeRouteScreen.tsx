@@ -28,7 +28,7 @@ import {
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -722,19 +722,38 @@ function BotHomeChatSection({
             <Text className="text-xs font-t3-medium text-foreground-muted">
               <T>Try a starter prompt</T>
             </Text>
-            <View className="flex-row flex-wrap gap-2">
-              {starterPrompts.map((prompt) => (
-                <Button
-                  key={prompt}
-                  size="compact"
-                  label={prompt}
-                  disabled={!canSend || sending}
-                  onPress={() => {
-                    attempt.current = resetBotSendAttempt();
-                    setText(prompt);
-                  }}
-                />
-              ))}
+            <View className="gap-2">
+              {starterPrompts.map((prompt) => {
+                const disabled = !canSend || sending;
+                return (
+                  <Pressable
+                    key={prompt}
+                    accessibilityRole="button"
+                    accessibilityLabel={prompt}
+                    accessibilityState={{ disabled }}
+                    disabled={disabled}
+                    onPress={() => {
+                      attempt.current = resetBotSendAttempt();
+                      setText(prompt);
+                    }}
+                    className={
+                      disabled
+                        ? "w-full rounded-xl bg-subtle-strong px-3.5 py-2.5 active:opacity-70"
+                        : "w-full rounded-xl bg-secondary px-3.5 py-2.5 active:opacity-70"
+                    }
+                  >
+                    <Text
+                      className={
+                        disabled
+                          ? "text-sm font-t3-medium text-foreground-muted"
+                          : "text-sm font-t3-medium text-secondary-foreground"
+                      }
+                    >
+                      {prompt}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
         ) : null}

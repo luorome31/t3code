@@ -176,12 +176,12 @@ export function BotAgentControls({
 
   const busy = switchBusy || policyBusy;
   return (
-    <section className="space-y-3">
+    <section className="@container space-y-3">
       <h3 className="text-sm font-medium">
         <T>Agent and follow-up</T>
       </h3>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1.5">
+      <div className="space-y-3">
+        <div className="min-w-0 space-y-1.5">
           <Label>
             <T>Model</T>
           </Label>
@@ -206,8 +206,8 @@ export function BotAgentControls({
             />
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-2">
-          <div className="space-y-1.5">
+        <div className="grid grid-cols-1 gap-3 @[19rem]:grid-cols-2">
+          <div className="min-w-0 space-y-1.5">
             <Label htmlFor="bot-home-runtime-mode">
               <T>Runtime mode</T>
             </Label>
@@ -218,7 +218,7 @@ export function BotAgentControls({
                 void switchTo(bot.modelSelection, { runtimeMode: mode as RuntimeMode })
               }
             >
-              <SelectTrigger size="sm" id="bot-home-runtime-mode">
+              <SelectTrigger size="sm" id="bot-home-runtime-mode" className="min-w-0">
                 <SelectValue>{messages(runtimeModeConfig[bot.runtimeMode].label)}</SelectValue>
               </SelectTrigger>
               <SelectPopup>
@@ -243,7 +243,7 @@ export function BotAgentControls({
               </SelectPopup>
             </Select>
           </div>
-          <div className="space-y-1.5">
+          <div className="min-w-0 space-y-1.5">
             <Label htmlFor="bot-home-interaction-mode">
               <T>Interaction mode</T>
             </Label>
@@ -256,7 +256,7 @@ export function BotAgentControls({
                 })
               }
             >
-              <SelectTrigger size="sm" id="bot-home-interaction-mode">
+              <SelectTrigger size="sm" id="bot-home-interaction-mode" className="min-w-0">
                 <SelectValue>{messages(INTERACTION_MODE_LABELS[bot.interactionMode])}</SelectValue>
               </SelectTrigger>
               <SelectPopup>
@@ -282,7 +282,7 @@ export function BotAgentControls({
           {switchError}
         </p>
       ) : null}
-      <div className="space-y-1.5">
+      <div className="min-w-0 space-y-1.5">
         <Label htmlFor="bot-home-follow-up">
           <T>While busy</T>
         </Label>
@@ -291,7 +291,7 @@ export function BotAgentControls({
           disabled={busy || !canUpdate}
           onValueChange={(value) => void updateFollowUp(value as BotFollowUpPolicy)}
         >
-          <SelectTrigger size="sm" id="bot-home-follow-up">
+          <SelectTrigger size="sm" id="bot-home-follow-up" className="min-w-0">
             <SelectValue>{messages(FOLLOW_UP_LABELS[followUpPolicy])}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
