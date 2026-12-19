@@ -366,6 +366,9 @@ production, exclude devices, and use Play App Signing" permission, which downloa
 APKs requires. The job reads tracks without opening a Play edit, so it can share the service
 account EAS Submit uses.
 
+For locally built preview APKs (signing key, in-place upgrades, and data retention), see
+[Preview APK rebuilds and in-place upgrades](./mobile-preview-apk.md).
+
 ## Hosted web app release deployment
 
 The hosted app is intentionally not deployed by Vercel's Git integration. The
