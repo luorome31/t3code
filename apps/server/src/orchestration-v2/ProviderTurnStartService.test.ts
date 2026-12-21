@@ -7,6 +7,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it, vi } from "vite-plus/test";
 import { it as effectIt } from "@effect/vitest";
 import {
+  BotId,
+  BotItemId,
   CheckpointScopeId,
   CommandId,
   ContextHandoffId,
@@ -45,6 +47,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as BotStore from "../bots/BotStore.ts";
+import { computeBotContextFingerprints } from "../bots/context.ts";
 import * as ServerConfig from "../config.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
@@ -507,6 +511,13 @@ function makeLocalCommandHarness(input: {
     readonly switchedProvider?: boolean;
     readonly threadRuntimeMode?: OrchestrationV2ThreadProjection["thread"]["runtimeMode"];
   };
+  readonly botDelivery?: {
+    readonly hasPriorNativeTurn?: boolean;
+    readonly latestCompactionKey?: string | null;
+    readonly startTurn?: (
+      turn: ProviderAdapter.ProviderAdapterV2TurnInput,
+    ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>;
+  };
 }) {
   const settledRuns: Array<string> = [];
   const now = DateTime.makeUnsafe("2026-09-04T12:00:00Z");
@@ -548,7 +559,13 @@ function makeLocalCommandHarness(input: {
     providerSessionId: input.missingProviderSession === true ? null : providerSessionId,
     appThreadId: threadId,
     ownerNodeId: null,
-    nativeThreadRef: null,
+    nativeThreadRef: input.botDelivery?.hasPriorNativeTurn
+      ? {
+          driver: ProviderDriverKind.make("codex"),
+          nativeId: "native-bot-thread-1",
+          strength: "strong" as const,
+        }
+      : null,
     nativeConversationHeadRef: null,
     status: "not_loaded",
     firstRunOrdinal: 2,
@@ -583,6 +600,17 @@ function makeLocalCommandHarness(input: {
       lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
     } as OrchestrationV2ThreadProjection["thread"],
     runs: [
+      ...(input.botDelivery?.hasPriorNativeTurn
+        ? [
+            {
+              ...run,
+              id: RunId.make("prior-bot-run"),
+              ordinal: 1,
+              status: "completed" as const,
+              activeAttemptId: RunAttemptId.make("prior-bot-attempt"),
+            },
+          ]
+        : []),
       ...(input.previousNativeSession
         ? [
             {
@@ -598,6 +626,24 @@ function makeLocalCommandHarness(input: {
       run,
     ],
     attempts: [
+      ...(input.botDelivery?.hasPriorNativeTurn
+        ? [
+            {
+              id: RunAttemptId.make("prior-bot-attempt"),
+              runId: RunId.make("prior-bot-run"),
+              rootNodeId,
+              attemptOrdinal: 1,
+              providerInstanceId: newInstanceId,
+              providerThreadId,
+              providerTurnId: ProviderTurnId.make("prior-bot-turn"),
+              nativeThreadId: "native-bot-thread-1",
+              reason: "initial" as const,
+              status: "completed" as const,
+              startedAt: now,
+              completedAt: now,
+            },
+          ]
+        : []),
       {
         id: attemptId,
         runId,
@@ -1168,56 +1214,124 @@ function makeLocalCommandHarness(input: {
       : (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
           startTurn(ProviderAdapter.resumeTurnInput(input)),
   };
-  const open = vi.fn(() =>
-    input.sideChat !== undefined
-      ? Effect.succeed(sideChatSession as never)
-      : input.interruptOpen === true
-        ? Effect.interrupt
-        : "historyReadFailureAfterFallback" in input || "resumeFailure" in input
-          ? Effect.succeed(resumeFallbackSession as never)
-          : "ensureThreadFailure" in input
-            ? Effect.succeed({ driver: providerThread.driver, ensureThread } as never)
-            : "openFailure" in input
-              ? Effect.sync(() => {
-                  if (input.interruptRunBeforeOpenFailure === true) interruptRun();
-                }).pipe(
-                  Effect.andThen(
-                    Effect.fail(
-                      new ProviderSessionManager.ProviderSessionOpenError({
-                        instanceId: newInstanceId,
-                        providerSessionId,
-                        cause: input.openFailure,
-                      }),
+  const open = vi.fn(
+    (
+      _openInput?: Parameters<
+        ProviderSessionManager.ProviderSessionManagerV2["Service"]["open"]
+      >[0],
+    ) =>
+      input.sideChat !== undefined
+        ? Effect.succeed(sideChatSession as never)
+        : input.interruptOpen === true
+          ? Effect.interrupt
+          : "historyReadFailureAfterFallback" in input || "resumeFailure" in input
+            ? Effect.succeed(resumeFallbackSession as never)
+            : "ensureThreadFailure" in input
+              ? Effect.succeed({ driver: providerThread.driver, ensureThread } as never)
+              : "openFailure" in input
+                ? Effect.sync(() => {
+                    if (input.interruptRunBeforeOpenFailure === true) interruptRun();
+                  }).pipe(
+                    Effect.andThen(
+                      Effect.fail(
+                        new ProviderSessionManager.ProviderSessionOpenError({
+                          instanceId: newInstanceId,
+                          providerSessionId,
+                          cause: input.openFailure,
+                        }),
+                      ),
                     ),
-                  ),
-                )
-              : input.failReadsAfterRunning === true || input.previousTurn !== undefined
-                ? Effect.succeed({
-                    driver: providerThread.driver,
-                    providerSession,
-                    ensureThread: () => Effect.succeed(providerThread),
-                    resumeThread: () => Effect.succeed(projection.providerThreads[0]),
-                  } as never)
-                : Effect.die("A local command must not open a native session."),
+                  )
+                : input.botDelivery !== undefined
+                  ? Effect.succeed({
+                      driver: providerThread.driver,
+                      providerSession,
+                      ensureThread: () =>
+                        Effect.succeed({
+                          ...providerThread,
+                          nativeThreadRef: {
+                            driver: providerThread.driver,
+                            nativeId: "native-bot-thread-1",
+                            strength: "strong" as const,
+                          },
+                        }),
+                      resumeThread: () =>
+                        Effect.succeed({
+                          ...providerThread,
+                          nativeThreadRef: {
+                            driver: providerThread.driver,
+                            nativeId: "native-bot-thread-1",
+                            strength: "strong" as const,
+                          },
+                        }),
+                      startTurn: (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+                        input.botDelivery?.startTurn !== undefined
+                          ? input.botDelivery.startTurn(turn)
+                          : startTurn(turn),
+                    } as never)
+                  : input.failReadsAfterRunning === true || input.previousTurn !== undefined
+                    ? Effect.succeed({
+                        driver: providerThread.driver,
+                        providerSession,
+                        ensureThread: () => Effect.succeed(providerThread),
+                        resumeThread: () => Effect.succeed(projection.providerThreads[0]),
+                      } as never)
+                    : Effect.die("A local command must not open a native session."),
   );
   const startRootRun = vi.fn<
     (
       input: RunExecutionService.RunExecutionServiceV2StartRootRunInput,
     ) => Effect.Effect<void, RunExecutionService.RunExecutionServiceV2Error>
   >((runInput) =>
-    input.sideChat !== undefined
-      ? (runInput.resume
-          ? runInput.session.resumeTurn!({
-              ...runInput,
-              messageId: runInput.message.messageId,
-            } as never)
-          : runInput.session.startTurn(runInput as never)
-        ).pipe(Effect.orDie)
-      : input.failReadsAfterRunning === true || input.previousTurn !== undefined
-        ? Effect.suspend(() =>
-            providerBusy ? Effect.die("The previous provider turn is still running.") : Effect.void,
+    input.botDelivery !== undefined
+      ? runInput.session
+          .startTurn({
+            appThread: runInput.appThread,
+            threadId: runInput.appThread.id,
+            runId: runInput.run.id,
+            runOrdinal: runInput.run.ordinal,
+            ...(runInput.nativeThreadHasTurns === undefined
+              ? {}
+              : { nativeThreadHasTurns: runInput.nativeThreadHasTurns }),
+            providerTurnOrdinal: runInput.providerTurnOrdinal,
+            attemptId: runInput.attemptId,
+            rootNodeId: runInput.rootNode.id,
+            providerThread: runInput.providerThread,
+            message: runInput.message,
+            modelSelection: runInput.modelSelection,
+            runtimePolicy: runInput.runtimePolicy,
+            ...(runInput.orchestrationProfile === undefined
+              ? {}
+              : { orchestrationProfile: runInput.orchestrationProfile }),
+            ...(runInput.botSystemPrompt === undefined
+              ? {}
+              : { botSystemPrompt: runInput.botSystemPrompt }),
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new RunExecutionService.RunExecutionStartError({
+                  commandId: runInput.commandId,
+                  runId: runInput.run.id,
+                  cause,
+                }),
+            ),
           )
-        : Effect.die("A local command must not start a native turn."),
+      : input.sideChat !== undefined
+        ? (runInput.resume
+            ? runInput.session.resumeTurn!({
+                ...runInput,
+                messageId: runInput.message.messageId,
+              } as never)
+            : runInput.session.startTurn(runInput as never)
+          ).pipe(Effect.orDie)
+        : input.failReadsAfterRunning === true || input.previousTurn !== undefined
+          ? Effect.suspend(() =>
+              providerBusy
+                ? Effect.die("The previous provider turn is still running.")
+                : Effect.void,
+            )
+          : Effect.die("A local command must not start a native turn."),
   );
   const failReadIfRunning = Effect.suspend(() =>
     input.failReadsAfterRunning === true &&
@@ -1228,15 +1342,15 @@ function makeLocalCommandHarness(input: {
       : Effect.void,
   );
   const tryHandlePromptCommand = vi.fn(() =>
-    input.logoutFailure === undefined
-      ? Effect.succeed(true)
-      : Effect.fail(
+    input.logoutFailure !== undefined
+      ? Effect.fail(
           new ProviderSetupError({
             instanceId: oldInstanceId,
             operation: "logout",
             detail: input.logoutFailure,
           }),
-        ),
+        )
+      : Effect.succeed(input.botDelivery === undefined),
   );
   const writeIfRunCurrent = vi.fn<EventSink.EventSinkV2["Service"]["writeIfRunCurrent"]>(
     ({ events: incoming, activeAttemptId, expectedStatus }) =>
@@ -1368,7 +1482,7 @@ function makeLocalCommandHarness(input: {
           getRuntimeRecoveryProjection,
           getRun,
           getTurnStartHistory: () =>
-            input.sideChat !== undefined
+            input.sideChat !== undefined || input.botDelivery !== undefined
               ? Effect.succeed([])
               : Effect.fail(
                   new ProjectionStore.ProjectionStoreReadError({
@@ -1376,6 +1490,12 @@ function makeLocalCommandHarness(input: {
                     cause: input.historyReadFailureAfterFallback,
                   }),
                 ),
+          ...(input.botDelivery !== undefined
+            ? {
+                getLatestCompletedCompactionKey: () =>
+                  Effect.succeed(input.botDelivery?.latestCompactionKey ?? null),
+              }
+            : {}),
         }),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
           open,
@@ -3405,4 +3525,464 @@ effectIt.effect("rejects citation expansion before opening a provider session", 
     ]);
     expect(harness.projection().messages[0]?.text).toBe(text);
   }),
+);
+
+effectIt.effect(
+  "passes bot_home orchestrationProfile only for bot home threads and falls back safely on BotStore defects",
+  () =>
+    Effect.gen(function* () {
+      const cases = [
+        {
+          label: "home",
+          expected: "bot_home" as const,
+          botStoreLayer: Layer.mock(BotStore.BotStore)({
+            findThreadAssociation: () =>
+              Effect.succeed({
+                threadId: ThreadId.make("thread-native-account-command"),
+                botId: BotId.make("bot-1"),
+                kind: "home",
+                contextHash: null,
+                sourceThreadId: null,
+                quiet: false,
+                updatedAt: "2026-09-04T12:00:00Z",
+              }),
+          }),
+        },
+        {
+          label: "worker",
+          expected: "default" as const,
+          botStoreLayer: Layer.mock(BotStore.BotStore)({
+            findThreadAssociation: () =>
+              Effect.succeed({
+                threadId: ThreadId.make("thread-native-account-command"),
+                botId: BotId.make("bot-1"),
+                kind: "worker",
+                contextHash: null,
+                sourceThreadId: null,
+                quiet: true,
+                updatedAt: "2026-09-04T12:00:00Z",
+              }),
+          }),
+        },
+        {
+          label: "unimplemented mock",
+          expected: "default" as const,
+          botStoreLayer: Layer.mock(BotStore.BotStore)({}),
+        },
+      ];
+
+      for (const testCase of cases) {
+        const harness = makeLocalCommandHarness({
+          text: "hello",
+          previousTurn: { runStatus: "completed", turnStatus: "completed", liveSession: false },
+        });
+        yield* Effect.gen(function* () {
+          yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({
+            threadId: ThreadId.make("thread-native-account-command"),
+            runId: RunId.make("run-native-account-command"),
+          });
+        }).pipe(Effect.provide(harness.layer.pipe(Layer.provide(testCase.botStoreLayer))));
+
+        expect(harness.open, testCase.label).toHaveBeenCalledWith(
+          expect.objectContaining({ orchestrationProfile: testCase.expected }),
+        );
+        expect(harness.startRootRun, testCase.label).toHaveBeenCalledWith(
+          expect.objectContaining({ orchestrationProfile: testCase.expected }),
+        );
+      }
+    }),
+);
+
+effectIt.effect(
+  "delivers bot context across module 1/2/3, skips persistence on refusal or slash commands, and leaves non-bot threads untouched",
+  () =>
+    Effect.gen(function* () {
+      const botId = BotId.make("bot-delivery");
+      const threadId = ThreadId.make("thread-native-account-command");
+      const runId = RunId.make("run-native-account-command");
+      const baseBot = {
+        id: botId,
+        name: "Helper",
+        purpose: "Keep CI green.",
+        homeProjectId: ProjectId.make("project-native-account-command"),
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("codex-personal"),
+          model: "gpt-5.4",
+        },
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+        workspaceStrategy: { type: "root" as const },
+        createdAt: "2026-09-04T12:00:00Z",
+        updatedAt: "2026-09-04T12:00:00Z",
+      };
+      const baseSnapshot = {
+        botId,
+        name: "Helper",
+        purpose: "Keep CI green.",
+        soul: { content: "Be direct.", revision: 1 },
+        memory: { content: "- Main branch is main.", revision: 1 },
+        skills: { revision: 1, manifestHash: "skills-1", entries: [] },
+        hash: "snapshot-1",
+        truncated: false,
+      };
+      const baseFp = computeBotContextFingerprints(baseSnapshot);
+      const baseState: BotStore.BotThreadContextDeliveryState = {
+        version: 1,
+        contextHash: baseSnapshot.hash,
+        providerThreadId: "native-bot-thread-1",
+        surface: "worker",
+        identityHash: baseFp.identityHash,
+        soulRevision: baseFp.soulRevision,
+        soulHash: baseFp.soulHash,
+        memoryRevision: baseFp.memoryRevision,
+        memoryHash: baseFp.memoryHash,
+        memoryLoadedText: baseFp.memoryLoadedText,
+        skillsRevision: baseFp.skillsRevision,
+        skillsManifestHash: baseFp.skillsManifestHash,
+        lastCompactionKey: null,
+        deliveredViaSystemPrompt: true,
+      };
+
+      const makeBotStore = (input: {
+        readonly isBot: boolean;
+        readonly snapshot?: typeof baseSnapshot;
+        readonly previousState?: BotStore.BotThreadContextDeliveryState | null;
+        readonly latestRunOwner?: {
+          readonly botId: BotId | null;
+          readonly itemId: BotItemId | null;
+        } | null;
+      }) => {
+        const recorded: Array<BotStore.BotThreadContextDeliveryState> = [];
+        const getThreadContextState = vi.fn(() => Effect.succeed(input.previousState ?? null));
+        const recordThreadContextState = vi.fn(
+          (args: { readonly contextState: BotStore.BotThreadContextDeliveryState }) =>
+            Effect.sync(() => {
+              recorded.push(args.contextState);
+            }),
+        );
+        const layer = Layer.mock(BotStore.BotStore)({
+          findThreadAssociation: () =>
+            Effect.succeed(
+              input.isBot
+                ? {
+                    threadId,
+                    botId,
+                    kind: "worker",
+                    contextSurface: "worker",
+                    contextHash: null,
+                    sourceThreadId: null,
+                    quiet: true,
+                    updatedAt: "2026-09-04T12:00:00Z",
+                  }
+                : null,
+            ),
+          find: () => Effect.succeed(baseBot),
+          contextSnapshot: () => Effect.succeed(input.snapshot ?? baseSnapshot),
+          latestRunOwnerForThread: () =>
+            Effect.succeed(
+              input.latestRunOwner === undefined || input.latestRunOwner === null
+                ? null
+                : {
+                    runId: "bot-run-owner",
+                    orchestrationRunId: null,
+                    botId: input.latestRunOwner.botId,
+                    itemId: input.latestRunOwner.itemId,
+                    groupId: null,
+                    status: "running" as const,
+                  },
+            ),
+          getThreadContextState,
+          recordThreadContextState,
+        });
+        return { layer, recorded, getThreadContextState, recordThreadContextState };
+      };
+
+      // 1. Non-bot thread performs zero bot context reads or writes.
+      const nonBotStore = makeBotStore({ isBot: false });
+      const nonBotHarness = makeLocalCommandHarness({
+        text: "plain user turn",
+        previousTurn: { runStatus: "completed", turnStatus: "completed", liveSession: false },
+      });
+      yield* Effect.gen(function* () {
+        yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
+      }).pipe(Effect.provide(nonBotHarness.layer.pipe(Layer.provide(nonBotStore.layer))));
+      expect(nonBotStore.getThreadContextState).not.toHaveBeenCalled();
+      expect(nonBotStore.recordThreadContextState).not.toHaveBeenCalled();
+      expect(nonBotHarness.open.mock.calls[0]?.[0]?.botSystemPrompt).toBeUndefined();
+
+      // 2. Module 1 fresh turn delivers botSystemPrompt with clean user text and persists on success.
+      const sentTurns: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
+      const firstStore = makeBotStore({ isBot: true, previousState: null });
+      const firstHarness = makeLocalCommandHarness({
+        text: "hello bot",
+        botDelivery: {
+          hasPriorNativeTurn: false,
+          startTurn: (turn) => Effect.sync(() => void sentTurns.push(turn)),
+        },
+      });
+      yield* Effect.gen(function* () {
+        yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
+      }).pipe(Effect.provide(firstHarness.layer.pipe(Layer.provide(firstStore.layer))));
+      expect(firstHarness.open.mock.calls[0]?.[0]?.botSystemPrompt).toContain("# Bot Context");
+      expect(firstHarness.open.mock.calls[0]?.[0]?.botSystemPrompt).not.toContain(
+        "## User message",
+      );
+      expect(sentTurns[0]?.message.text).toBe("hello bot");
+      expect(sentTurns[0]?.botContextInlineDelivered).toBeUndefined();
+      expect(firstStore.recorded).toHaveLength(1);
+      expect(firstStore.recorded[0]?.providerThreadId).toBe("native-bot-thread-1");
+
+      // 3. Refused-before-prompt never persists delivery state.
+      const refusedStore = makeBotStore({ isBot: true, previousState: null });
+      const refusedHarness = makeLocalCommandHarness({
+        text: "hello refused",
+        botDelivery: {
+          hasPriorNativeTurn: false,
+          startTurn: (turn) =>
+            Effect.fail(
+              new ProviderAdapter.ProviderAdapterTurnStartError({
+                driver: turn.providerThread.driver,
+                threadId: turn.threadId,
+                providerThreadId: turn.providerThread.id,
+                runId: turn.runId,
+                cause: { _tag: "ClaudeAppendSystemPromptFileError" },
+              }),
+            ),
+        },
+      });
+      yield* Effect.gen(function* () {
+        yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
+      }).pipe(Effect.provide(refusedHarness.layer.pipe(Layer.provide(refusedStore.layer))));
+      expect(refusedStore.recorded).toHaveLength(0);
+
+      // 4. Module 2 mid-session edit sends compact inline delta and marks botContextInlineDelivered.
+      const deltaTurns: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
+      const editedSnapshot = {
+        ...baseSnapshot,
+        soul: { content: "Be ultra terse.", revision: 2 },
+        memory: { content: "- Main branch is main.\n- Use Effect.", revision: 2 },
+        hash: "snapshot-2",
+      };
+      const deltaStore = makeBotStore({
+        isBot: true,
+        snapshot: editedSnapshot,
+        previousState: baseState,
+      });
+      const deltaHarnessWithPrior = makeLocalCommandHarness({
+        text: "next question",
+        botDelivery: {
+          hasPriorNativeTurn: true,
+          startTurn: (turn) => Effect.sync(() => void deltaTurns.push(turn)),
+        },
+      });
+      const addPriorProviderTurn = (harness: ReturnType<typeof makeLocalCommandHarness>) =>
+        Effect.sync(() => {
+          const orig = harness.projection();
+          harness.setProjection({
+            ...orig,
+            providerTurns: [
+              {
+                id: ProviderTurnId.make("prior-bot-turn"),
+                providerThreadId: orig.providerThreads[0]!.id,
+                nodeId: orig.nodes[0]!.id,
+                runAttemptId: RunAttemptId.make("prior-bot-attempt"),
+                nativeTurnRef: null,
+                ordinal: 1,
+                status: "completed",
+                startedAt: orig.updatedAt,
+                completedAt: orig.updatedAt,
+              },
+            ],
+          });
+        });
+      yield* addPriorProviderTurn(deltaHarnessWithPrior);
+      yield* Effect.gen(function* () {
+        yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
+      }).pipe(Effect.provide(deltaHarnessWithPrior.layer.pipe(Layer.provide(deltaStore.layer))));
+      expect(deltaTurns[0]?.botContextInlineDelivered).toBe(true);
+      expect(deltaTurns[0]?.message.text).toContain("[Your soul.md was updated (revision 2)");
+      expect(deltaTurns[0]?.message.text).toContain("Be ultra terse.");
+      expect(deltaTurns[0]?.message.text).toContain("next question");
+      expect(deltaStore.recorded[0]?.contextHash).toBe("snapshot-2");
+
+      // 5. Module 3 post-compaction refresh restores context and records lastCompactionKey.
+      const compactTurns: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
+      const compactStore = makeBotStore({ isBot: true, previousState: baseState });
+      const compactHarness = makeLocalCommandHarness({
+        text: "after compact",
+        botDelivery: {
+          hasPriorNativeTurn: true,
+          latestCompactionKey: "compact-item-1",
+          startTurn: (turn) => Effect.sync(() => void compactTurns.push(turn)),
+        },
+      });
+      yield* addPriorProviderTurn(compactHarness);
+      yield* Effect.gen(function* () {
+        yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
+      }).pipe(Effect.provide(compactHarness.layer.pipe(Layer.provide(compactStore.layer))));
+      expect(compactTurns[0]?.botContextInlineDelivered).toBe(true);
+      expect(compactTurns[0]?.message.text).toContain(
+        "[Context was compacted. Here is your current Bot context for continuity.]",
+      );
+      expect(compactStore.recorded[0]?.lastCompactionKey).toBe("compact-item-1");
+
+      // 6. Leading slash commands defer inline delivery and never persist delivery state.
+      const slashTurns: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
+      const slashStore = makeBotStore({
+        isBot: true,
+        snapshot: editedSnapshot,
+        previousState: baseState,
+      });
+      const slashHarness = makeLocalCommandHarness({
+        text: "/goal finish migration",
+        nativeGoals: true,
+        botDelivery: {
+          hasPriorNativeTurn: true,
+          startTurn: (turn) => Effect.sync(() => void slashTurns.push(turn)),
+        },
+      });
+      yield* addPriorProviderTurn(slashHarness);
+      yield* Effect.gen(function* () {
+        yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
+      }).pipe(Effect.provide(slashHarness.layer.pipe(Layer.provide(slashStore.layer))));
+      expect(slashTurns[0]?.message.text).toBe("/goal finish migration");
+      expect(slashTurns[0]?.botContextInlineDelivered).toBeUndefined();
+      expect(slashStore.recorded).toHaveLength(0);
+
+      // 7. Turn 1 /goal on a native system-prompt driver commits baseline so Turn 2 avoids spurious compaction refresh.
+      const nativeGoalStore = makeBotStore({
+        isBot: true,
+        snapshot: editedSnapshot,
+        previousState: null,
+      });
+      const nativeGoalHarness = makeLocalCommandHarness({
+        text: "/goal bootstrap bot",
+        nativeGoals: true,
+        botDelivery: {
+          hasPriorNativeTurn: false,
+          startTurn: () => Effect.void,
+        },
+      });
+      yield* Effect.gen(function* () {
+        yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
+      }).pipe(Effect.provide(nativeGoalHarness.layer.pipe(Layer.provide(nativeGoalStore.layer))));
+      expect(nativeGoalStore.recorded).toHaveLength(1);
+
+      // 8. Unchanged subsequent turn emits no inline delta and skips recordThreadContextState.
+      const unchangedTurns: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
+      const unchangedStore = makeBotStore({ isBot: true, previousState: baseState });
+      const unchangedHarness = makeLocalCommandHarness({
+        text: "same context",
+        botDelivery: {
+          hasPriorNativeTurn: true,
+          startTurn: (turn) => Effect.sync(() => void unchangedTurns.push(turn)),
+        },
+      });
+      yield* addPriorProviderTurn(unchangedHarness);
+      yield* Effect.gen(function* () {
+        yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
+      }).pipe(Effect.provide(unchangedHarness.layer.pipe(Layer.provide(unchangedStore.layer))));
+      expect(unchangedTurns[0]?.message.text).toBe("same context");
+      expect(unchangedTurns[0]?.botContextInlineDelivered).toBeUndefined();
+      expect(unchangedStore.recorded).toHaveLength(0);
+
+      // 9. Legacy pre-upgrade thread (previousState === null && nativeThreadHasTurns) refreshes context once.
+      const legacyTurns: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
+      const legacyStore = makeBotStore({ isBot: true, previousState: null });
+      const legacyHarness = makeLocalCommandHarness({
+        text: "after upgrade",
+        botDelivery: {
+          hasPriorNativeTurn: true,
+          startTurn: (turn) => Effect.sync(() => void legacyTurns.push(turn)),
+        },
+      });
+      yield* addPriorProviderTurn(legacyHarness);
+      yield* Effect.gen(function* () {
+        yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
+      }).pipe(Effect.provide(legacyHarness.layer.pipe(Layer.provide(legacyStore.layer))));
+      expect(legacyTurns[0]?.botContextInlineDelivered).toBe(true);
+      expect(legacyTurns[0]?.message.text).toContain(
+        "[Context was compacted. Here is your current Bot context for continuity.]",
+      );
+      expect(legacyStore.recorded).toHaveLength(1);
+
+      // 10. Worker system prompt includes Tracked item ID only when run owner bot matches.
+      const trackedItemId = BotItemId.make("bot-item-owner-1");
+      const matchingOwnerStore = makeBotStore({
+        isBot: true,
+        previousState: null,
+        latestRunOwner: { botId, itemId: trackedItemId },
+      });
+      const matchingOwnerHarness = makeLocalCommandHarness({
+        text: "run with tracked item",
+        botDelivery: { hasPriorNativeTurn: false, startTurn: () => Effect.void },
+      });
+      yield* Effect.gen(function* () {
+        yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
+      }).pipe(
+        Effect.provide(matchingOwnerHarness.layer.pipe(Layer.provide(matchingOwnerStore.layer))),
+      );
+      expect(matchingOwnerHarness.open.mock.calls[0]?.[0]?.botSystemPrompt).toContain(
+        `Tracked item ID: ${trackedItemId}`,
+      );
+
+      const mismatchedOwnerStore = makeBotStore({
+        isBot: true,
+        previousState: null,
+        latestRunOwner: { botId: BotId.make("other-bot"), itemId: trackedItemId },
+      });
+      const mismatchedOwnerHarness = makeLocalCommandHarness({
+        text: "run with mismatched owner",
+        botDelivery: { hasPriorNativeTurn: false, startTurn: () => Effect.void },
+      });
+      yield* Effect.gen(function* () {
+        yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
+      }).pipe(
+        Effect.provide(
+          mismatchedOwnerHarness.layer.pipe(Layer.provide(mismatchedOwnerStore.layer)),
+        ),
+      );
+      expect(mismatchedOwnerHarness.open.mock.calls[0]?.[0]?.botSystemPrompt).not.toContain(
+        "Tracked item ID:",
+      );
+
+      const nullBotOwnerStore = makeBotStore({
+        isBot: true,
+        previousState: null,
+        latestRunOwner: { botId: null, itemId: trackedItemId },
+      });
+      const nullBotOwnerHarness = makeLocalCommandHarness({
+        text: "run with null owner botId",
+        botDelivery: { hasPriorNativeTurn: false, startTurn: () => Effect.void },
+      });
+      yield* Effect.gen(function* () {
+        yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
+      }).pipe(
+        Effect.provide(nullBotOwnerHarness.layer.pipe(Layer.provide(nullBotOwnerStore.layer))),
+      );
+      expect(nullBotOwnerHarness.open.mock.calls[0]?.[0]?.botSystemPrompt).not.toContain(
+        "Tracked item ID:",
+      );
+
+      // 11. Surface change (e.g. rotated home -> worker) refreshes guidance and persists new surface.
+      const surfaceTurns: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
+      const surfaceStore = makeBotStore({
+        isBot: true,
+        previousState: { ...baseState, surface: "home" },
+      });
+      const surfaceHarness = makeLocalCommandHarness({
+        text: "after rotation",
+        botDelivery: {
+          hasPriorNativeTurn: true,
+          startTurn: (turn) => Effect.sync(() => void surfaceTurns.push(turn)),
+        },
+      });
+      yield* addPriorProviderTurn(surfaceHarness);
+      yield* Effect.gen(function* () {
+        yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
+      }).pipe(Effect.provide(surfaceHarness.layer.pipe(Layer.provide(surfaceStore.layer))));
+      expect(surfaceTurns[0]?.botContextInlineDelivered).toBe(true);
+      expect(surfaceTurns[0]?.message.text).toContain("## How to work here");
+      expect(surfaceStore.recorded[0]?.surface).toBe("worker");
+    }),
 );

@@ -8,7 +8,6 @@ import {
   type ProjectId,
   type BotId,
   type BotUnlinkedAutomationsMode,
-  BotContextSnapshot,
   BotError,
   ScheduledTask,
   ScheduledTaskError,
@@ -70,7 +69,6 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ServerSettings from "../serverSettings.ts";
 import * as BotStore from "../bots/BotStore.ts";
 import * as BotGroupStore from "../bots/BotGroupStore.ts";
-import { formatBotContextWithinLimit } from "../bots/context.ts";
 import { formatBotGroupTaskPrompt } from "../bots/groupContext.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -1049,21 +1047,6 @@ export const layer = Layer.effect(
         .pipe(Effect.mapError((error) => taskError(error.message, { taskId, cause: error })));
     });
 
-    const botTextForTask = Effect.fn("ScheduledTaskService.botTextForTask")(function* (
-      taskId: ScheduledTaskId,
-      botId: NonNullable<ScheduledTask["botId"]>,
-      snapshot: BotContextSnapshot,
-      text: string,
-    ) {
-      const formatted = formatBotContextWithinLimit(snapshot, text, { surface: "automation" });
-      if (formatted === null) {
-        return yield* taskError(new BotError({ reason: "context_too_large", botId }).message, {
-          taskId,
-        });
-      }
-      return formatted.text;
-    });
-
     const groupMembershipFailure = Effect.fn("ScheduledTaskService.groupMembershipFailure")(
       function* (input: {
         readonly taskId: ScheduledTaskId;
@@ -1161,6 +1144,7 @@ export const layer = Layer.effect(
       readonly threadId: ThreadId;
       readonly botId: NonNullable<ScheduledTask["botId"]>;
       readonly contextHash: string;
+      readonly contextSurface?: "automation" | null;
       readonly groupId?: BotGroupId;
       readonly roomId?: BotGroupRoomId;
     }) {
@@ -1169,6 +1153,9 @@ export const layer = Layer.effect(
           threadId: input.threadId,
           botId: input.botId,
           kind: "scheduled",
+          ...(input.contextSurface === null
+            ? {}
+            : { contextSurface: input.contextSurface ?? ("automation" as const) }),
           contextHash: input.contextHash,
           ...(input.groupId === undefined ? {} : { groupId: input.groupId }),
           ...(input.roomId === undefined ? {} : { roomId: input.roomId }),
@@ -1754,8 +1741,8 @@ export const layer = Layer.effect(
           active.threadId === null
             ? yield* Effect.exit(
                 Effect.gen(function* () {
-                  let launchPrompt = promptBase;
                   let contextHash: string | null = null;
+                  let preallocatedThreadId: ThreadId | undefined;
                   if (botId !== null) {
                     const worktreeUnavailable =
                       active.workspaceStrategy.type === "worktree" &&
@@ -1767,29 +1754,77 @@ export const layer = Layer.effect(
                         { taskId: active.id },
                       );
                     }
+                    if (promptBase.length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
+                      return yield* taskError(
+                        new BotError({ reason: "context_too_large", botId }).message,
+                        { taskId: active.id },
+                      );
+                    }
                     const snapshot = yield* botSnapshotForTask(active.id, botId);
-                    launchPrompt = yield* botTextForTask(active.id, botId, snapshot, promptBase);
                     contextHash = snapshot.hash;
                     runContextHash = contextHash;
+                    preallocatedThreadId = ThreadId.make(`thread:${yield* random.uuidV4()}`);
+                    yield* recordBotThread({
+                      threadId: preallocatedThreadId,
+                      botId,
+                      contextHash,
+                      ...groupLink,
+                    });
                   }
-                  const launched = yield* threadLaunch.launch({
-                    commandId,
-                    projectId: active.projectId,
-                    title: active.title,
-                    modelSelection: active.modelSelection,
-                    runtimeMode: active.runtimeMode,
-                    interactionMode: active.interactionMode,
-                    workspaceStrategy: active.workspaceStrategy,
-                    initialMessage: {
-                      messageId,
-                      scheduledTaskId: active.id,
-                      text: launchPrompt,
-                      attachments: [],
-                    },
-                    createdBy: active.createdBy,
-                    creationSource: active.creationSource,
-                  });
-                  if (botId !== null && contextHash !== null) {
+                  const launched = yield* threadLaunch
+                    .launch({
+                      commandId,
+                      ...(preallocatedThreadId === undefined
+                        ? {}
+                        : { threadId: preallocatedThreadId }),
+                      projectId: active.projectId,
+                      title: active.title,
+                      modelSelection: active.modelSelection,
+                      runtimeMode: active.runtimeMode,
+                      interactionMode: active.interactionMode,
+                      workspaceStrategy: active.workspaceStrategy,
+                      initialMessage: {
+                        messageId,
+                        scheduledTaskId: active.id,
+                        text: promptBase,
+                        attachments: [],
+                      },
+                      createdBy: active.createdBy,
+                      creationSource: active.creationSource,
+                    })
+                    .pipe(
+                      Effect.onError(() =>
+                        preallocatedThreadId === undefined
+                          ? Effect.void
+                          : botStore
+                              .removeThreadAssociation(preallocatedThreadId)
+                              .pipe(
+                                Effect.catchCause((cause) =>
+                                  Effect.logWarning(
+                                    "Could not remove pre-registered scheduled task thread association.",
+                                    { botId, threadId: preallocatedThreadId, cause },
+                                  ),
+                                ),
+                              ),
+                      ),
+                    );
+                  if (
+                    botId !== null &&
+                    contextHash !== null &&
+                    launched.threadId !== preallocatedThreadId
+                  ) {
+                    if (preallocatedThreadId !== undefined) {
+                      yield* botStore
+                        .removeThreadAssociation(preallocatedThreadId)
+                        .pipe(
+                          Effect.catchCause((cause) =>
+                            Effect.logWarning(
+                              "Could not remove superseded scheduled task thread association.",
+                              { botId, threadId: preallocatedThreadId, cause },
+                            ),
+                          ),
+                        );
+                    }
                     yield* recordBotThread({
                       threadId: launched.threadId,
                       botId,
@@ -1808,10 +1843,15 @@ export const layer = Layer.effect(
                   // The stored selection only seeds fresh threads. A bound run
                   // follows the thread's current provider, so it passes none.
                   const boundThreadId = ThreadId.make(active.threadId as string);
-                  let sendText = promptBase;
                   let contextHash: string | null = null;
                   let needsAssociationWrite = false;
                   if (botId !== null) {
+                    if (promptBase.length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
+                      return yield* taskError(
+                        new BotError({ reason: "context_too_large", botId }).message,
+                        { taskId: active.id },
+                      );
+                    }
                     const snapshot = yield* botSnapshotForTask(active.id, botId);
                     contextHash = snapshot.hash;
                     runContextHash = contextHash;
@@ -1828,20 +1868,6 @@ export const layer = Layer.effect(
                         { taskId: active.id },
                       );
                     }
-                    const storedHash =
-                      association !== null && association.botId === botId
-                        ? (association.contextHash ?? null)
-                        : null;
-                    const needsContext =
-                      threadMode === "fresh_session" || storedHash !== snapshot.hash;
-                    if (needsContext) {
-                      sendText = yield* botTextForTask(active.id, botId, snapshot, promptBase);
-                    } else if (promptBase.length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
-                      return yield* taskError(
-                        new BotError({ reason: "context_too_large", botId }).message,
-                        { taskId: active.id },
-                      );
-                    }
                     needsAssociationWrite =
                       association === null ||
                       association.botId !== botId ||
@@ -1853,16 +1879,19 @@ export const layer = Layer.effect(
                         association.groupId !== active.groupId ||
                         (association.roomId ?? null) !== (active.roomId ?? null);
                     }
+                    if (needsAssociationWrite) {
+                      yield* recordBotThread({
+                        threadId: boundThreadId,
+                        botId,
+                        contextHash,
+                        ...(association === null || association.contextSurface == null
+                          ? { contextSurface: "automation" as const }
+                          : { contextSurface: null }),
+                        ...groupLink,
+                      });
+                    }
                   }
-                  yield* sendBound(boundThreadId, active.projectId, 2, sendText);
-                  if (botId !== null && contextHash !== null && needsAssociationWrite) {
-                    yield* recordBotThread({
-                      threadId: boundThreadId,
-                      botId,
-                      contextHash,
-                      ...groupLink,
-                    });
-                  }
+                  yield* sendBound(boundThreadId, active.projectId, 2, promptBase);
                   return boundThreadId;
                 }),
               );

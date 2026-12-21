@@ -1697,6 +1697,10 @@ it.effect(
                     contextHash: input.contextHash ?? "",
                   });
                 }),
+              removeThreadAssociation: (threadId) =>
+                Effect.sync(() => {
+                  associations.delete(threadId);
+                }),
               recordRun: (input) =>
                 Effect.sync(() => {
                   recordedRuns.push(input);
@@ -1727,11 +1731,7 @@ it.effect(
         yield* service.runNow({ id: launchTask.task.id });
         assert.lengthOf(launches, 1);
         const launchInput = launches[0] as { initialMessage: { text: string } };
-        assert.include(launchInput.initialMessage.text, "# Bot Context");
-        assert.include(launchInput.initialMessage.text, "## How to work here");
-        assert.include(launchInput.initialMessage.text, "Stay careful.");
-        assert.include(launchInput.initialMessage.text, "Prod is fragile.");
-        assert.isTrue(launchInput.initialMessage.text.endsWith("## User message\nfirst prompt"));
+        assert.equal(launchInput.initialMessage.text, "first prompt");
         assert.deepEqual(associations.get(launched), {
           botId: bot.id,
           kind: "scheduled",
@@ -1765,9 +1765,7 @@ it.effect(
         yield* service.runNow({ id: bound.task.id });
         const changed = sends.at(-1);
         assert.equal(changed?.threadId, launched);
-        assert.include(changed?.text ?? "", "# Bot Context");
-        assert.include(changed?.text ?? "", "Stay extra careful.");
-        assert.isTrue(changed?.text.endsWith("## User message\nsecond prompt"));
+        assert.equal(changed?.text, "second prompt");
         assert.equal(associations.get(launched)?.contextHash, "hash:2");
 
         const settings = yield* ServerSettings.ServerSettingsService;
@@ -1839,6 +1837,10 @@ it.effect(
                     contextHash: input.contextHash ?? "",
                   });
                 }),
+              removeThreadAssociation: (threadId) =>
+                Effect.sync(() => {
+                  associations.delete(threadId);
+                }),
               recordRun: (input) =>
                 Effect.sync(() => {
                   recordedRuns.push(input);
@@ -1870,12 +1872,9 @@ it.effect(
         const longRun = yield* service.runNow({ id: launchTask.task.id });
         assert.equal(longRun.threadId, launched);
         assert.lengthOf(launches, 1);
-        const text = launches[0]!.initialMessage.text;
-        assert.isTrue(text.length <= 120_000);
-        assert.include(text, "[… bot context truncated]");
-        assert.isTrue(text.endsWith(`## User message\n${longPrompt}`));
+        assert.equal(launches[0]!.initialMessage.text, longPrompt);
 
-        const tooLongPrompt = "q".repeat(120_000);
+        const tooLongPrompt = "q".repeat(120_001);
         const oversized = yield* service.upsert({
           id: ScheduledTaskId.make("task:bot-too-long"),
           title: "Too long",
@@ -2293,6 +2292,13 @@ it.effect(
                 Effect.sync(() => {
                   recordAssociations.push(input as unknown as Record<string, unknown>);
                 }).pipe(Effect.asVoid),
+              removeThreadAssociation: (threadId) =>
+                Effect.sync(() => {
+                  const index = recordAssociations.findIndex(
+                    (entry) => entry.threadId === threadId,
+                  );
+                  if (index >= 0) recordAssociations.splice(index, 1);
+                }),
               recordRun: (input) =>
                 Effect.sync(() => {
                   recordedRuns.push(input);
@@ -2434,6 +2440,7 @@ it.effect(
           threadId: launched[0]?.threadId,
           botId: alpha.id,
           kind: "scheduled",
+          contextSurface: "automation",
           contextHash: "hash:1",
           groupId,
           roomId,
@@ -2535,6 +2542,7 @@ it.effect(
               contextSnapshot: () => Effect.succeed(testSnapshot(alpha)),
               findThreadAssociation: () => Effect.succeed(null),
               recordThreadAssociation: () => Effect.void,
+              removeThreadAssociation: () => Effect.void,
               recordRun: (input) =>
                 Effect.gen(function* () {
                   recordedRuns.push(input);
@@ -2686,6 +2694,7 @@ it.effect(
               contextSnapshot: () => Effect.succeed(testSnapshot(alpha)),
               findThreadAssociation: () => Effect.succeed(null),
               recordThreadAssociation: () => Effect.void,
+              removeThreadAssociation: () => Effect.void,
               recordRun: (input) =>
                 Effect.gen(function* () {
                   recordedRuns.push(input);

@@ -4,6 +4,8 @@ import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts"
 import {
   T3_MCP_BEARER_ENV,
   T3_MCP_URL_ENV,
+  T3_PI_BOT_SYSTEM_PROMPT_FILE_ENV,
+  T3_PI_ORCHESTRATION_PROFILE_ENV,
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
 } from "./mcpExtensionSource.ts";
@@ -95,6 +97,47 @@ describe("pi T3 MCP injection", () => {
       permissionOnly.env[T3_PI_MCP_EXTENSION_PATH_ENV],
       "/tmp/cache/pi-t3-mcp-extension.ts",
     );
+    assert.isUndefined(permissionOnly.env[T3_PI_ORCHESTRATION_PROFILE_ENV]);
+
+    const botHomeLaunch = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: {},
+      mcpSession,
+      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+      orchestrationProfile: "bot_home",
+    });
+    assert.equal(botHomeLaunch.env[T3_PI_ORCHESTRATION_PROFILE_ENV], "bot_home");
+
+    const defaultStripsInherited = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: { [T3_PI_ORCHESTRATION_PROFILE_ENV]: "bot_home" },
+      mcpSession,
+      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+      orchestrationProfile: "default",
+    });
+    assert.isUndefined(defaultStripsInherited.env[T3_PI_ORCHESTRATION_PROFILE_ENV]);
+
+    const botPromptLaunch = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: {},
+      mcpSession,
+      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+      botSystemPromptFile: "/tmp/t3-pi-bot-prompt-123.md",
+    });
+    assert.equal(
+      botPromptLaunch.env[T3_PI_BOT_SYSTEM_PROMPT_FILE_ENV],
+      "/tmp/t3-pi-bot-prompt-123.md",
+    );
+
+    const stripsBotPromptEnv = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: { [T3_PI_BOT_SYSTEM_PROMPT_FILE_ENV]: "/tmp/stale.md" },
+      mcpSession,
+      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+      disableExtensions: true,
+      botSystemPromptFile: "/tmp/ignored.md",
+    });
+    assert.isUndefined(stripsBotPromptEnv.env[T3_PI_BOT_SYSTEM_PROMPT_FILE_ENV]);
   });
 
   it("forces tools and user extensions off for unattended text generation", () => {

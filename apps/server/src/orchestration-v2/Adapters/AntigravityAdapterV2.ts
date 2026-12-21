@@ -156,7 +156,10 @@ export function makeAntigravityAcpAdapterFlavor(
           options.makeRuntime({
             ...input,
             clientFileReads: true,
-            sessionSystemPromptAppend: PULL_REQUEST_LINKING_INSTRUCTIONS,
+            sessionSystemPromptAppend:
+              input.botSystemPrompt !== undefined && input.botSystemPrompt.length > 0
+                ? `${PULL_REQUEST_LINKING_INSTRUCTIONS}\n\n${input.botSystemPrompt}`
+                : PULL_REQUEST_LINKING_INSTRUCTIONS,
           }),
         )
         .pipe(Effect.provideService(Scope.Scope, scope));
@@ -222,6 +225,8 @@ export function makeAntigravityAcpAdapterFlavor(
     // Agents that advertise HTTP MCP skip the stdio bridge process; others keep stdio.
     mcpOverHttp: true,
     sessionCarriesPullRequestLinking: antigravityAppendsSystemPrompt,
+    sessionCarriesBotSystemPrompt: (initializeResult) =>
+      antigravityAppendsSystemPrompt(initializeResult),
     makeRuntime,
     buildAttachmentPrompt: ({ text, attachments, resolveAttachmentPath, promptCapabilities }) =>
       buildAntigravityPrompt({

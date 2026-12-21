@@ -59,6 +59,7 @@ import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type { T3OrchestrationProfile } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import {
   endOrphanedNativeSubagent,
@@ -232,6 +233,8 @@ export interface ProviderSessionManagerV2Shape {
     readonly resumeFromSession?: OrchestrationV2ProviderSession;
     readonly initialNativeThreadId?: string;
     readonly initialProviderItemIdentityVersion?: 2;
+    readonly orchestrationProfile?: T3OrchestrationProfile;
+    readonly botSystemPrompt?: string;
   }) => Effect.Effect<
     ProviderAdapter.ProviderAdapterV2SessionRuntime,
     ProviderSessionManagerV2Error
@@ -3100,6 +3103,12 @@ export const layerWithOptions = (
                           initialProviderItemIdentityVersion:
                             input.initialProviderItemIdentityVersion,
                         }),
+                    ...(input.orchestrationProfile === undefined
+                      ? {}
+                      : { orchestrationProfile: input.orchestrationProfile }),
+                    ...(input.botSystemPrompt === undefined
+                      ? {}
+                      : { botSystemPrompt: input.botSystemPrompt }),
                   }),
                 )
                 .pipe(

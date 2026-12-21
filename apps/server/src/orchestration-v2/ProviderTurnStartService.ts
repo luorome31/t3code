@@ -2,6 +2,10 @@ import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
+  type BotContextSnapshot,
+  type BotContextSurface,
+  type BotItemId,
+  type BotThreadAssociation,
   CommandId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   latestProviderTurnForAttempt,
@@ -32,6 +36,17 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
+import * as BotStore from "../bots/BotStore.ts";
+import {
+  computeBotContextFingerprints,
+  formatBotCompactionRefresh,
+  formatBotContextDelta,
+  formatBotSystemPrompt,
+  resolveBotContextSurface,
+  type BotContextCoveredProject,
+  type BotContextFingerprints,
+} from "../bots/context.ts";
+import { resolveCoveredProjects } from "../bots/coveredProjects.ts";
 import * as ServerConfig from "../config.ts";
 import {
   CLAUDE_PROVIDER,
@@ -60,6 +75,7 @@ import {
 } from "@t3tools/provider-core/server/handoffBudget";
 import { deliverContextHandoffs, withInlineContext } from "./ContextHandoffDelivery.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type { T3OrchestrationProfile } from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
@@ -285,6 +301,254 @@ export const layer: Layer.Layer<
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+    const botStore = yield* Effect.serviceOption(BotStore.BotStore);
+
+    interface LoadedBotTurnContext {
+      readonly association: BotThreadAssociation;
+      readonly orchestrationProfile: T3OrchestrationProfile;
+      readonly data: {
+        readonly snapshot: BotContextSnapshot;
+        readonly surface: BotContextSurface;
+        readonly coveredProjects?: ReadonlyArray<BotContextCoveredProject>;
+        readonly itemId?: BotItemId;
+        readonly fingerprints: BotContextFingerprints;
+        readonly botSystemPrompt: string;
+        readonly previousState: BotStore.BotThreadContextDeliveryState | null;
+        readonly latestCompactionKey: string | null;
+      } | null;
+    }
+
+    interface BotTurnContextPlan {
+      readonly orchestrationProfile: T3OrchestrationProfile;
+      readonly botSystemPrompt: string | undefined;
+      readonly inlineContext: string;
+      readonly hasCommitDelivery: boolean;
+      readonly commitDelivery: Effect.Effect<void>;
+    }
+
+    const EMPTY_BOT_TURN_CONTEXT_PLAN: BotTurnContextPlan = {
+      orchestrationProfile: "default",
+      botSystemPrompt: undefined,
+      inlineContext: "",
+      hasCommitDelivery: false,
+      commitDelivery: Effect.void,
+    };
+
+    const loadBotTurnContext = (threadId: ThreadId): Effect.Effect<LoadedBotTurnContext | null> => {
+      if (Option.isNone(botStore)) return Effect.succeed(null);
+      return Effect.suspend(() => botStore.value.findThreadAssociation(threadId)).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Failed to look up bot thread association", { threadId, cause }).pipe(
+            Effect.as(null),
+          ),
+        ),
+        Effect.flatMap((association) => {
+          if (association === null) return Effect.succeed(null);
+          const orchestrationProfile: T3OrchestrationProfile =
+            association.kind === "home" ? "bot_home" : "default";
+          const loadData = Effect.gen(function* () {
+            const bot = yield* Effect.suspend(() => botStore.value.find(association.botId));
+            if (bot === null) return null;
+            const [snapshot, previousState, latestCompactionKey] = yield* Effect.all([
+              Effect.suspend(() => botStore.value.contextSnapshot(association.botId)),
+              Effect.suspend(() => botStore.value.getThreadContextState(threadId)).pipe(
+                Effect.catchCause(() => Effect.succeed(null)),
+              ),
+              Effect.suspend(() => projectionStore.getLatestCompletedCompactionKey(threadId)).pipe(
+                Effect.catchCause(() => Effect.succeed(null)),
+              ),
+            ]);
+            const surface = resolveBotContextSurface(association);
+            const trackedItemId =
+              surface === "worker" || surface === "mention"
+                ? yield* Effect.suspend(() =>
+                    botStore.value.latestRunOwnerForThread(threadId),
+                  ).pipe(
+                    Effect.map((owner) =>
+                      owner !== null && owner.botId === association.botId
+                        ? (owner.itemId ?? undefined)
+                        : undefined,
+                    ),
+                    Effect.catchCause(() => Effect.undefined),
+                  )
+                : undefined;
+            const coveredProjects =
+              surface === "home"
+                ? yield* resolveCoveredProjects(bot).pipe(
+                    Effect.provideService(ProjectService.ProjectService, projects),
+                    Effect.provideService(Path.Path, path),
+                  )
+                : undefined;
+            const fingerprints = computeBotContextFingerprints(
+              snapshot,
+              coveredProjects,
+              trackedItemId,
+            );
+            const botSystemPrompt = formatBotSystemPrompt(snapshot, {
+              surface,
+              ...(coveredProjects === undefined ? {} : { coveredProjects }),
+              ...(trackedItemId === undefined ? {} : { itemId: trackedItemId }),
+            }).text;
+            return {
+              snapshot,
+              surface,
+              ...(coveredProjects === undefined ? {} : { coveredProjects }),
+              ...(trackedItemId === undefined ? {} : { itemId: trackedItemId }),
+              fingerprints,
+              botSystemPrompt,
+              previousState,
+              latestCompactionKey,
+            };
+          }).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Failed to load bot turn context", {
+                threadId,
+                botId: association.botId,
+                cause,
+              }).pipe(Effect.as(null)),
+            ),
+          );
+          return loadData.pipe(
+            Effect.map((data): LoadedBotTurnContext => ({
+              association,
+              orchestrationProfile,
+              data,
+            })),
+          );
+        }),
+      );
+    };
+
+    const NATIVE_BOT_SYSTEM_PROMPT_DRIVERS = new Set(["claudeAgent", "codex", "opencode", "pi"]);
+
+    const resolveBotTurnContextPlan = (input: {
+      readonly loaded: LoadedBotTurnContext | null;
+      readonly threadId: ThreadId;
+      readonly providerThreadId: string;
+      readonly nativeThreadHasTurns: boolean;
+      readonly freshContext: boolean;
+      readonly deferInline: boolean;
+      readonly compact: boolean;
+      readonly driver: string;
+    }): BotTurnContextPlan => {
+      const { loaded } = input;
+      if (loaded === null) return EMPTY_BOT_TURN_CONTEXT_PLAN;
+      if (loaded.data === null || Option.isNone(botStore)) {
+        return {
+          ...EMPTY_BOT_TURN_CONTEXT_PLAN,
+          orchestrationProfile: loaded.orchestrationProfile,
+        };
+      }
+      const {
+        snapshot,
+        surface,
+        coveredProjects,
+        itemId,
+        fingerprints,
+        botSystemPrompt,
+        previousState,
+        latestCompactionKey,
+      } = loaded.data;
+      const isFreshOrSwitchedSession =
+        !input.nativeThreadHasTurns ||
+        input.freshContext ||
+        (previousState !== null &&
+          previousState.providerThreadId !== null &&
+          previousState.providerThreadId !== input.providerThreadId);
+      const isLegacyPreUpgrade = previousState === null && input.nativeThreadHasTurns;
+      const isPostCompaction =
+        latestCompactionKey !== null &&
+        previousState !== null &&
+        latestCompactionKey !== previousState.lastCompactionKey;
+      const isSurfaceChanged = previousState !== null && previousState.surface !== surface;
+
+      let inlineContext = "";
+      let needsCommit = false;
+      if (isFreshOrSwitchedSession) {
+        inlineContext = "";
+        needsCommit =
+          !input.deferInline ||
+          (!input.compact && NATIVE_BOT_SYSTEM_PROMPT_DRIVERS.has(input.driver));
+      } else if (isLegacyPreUpgrade || isPostCompaction || isSurfaceChanged) {
+        if (!input.deferInline) {
+          inlineContext = formatBotCompactionRefresh({
+            snapshot,
+            surface,
+            ...(coveredProjects === undefined ? {} : { coveredProjects }),
+            ...(itemId === undefined ? {} : { itemId }),
+          });
+          needsCommit = true;
+        }
+      } else if (previousState !== null) {
+        const delta = formatBotContextDelta({
+          snapshot,
+          previous: previousState,
+          current: fingerprints,
+          surface,
+          ...(coveredProjects === undefined ? {} : { coveredProjects }),
+          ...(itemId === undefined ? {} : { itemId }),
+        });
+        if (delta !== null) {
+          if (!input.deferInline) {
+            inlineContext = delta;
+            needsCommit = true;
+          }
+        } else if (
+          !input.deferInline &&
+          (previousState.contextHash !== snapshot.hash ||
+            previousState.memoryHash !== fingerprints.memoryHash ||
+            previousState.providerThreadId !== input.providerThreadId ||
+            previousState.lastCompactionKey !==
+              (latestCompactionKey ?? previousState.lastCompactionKey))
+        ) {
+          needsCommit = true;
+        }
+      }
+
+      const nextState: BotStore.BotThreadContextDeliveryState = {
+        version: 1,
+        contextHash: snapshot.hash,
+        providerThreadId: input.providerThreadId,
+        surface,
+        identityHash: fingerprints.identityHash,
+        soulRevision: fingerprints.soulRevision,
+        soulHash: fingerprints.soulHash,
+        memoryRevision: fingerprints.memoryRevision,
+        memoryHash: fingerprints.memoryHash,
+        memoryLoadedText: fingerprints.memoryLoadedText,
+        skillsRevision: fingerprints.skillsRevision,
+        skillsManifestHash: fingerprints.skillsManifestHash,
+        lastCompactionKey: latestCompactionKey ?? previousState?.lastCompactionKey ?? null,
+        deliveredViaSystemPrompt: true,
+      };
+      const commitDelivery = needsCommit
+        ? Effect.suspend(() =>
+            botStore.value.recordThreadContextState({
+              threadId: input.threadId,
+              botId: loaded.association.botId,
+              contextHash: snapshot.hash,
+              contextState: nextState,
+              contextSurface: surface,
+            }),
+          ).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Failed to record accepted bot context delivery state", {
+                threadId: input.threadId,
+                botId: loaded.association.botId,
+                cause,
+              }),
+            ),
+          )
+        : Effect.void;
+
+      return {
+        orchestrationProfile: loaded.orchestrationProfile,
+        botSystemPrompt,
+        inlineContext,
+        hasCommitDelivery: needsCommit,
+        commitDelivery,
+      };
+    };
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -935,12 +1199,17 @@ export const layer: Layer.Layer<
         brokenNativeThread &&
         providerThread.nativeThreadRef !== null &&
         !(yield* providerSessions.isLive(providerSessionId));
+      const botContext = yield* loadBotTurnContext(projection.thread.id);
+      const orchestrationProfile = botContext?.orchestrationProfile ?? "default";
+      const botSystemPrompt = botContext?.data?.botSystemPrompt;
       const sessionResult = yield* Effect.result(
         providerSessions.open({
           threadId: projection.thread.id,
           providerSessionId,
           modelSelection: run.modelSelection,
           runtimePolicy: resolvedRuntimePolicy,
+          orchestrationProfile,
+          ...(botSystemPrompt === undefined ? {} : { botSystemPrompt }),
           ...(existingSessionProjection === undefined
             ? {}
             : { resumeFromSession: existingSessionProjection }),
@@ -1966,6 +2235,24 @@ export const layer: Layer.Layer<
           ],
         });
       });
+      const nativeThreadHasTurns =
+        nativeInputRunIds.size > 0 ||
+        (legacyInputRunIds.size > 0 &&
+          sameNativeThread &&
+          !acceptedAttempts.some((source) => source.nativeThreadId !== undefined));
+      const isNativeSlashCommand = userText.trimStart().startsWith("/");
+      const isCompactTurn = isCompactionCommandMessage(providerMessage);
+      const botTurnPlan = resolveBotTurnContextPlan({
+        loaded: botContext,
+        threadId: projection.thread.id,
+        providerThreadId:
+          runningProviderThread.nativeThreadRef?.nativeId ?? runningProviderThread.id,
+        nativeThreadHasTurns,
+        freshContext: run.freshContext === true,
+        deferInline: isCompactTurn || goalCommand || isNativeSlashCommand,
+        compact: isCompactTurn,
+        driver: session.driver,
+      });
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const delivery = yield* deliverContextHandoffs({
@@ -1987,12 +2274,14 @@ export const layer: Layer.Layer<
           });
           if (!(yield* isCurrentAttemptInStatus("running"))) return;
           const start = compact ? session.compactThread! : session.startTurn;
+          const deferBotInline = compact || goalCommand || isNativeSlashCommand;
+          const botInlineContext = deferBotInline ? "" : botTurnPlan.inlineContext;
           // Like history, the side chat context waits for a turn that sends a prompt.
           const sideChatContext =
             sideChatHandoff === undefined || compact || goalCommand
               ? ""
               : sideChatHandoff.summaryText;
-          const context = [delivery.context, sideChatContext, restartNote]
+          const context = [delivery.context, sideChatContext, botInlineContext, restartNote]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -2027,6 +2316,7 @@ export const layer: Layer.Layer<
                   ...(text === userText
                     ? {}
                     : { inlineContextLength: text.length - userText.length }),
+                  ...(botInlineContext !== "" ? { botContextInlineDelivered: true } : {}),
                 });
           yield* operation.pipe(
             // Clear pending handoff markers for refused prompts so the next turn retains the native session.
@@ -2056,6 +2346,11 @@ export const layer: Layer.Layer<
                       delivery: { nativeThreadId, status: "inline" as const, itemIds: [] },
                     }),
                   ]),
+              ...(botTurnPlan.hasCommitDelivery &&
+              (!deferBotInline ||
+                (NATIVE_BOT_SYSTEM_PROMPT_DRIVERS.has(session.driver) && !compact))
+                ? [botTurnPlan.commitDelivery]
+                : []),
             ],
             (record) =>
               record.pipe(
@@ -2087,7 +2382,9 @@ export const layer: Layer.Layer<
         retryHandoff.attachments.length === 0 &&
         sideChatHandoff === undefined &&
         restartNote === "" &&
-        !noteContinuation
+        !noteContinuation &&
+        botTurnPlan.inlineContext === "" &&
+        !botTurnPlan.hasCommitDelivery
           ? session
           : makeDeliverySession(session, startWithHandoffs);
       return runExecution.startRootRun({
@@ -2117,11 +2414,7 @@ export const layer: Layer.Layer<
               .map((turn) => turn.ordinal),
           ) + 1,
         resume: manualResume && unsentResumeMessage === undefined,
-        nativeThreadHasTurns:
-          nativeInputRunIds.size > 0 ||
-          (legacyInputRunIds.size > 0 &&
-            sameNativeThread &&
-            !acceptedAttempts.some((source) => source.nativeThreadId !== undefined)),
+        nativeThreadHasTurns,
         shouldStartProviderTurn: runControls.shouldStartProviderTurn,
         shouldFinalizeRun: runControls.shouldFinalizeRun,
         hasUnpairedRunInterruptRequest: runControls.hasUnpairedRunInterruptRequest,
@@ -2143,6 +2436,10 @@ export const layer: Layer.Layer<
         },
         modelSelection: run.modelSelection,
         runtimePolicy: resolvedRuntimePolicy,
+        orchestrationProfile,
+        ...(botTurnPlan.botSystemPrompt === undefined
+          ? {}
+          : { botSystemPrompt: botTurnPlan.botSystemPrompt }),
       });
     });
 

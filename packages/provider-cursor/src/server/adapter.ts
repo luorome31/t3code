@@ -60,7 +60,10 @@ import {
   rewriteCursorSkillMentions,
 } from "./skills.ts";
 import { cursorWorkspaceMcpServers } from "./workspaceMcpServers.ts";
-import { t3OrchestrationPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  t3OrchestrationPrompt,
+  type T3OrchestrationProfile,
+} from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
@@ -1064,7 +1067,9 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
         const told = yield* Ref.make<{
           readonly agent: string;
           readonly orchestration: boolean;
+          readonly botContext: boolean;
           readonly device: boolean;
+          readonly orchestrationProfile: T3OrchestrationProfile;
         } | null>(null);
         // Cursor drops a run cancelled before its first checkpoint, so the next message carries its prompt.
         const interruptedPrompt = yield* Ref.make<{
@@ -2635,13 +2640,25 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
           mcpServers: Record<string, McpServerConfig> | undefined,
           hasDeviceTools: boolean,
-          delivered: { readonly orchestration: boolean; readonly device: boolean },
+          delivered: {
+            readonly orchestration: boolean;
+            readonly botContext: boolean;
+            readonly device: boolean;
+          },
           interrupted: string | undefined,
         ) {
           const rawText = turnInput.message.text;
           if (rawText.trim() === "/compress" && turnInput.message.attachments.length === 0) {
             return { message: "/compress", prompt: undefined };
           }
+          const includeBotSystemPrompt =
+            turnInput.botSystemPrompt !== undefined &&
+            turnInput.botSystemPrompt.length > 0 &&
+            turnInput.botContextInlineDelivered !== true &&
+            !rawText.trimStart().startsWith("/") &&
+            !delivered.orchestration &&
+            !delivered.botContext &&
+            !turnInput.nativeThreadHasTurns;
           const newText = t3OrchestrationPrompt({
             prompt: yield* providerMessageTextWithAttachmentPaths({
               text: yield* resolveCursorSkillText(
@@ -2656,6 +2673,10 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             hasDeviceTools,
             orchestrationDelivered: delivered.orchestration,
             deviceInstructionsDelivered: delivered.device,
+            ...(turnInput.orchestrationProfile === undefined
+              ? {}
+              : { orchestrationProfile: turnInput.orchestrationProfile }),
+            ...(includeBotSystemPrompt ? { botSystemPrompt: turnInput.botSystemPrompt! } : {}),
           });
           const userText =
             interrupted === undefined
@@ -2726,13 +2747,19 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             const mcpServers = cursorMcpServers(mcpSession);
             const hasDeviceTools =
               mcpServers !== undefined && mcpSession?.capabilities?.has("device") === true;
+            const profile = turnInput.orchestrationProfile ?? "default";
             const known = yield* Ref.get(told);
             // A conversation this process has not sent to was told on its first run.
             const delivered =
               known?.agent === agent.nativeThreadId
-                ? known
+                ? {
+                    orchestration: known.orchestration && known.orchestrationProfile === profile,
+                    botContext: known.botContext,
+                    device: known.device,
+                  }
                 : {
                     orchestration: turnInput.nativeThreadHasTurns ?? turnInput.runOrdinal > 1,
+                    botContext: turnInput.nativeThreadHasTurns ?? turnInput.runOrdinal > 1,
                     device: false,
                   };
             const interrupted = yield* Ref.get(interruptedPrompt);
@@ -2810,10 +2837,18 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               .pipe(Effect.mapError(classifyCursorModelRejection(turnInput.modelSelection)));
             // A resume sends no new instructions, and a native one still continues the stopped request.
             if (resume === undefined) {
+              const botContextSent =
+                !compacted &&
+                !turnInput.message.text.trimStart().startsWith("/") &&
+                turnInput.botSystemPrompt !== undefined &&
+                turnInput.botSystemPrompt.length > 0 &&
+                turnInput.botContextInlineDelivered !== true;
               yield* Ref.set(told, {
                 agent: agent.nativeThreadId,
                 orchestration: !compacted && (delivered.orchestration || mcpServers !== undefined),
+                botContext: !compacted && (delivered.botContext || botContextSent),
                 device: !compacted && hasDeviceTools,
+                orchestrationProfile: profile,
               });
             }
             if (!compacted && resume !== "native") {
@@ -3280,7 +3315,13 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               // The kept turns may predate a compaction, so the instructions are sent again.
               const forgetConversation = (agent: string) =>
                 Effect.all([
-                  Ref.set(told, { agent, orchestration: false, device: false }),
+                  Ref.set(told, {
+                    agent,
+                    orchestration: false,
+                    botContext: false,
+                    device: false,
+                    orchestrationProfile: "default" as const,
+                  }),
                   Ref.set(interruptedPrompt, null),
                   Ref.set(resumedAgent, null),
                 ]);

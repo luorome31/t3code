@@ -2350,6 +2350,7 @@ it.effect(
         const roomId = BotGroupRoomId.make("room-visibility");
         const normalThreadId = ThreadId.make("thread-normal-vis");
         const homeBotThreadId = ThreadId.make("thread-bot-home-vis");
+        const workerBotThreadId = ThreadId.make("thread-bot-worker-vis");
         const groupScheduledThreadId = ThreadId.make("thread-bot-group-sched-vis");
         const groupRoomThreadId = ThreadId.make("thread-bot-group-room-vis");
         const errorThreadId = ThreadId.make("thread-bot-error-vis");
@@ -2381,7 +2382,10 @@ it.effect(
           ["normalDeferred", threadScopeFor("normalDeferred", normalThreadId)],
           ["botHome", threadScopeFor("botHome", homeBotThreadId)],
           ["botHomeDeferred", threadScopeFor("botHomeDeferred", homeBotThreadId)],
+          ["botWorker", threadScopeFor("botWorker", workerBotThreadId)],
+          ["botWorkerDeferred", threadScopeFor("botWorkerDeferred", workerBotThreadId)],
           ["groupSched", threadScopeFor("groupSched", groupScheduledThreadId)],
+          ["groupSchedDeferred", threadScopeFor("groupSchedDeferred", groupScheduledThreadId)],
           ["groupRoom", threadScopeFor("groupRoom", groupRoomThreadId)],
           ["groupRoomDeferred", threadScopeFor("groupRoomDeferred", groupRoomThreadId)],
           ["storeError", threadScopeFor("storeError", errorThreadId)],
@@ -2408,6 +2412,10 @@ it.effect(
           readTool("bot_get", "Gets a bot."),
           writeTool("bot_create", "Creates a bot."),
           writeTool("bot_send", "Sends to a bot."),
+          writeTool("bot_dispatch_work", "Dispatches a bot worker task.").annotate(
+            McpSchema.EnabledWhen,
+            McpInvocationContext.hiddenFromOutsideClients,
+          ),
           writeTool("bot_memory_append", "Appends bot memory.").annotate(
             McpSchema.EnabledWhen,
             McpInvocationContext.hiddenFromOutsideClients,
@@ -2432,6 +2440,14 @@ it.effect(
                 botId,
                 threadId: id,
                 kind: "home" as const,
+                updatedAt: "2026-01-01T00:00:00.000Z",
+              });
+            }
+            if (id === workerBotThreadId) {
+              return Effect.succeed({
+                botId,
+                threadId: id,
+                kind: "worker" as const,
                 updatedAt: "2026-01-01T00:00:00.000Z",
               });
             }
@@ -2471,6 +2487,7 @@ it.effect(
                 bot_get: ok,
                 bot_create: ok,
                 bot_send: ok,
+                bot_dispatch_work: ok,
                 bot_memory_append: ok,
                 bot_item_list: ok,
                 bot_import_inspect: ok,
@@ -2585,7 +2602,10 @@ it.effect(
         const normalDeferred = yield* session("normalDeferred", true);
         const botHome = yield* session("botHome");
         const botHomeDeferred = yield* session("botHomeDeferred", true);
+        const botWorker = yield* session("botWorker");
+        const botWorkerDeferred = yield* session("botWorkerDeferred", true);
         const groupSched = yield* session("groupSched");
+        const groupSchedDeferred = yield* session("groupSchedDeferred", true);
         const groupRoom = yield* session("groupRoom");
         const groupRoomDeferred = yield* session("groupRoomDeferred", true);
         const storeError = yield* session("storeError");
@@ -2601,16 +2621,19 @@ it.effect(
           "t3_thread_list",
           "t3_thread_send",
         ]);
+        expect(yield* normalDeferred.listed).toEqual(["tool_search"]);
         expect(yield* normalDeferred.search("bot")).toEqual([
           "bot_create",
           "bot_get",
           "bot_list",
           "bot_send",
         ]);
+        expect(yield* normalDeferred.search("dispatch")).toEqual([]);
         expect((yield* normal.call("bot_item_list")).structuredContent).toEqual({ ok: true });
 
-        // Non-group bot thread hides bot_create, human-only tools, and all bot_group_* tools.
+        // Bot Home thread sees bot_dispatch_work (even directly when deferred) and hides bot_create, human-only, and bot_group_* tools.
         expect(yield* botHome.listed).toEqual([
+          "bot_dispatch_work",
           "bot_get",
           "bot_item_list",
           "bot_list",
@@ -2619,10 +2642,24 @@ it.effect(
           "t3_thread_list",
           "t3_thread_send",
         ]);
+        expect(yield* botHomeDeferred.listed).toEqual(["bot_dispatch_work", "tool_search"]);
         expect(yield* botHomeDeferred.search("group")).toEqual([]);
         expect(yield* botHomeDeferred.search("import")).toEqual([]);
 
-        // Group threads: room sees bot_group_mention, group-level scheduled thread does not.
+        // Non-home bot worker thread never sees bot_dispatch_work (direct or via tool_search).
+        expect(yield* botWorker.listed).toEqual([
+          "bot_get",
+          "bot_item_list",
+          "bot_list",
+          "bot_memory_append",
+          "bot_send",
+          "t3_thread_list",
+          "t3_thread_send",
+        ]);
+        expect(yield* botWorkerDeferred.listed).toEqual(["tool_search"]);
+        expect(yield* botWorkerDeferred.search("dispatch")).toEqual([]);
+
+        // Group threads: room sees bot_group_mention, group-level scheduled thread does not; neither sees bot_dispatch_work.
         expect(yield* groupSched.listed).toEqual([
           "bot_get",
           "bot_group_list",
@@ -2633,6 +2670,8 @@ it.effect(
           "t3_thread_list",
           "t3_thread_send",
         ]);
+        expect(yield* groupSchedDeferred.listed).toEqual(["tool_search"]);
+        expect(yield* groupSchedDeferred.search("dispatch")).toEqual([]);
         expect(yield* groupRoom.listed).toEqual([
           "bot_get",
           "bot_group_list",
@@ -2644,10 +2683,12 @@ it.effect(
           "t3_thread_list",
           "t3_thread_send",
         ]);
+        expect(yield* groupRoomDeferred.listed).toEqual(["tool_search"]);
         expect(yield* groupRoomDeferred.search("group")).toEqual([
           "bot_group_list",
           "bot_group_mention",
         ]);
+        expect(yield* groupRoomDeferred.search("dispatch")).toEqual([]);
 
         // Outside client sees human-only bot tools, never thread-bound EnabledWhen tools.
         expect(yield* outside.listed).toEqual([
@@ -2665,7 +2706,9 @@ it.effect(
 
         // BotStore error fails closed: hides all bot_* tools and non-bot writes.
         expect(yield* storeError.listed).toEqual(["t3_thread_list"]);
+        expect(yield* storeErrorDeferred.listed).toEqual(["tool_search"]);
         expect(yield* storeErrorDeferred.search("bot")).toEqual([]);
+        expect(yield* storeErrorDeferred.search("dispatch")).toEqual([]);
         expect(yield* storeErrorDeferred.search("thread")).toEqual(["t3_thread_list"]);
 
         // Turning botsEnabled off immediately hides all bot_* tools from every caller.
@@ -2673,7 +2716,9 @@ it.effect(
         expect(yield* normal.listed).toEqual(["t3_thread_list", "t3_thread_send"]);
         expect(yield* normalDeferred.search("bot")).toEqual([]);
         expect(yield* botHome.listed).toEqual(["t3_thread_list", "t3_thread_send"]);
+        expect(yield* botHomeDeferred.listed).toEqual(["tool_search"]);
         expect(yield* botHomeDeferred.search("bot")).toEqual([]);
+        expect(yield* botHomeDeferred.search("dispatch")).toEqual([]);
         expect(yield* groupRoom.listed).toEqual(["t3_thread_list", "t3_thread_send"]);
         expect(yield* groupRoomDeferred.search("bot")).toEqual([]);
         expect(yield* outside.listed).toEqual(["t3_thread_list", "t3_thread_send"]);

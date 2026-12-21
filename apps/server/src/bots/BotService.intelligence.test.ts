@@ -442,7 +442,7 @@ it.effect(
       assert.equal(convertedThread.threadId, convertedThreadId);
       assert.equal(convertedThread.runId, RunId.make("run:converted-1"));
       assert.lengthOf(launches, 1);
-      assert.include(launches[0]?.initialText ?? "", "# Bot Context");
+      assert.notInclude(launches[0]?.initialText ?? "", "# Bot Context");
       assert.include(launches[0]?.initialText ?? "", "Start release notes for v2");
       assert.include(launches[0]?.initialText ?? "", "Updated summary");
       assert.equal(launches[0]?.createdBy, "user");
@@ -450,6 +450,7 @@ it.effect(
       const association = yield* store.findThreadAssociation(convertedThreadId);
       assert.equal(association?.botId, botId);
       assert.equal(association?.kind, "worker");
+      assert.equal(association?.contextSurface, "worker");
 
       const missing = yield* service
         .dismissSuggestion({

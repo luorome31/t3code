@@ -393,6 +393,7 @@ interface ThreadState {
     | { readonly name: string; readonly directory: string; readonly credential: string }
     | undefined;
   instructions: string | undefined;
+  botSystemPrompt: string | undefined;
 }
 
 type TurnTerminal =
@@ -947,6 +948,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       externalPrompts: new Map(),
       mcp: undefined,
       instructions: undefined,
+      botSystemPrompt: undefined,
     });
 
     const rootOf = (state: ThreadState): ThreadState => {
@@ -4428,9 +4430,21 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           yield* Effect.sleep(MCP_TOOL_RELOAD_SETTLE);
         }
       }
+      if (
+        state.botSystemPrompt === undefined &&
+        turnInput.botSystemPrompt !== undefined &&
+        turnInput.botSystemPrompt.length > 0
+      ) {
+        state.botSystemPrompt = turnInput.botSystemPrompt;
+      }
       const instructions = [
         buildRuntimeInstructions({ harness: "OpenCode", model: turnInput.modelSelection.model }),
-        t3OrchestrationSystemPrompt(mcpAvailable, mcpSession?.capabilities?.has("device") === true),
+        t3OrchestrationSystemPrompt(
+          mcpAvailable,
+          mcpSession?.capabilities?.has("device") === true,
+          turnInput.orchestrationProfile,
+        ),
+        state.botSystemPrompt,
         mcpAvailable
           ? "To wait for a background shell you started (tests, a build), call `t3_background_wait` with its shell ID before you end your turn. Do not mark work you leave running, or PRs."
           : undefined,

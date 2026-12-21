@@ -15,6 +15,8 @@ import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as BotService from "../../../bots/BotService.ts";
+import * as BotStore from "../../../bots/BotStore.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
@@ -403,6 +405,34 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             )?.supportedRuntimeModes,
           });
         }
+        // Pre-register before launch so Turn 1 sees the bot association without racing.
+        let preRegisteredWorker = false;
+        if (caller !== undefined && !replaying) {
+          const bots = yield* Effect.serviceOption(BotService.BotService);
+          const botStore = yield* Effect.serviceOption(BotStore.BotStore);
+          if (Option.isSome(bots)) {
+            if (Option.isSome(botStore)) {
+              const parentAssoc = yield* botStore.value
+                .findThreadAssociation(caller.id)
+                .pipe(Effect.orElseSucceed(() => null));
+              const existingAssoc =
+                parentAssoc === null
+                  ? null
+                  : yield* botStore.value
+                      .findThreadAssociation(threadId)
+                      .pipe(Effect.orElseSucceed(() => null));
+              if (parentAssoc !== null && existingAssoc === null) {
+                preRegisteredWorker = true;
+              }
+            }
+            yield* Effect.suspend(() =>
+              bots.value.recordWorkerThreadFromParent({
+                parentThreadId: caller.id,
+                threadId,
+              }),
+            ).pipe(Effect.ignoreCause);
+          }
+        }
         const result = yield* ThreadMessageIntake.launchThread({
           commandId,
           threadId,
@@ -428,6 +458,17 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           // Kept only alongside linkOrigin: thread.create drops it otherwise.
           ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
         }).pipe(
+          Effect.onError(() =>
+            !preRegisteredWorker
+              ? Effect.void
+              : Effect.serviceOption(BotStore.BotStore).pipe(
+                  Effect.flatMap((botStore) =>
+                    Option.isSome(botStore)
+                      ? botStore.value.removeThreadAssociation(threadId).pipe(Effect.ignoreCause)
+                      : Effect.void,
+                  ),
+                ),
+          ),
           Effect.mapError((error) => {
             if (error._tag === "AttachmentClaimError") {
               return new OrchestratorMcpFailure({
@@ -452,6 +493,17 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           }),
         );
         const thread = result.projection.thread;
+        if (caller !== undefined && replaying) {
+          const bots = yield* Effect.serviceOption(BotService.BotService);
+          if (Option.isSome(bots)) {
+            yield* Effect.suspend(() =>
+              bots.value.recordWorkerThreadFromParent({
+                parentThreadId: caller.id,
+                threadId: thread.id,
+              }),
+            ).pipe(Effect.ignoreCause);
+          }
+        }
         const run = result.projection.runs.find((run) => run.userMessageId === messageId);
         return {
           threadId: thread.id,

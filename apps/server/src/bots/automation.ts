@@ -317,6 +317,7 @@ export function botToolCapabilityForMcpTool(toolName: string): BotToolCapability
     toolName === "bot_list" ||
     toolName === "bot_get" ||
     toolName === "bot_run_list" ||
+    toolName === "bot_dispatch_work" ||
     toolName.startsWith("t3_thread_") ||
     toolName === "create_threads" ||
     toolName === "delegate_task" ||
@@ -463,7 +464,9 @@ export type BotMcpVisibilityCaller =
   | { readonly kind: "normal_thread" }
   | {
       readonly kind: "bot_thread";
-      readonly association: Pick<BotThreadAssociation, "groupId" | "roomId">;
+      readonly association: Pick<BotThreadAssociation, "groupId" | "roomId"> & {
+        readonly kind?: BotThreadAssociation["kind"];
+      };
       readonly policy: EffectiveBotToolPolicy;
     }
   | { readonly kind: "error" };
@@ -486,6 +489,9 @@ export function isMcpToolVisibleForBotContext(input: {
     case "bot_thread":
       if (isBotTool) {
         if (BOT_THREAD_HIDDEN_BOT_TOOLS.has(input.toolName)) return false;
+        if (input.toolName === "bot_dispatch_work" && input.caller.association.kind !== "home") {
+          return false;
+        }
         if (isBotGroupMcpTool(input.toolName)) {
           if (input.caller.association.groupId === undefined) return false;
           if (

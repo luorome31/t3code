@@ -5,6 +5,7 @@ import * as DateTime from "effect/DateTime";
 import {
   BOT_THREAD_HIDDEN_BOT_TOOLS,
   NORMAL_THREAD_BOT_TOOLS,
+  botToolCapabilityForMcpTool,
   botToolDeniedReason,
   botToolPolicyValidationMessage,
   defaultLookAroundConfig,
@@ -248,7 +249,9 @@ it("scopes bot MCP tool visibility by botsEnabled, caller kind, group/room, and 
   ) => isMcpToolVisibleForBotContext({ toolName, readOnly, botsEnabled, caller });
 
   assert.isTrue(isBotMcpTool("bot_list"));
+  assert.isTrue(isBotMcpTool("bot_dispatch_work"));
   assert.isFalse(isBotMcpTool("t3_thread_list"));
+  assert.equal(botToolCapabilityForMcpTool("bot_dispatch_work"), "threads");
   assert.isTrue(isBotGroupMcpTool("bot_group_list"));
   assert.isFalse(isBotGroupMcpTool("bot_list"));
   assert.deepEqual([...NORMAL_THREAD_BOT_TOOLS].sort(), [
@@ -267,12 +270,18 @@ it("scopes bot MCP tool visibility by botsEnabled, caller kind, group/room, and 
     { kind: "normal_thread" as const },
     {
       kind: "bot_thread" as const,
+      association: { kind: "home" as const },
+      policy: defaultPolicy,
+    },
+    {
+      kind: "bot_thread" as const,
       association: { groupId: "g" as never, roomId: "r" as never },
       policy: defaultPolicy,
     },
     { kind: "error" as const },
   ]) {
     assert.isFalse(check("bot_list", true, false, caller));
+    assert.isFalse(check("bot_dispatch_work", false, false, caller));
     assert.isFalse(check("bot_import_inspect", true, false, caller));
     assert.isFalse(check("bot_group_mention", false, false, caller));
     assert.isTrue(check("t3_thread_list", true, false, caller));
@@ -283,6 +292,7 @@ it("scopes bot MCP tool visibility by botsEnabled, caller kind, group/room, and 
 
   // outside_client sees all bot tools when botsEnabled=true (EnabledWhen gates thread-bound ones).
   assert.isTrue(check("bot_list", true, true, { kind: "outside_client" }));
+  assert.isTrue(check("bot_dispatch_work", false, true, { kind: "outside_client" }));
   assert.isTrue(check("bot_import_inspect", true, true, { kind: "outside_client" }));
   assert.isTrue(check("bot_group_create", false, true, { kind: "outside_client" }));
 
@@ -291,14 +301,20 @@ it("scopes bot MCP tool visibility by botsEnabled, caller kind, group/room, and 
   assert.isTrue(check("bot_get", true, true, { kind: "normal_thread" }));
   assert.isTrue(check("bot_create", false, true, { kind: "normal_thread" }));
   assert.isTrue(check("bot_send", false, true, { kind: "normal_thread" }));
+  assert.isFalse(check("bot_dispatch_work", false, true, { kind: "normal_thread" }));
   assert.isFalse(check("bot_item_list", true, true, { kind: "normal_thread" }));
   assert.isFalse(check("bot_group_list", true, true, { kind: "normal_thread" }));
   assert.isFalse(check("bot_import_inspect", true, true, { kind: "normal_thread" }));
   assert.isTrue(check("t3_thread_send", false, true, { kind: "normal_thread" }));
 
-  // Non-group bot thread hides bot_create, human-only tools, and all bot_group_* tools.
-  const homeBot = { kind: "bot_thread" as const, association: {}, policy: defaultPolicy };
+  // Non-group bot home thread sees bot_dispatch_work, hides bot_create, human-only, and bot_group_* tools.
+  const homeBot = {
+    kind: "bot_thread" as const,
+    association: { kind: "home" as const },
+    policy: defaultPolicy,
+  };
   assert.isTrue(check("bot_list", true, true, homeBot));
+  assert.isTrue(check("bot_dispatch_work", false, true, homeBot));
   assert.isTrue(check("bot_memory_append", false, true, homeBot));
   assert.isTrue(check("bot_item_list", true, true, homeBot));
   assert.isFalse(check("bot_create", false, true, homeBot));
@@ -307,27 +323,60 @@ it("scopes bot MCP tool visibility by botsEnabled, caller kind, group/room, and 
   assert.isFalse(check("bot_group_list", true, true, homeBot));
   assert.isFalse(check("bot_group_mention", false, true, homeBot));
 
-  // Group without room shows read/item group tools but hides bot_group_mention and human-only tools.
+  // Non-home bot threads (worker, scheduled, unknown kind) never see bot_dispatch_work.
+  const workerBot = {
+    kind: "bot_thread" as const,
+    association: { kind: "worker" as const },
+    policy: defaultPolicy,
+  };
+  const scheduledBot = {
+    kind: "bot_thread" as const,
+    association: { kind: "scheduled" as const },
+    policy: defaultPolicy,
+  };
+  assert.isFalse(check("bot_dispatch_work", false, true, workerBot));
+  assert.isFalse(check("bot_dispatch_work", false, true, scheduledBot));
+  assert.isFalse(
+    check("bot_dispatch_work", false, true, {
+      kind: "bot_thread",
+      association: {},
+      policy: defaultPolicy,
+    }),
+  );
+
+  // Group without room shows read/item group tools but hides bot_group_mention, bot_dispatch_work, and human-only tools.
   const groupOnlyBot = {
     kind: "bot_thread" as const,
-    association: { groupId: "group-1" as never },
+    association: { kind: "scheduled" as const, groupId: "group-1" as never },
     policy: defaultPolicy,
   };
   assert.isTrue(check("bot_group_list", true, true, groupOnlyBot));
+  assert.isFalse(check("bot_dispatch_work", false, true, groupOnlyBot));
   assert.isFalse(check("bot_group_mention", false, true, groupOnlyBot));
   assert.isFalse(check("bot_group_create", false, true, groupOnlyBot));
 
-  // Group room thread shows bot_group_mention too, still subject to policy.
+  // Group room thread shows bot_group_mention too, still subject to policy, and hides bot_dispatch_work.
   const groupRoomBot = {
     kind: "bot_thread" as const,
-    association: { groupId: "group-1" as never, roomId: "room-1" as never },
+    association: {
+      kind: "worker" as const,
+      groupId: "group-1" as never,
+      roomId: "room-1" as never,
+    },
     policy: defaultPolicy,
   };
   assert.isTrue(check("bot_group_list", true, true, groupRoomBot));
   assert.isTrue(check("bot_group_mention", false, true, groupRoomBot));
+  assert.isFalse(check("bot_dispatch_work", false, true, groupRoomBot));
   assert.isFalse(check("bot_group_create", false, true, groupRoomBot));
 
   // Tool policy overrides apply on top of bot thread visibility.
+  const noThreadsPolicy = resolveEffectiveToolPolicy({
+    mode: "override",
+    deniedCapabilities: ["threads"],
+  });
+  assert.isFalse(check("bot_dispatch_work", false, true, { ...homeBot, policy: readOnlyPolicy }));
+  assert.isFalse(check("bot_dispatch_work", false, true, { ...homeBot, policy: noThreadsPolicy }));
   assert.isFalse(
     check("bot_group_mention", false, true, { ...groupRoomBot, policy: readOnlyPolicy }),
   );

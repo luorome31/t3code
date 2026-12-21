@@ -12,13 +12,17 @@ import {
   BotRunId,
   CommandId,
   EnvironmentId,
+  NodeId,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type Bot,
   type BotAgentSwitchResult,
   type BotAgentSwitchServiceInput,
   type BotCreateServiceInput,
+  type BotDispatchWorkResult,
+  type BotDispatchWorkServiceInput,
   type BotGroup,
   type BotGroupItem,
   type BotGroupItemHandoffResult,
@@ -2095,4 +2099,108 @@ it.effect(
         code: "capability_denied",
       });
     }),
+);
+
+it("advertises bot_dispatch_work with an object schema and hides it from outside clients", () => {
+  const schema = advertisedJsonSchema(BotsToolkit.tools.bot_dispatch_work);
+  expect(schema.type).toBe("object");
+  expect(schema).not.toHaveProperty("not");
+  expect(
+    Context.getOrUndefined(BotsToolkit.tools.bot_dispatch_work.annotations, McpSchema.EnabledWhen),
+  ).toBe(McpInvocationContext.hiddenFromOutsideClients);
+});
+
+it.effect("bot_dispatch_work forwards caller thread, provenance, limits, and formats a link", () =>
+  Effect.gen(function* () {
+    const dispatched: Array<{
+      readonly input: BotDispatchWorkServiceInput;
+      readonly options: BotService.BotSendOptions | undefined;
+    }> = [];
+    const checks: Array<{
+      readonly threadId?: ThreadId;
+      readonly toolName?: string;
+      readonly capability: string;
+      readonly write: boolean;
+    }> = [];
+    const workerThreadId = ThreadId.make("thread-bot-worker");
+    const dispatchResult: BotDispatchWorkResult = {
+      botId,
+      itemId: item.id,
+      taskId: NodeId.make("node-bot-worker"),
+      threadId: workerThreadId,
+      projectId,
+      runId: RunId.make("run-bot-worker"),
+      status: "running",
+      next: "Wait for completion.",
+    };
+    const agentShell = {
+      ...liveThreadShell(threadId, {
+        runtimeMode: "auto-accept-edits",
+        interactionMode: "default",
+      }),
+      projectId,
+      modelSelection: bot.modelSelection,
+    };
+    const dependencies = Layer.mergeAll(
+      Layer.succeed(McpInvocationContext.McpInvocationContext, threadScope),
+      Layer.mock(ThreadManagementService.ThreadManagementService)({
+        getThreadShell: (id) => Effect.succeed(id === threadId ? agentShell : null),
+      }),
+      Layer.mock(BotService.BotService)({
+        assertToolAllowed: (check) => {
+          checks.push(check);
+          return Effect.void;
+        },
+        dispatchWork: (input, options) => {
+          dispatched.push({ input, options });
+          return Effect.succeed(dispatchResult);
+        },
+      }),
+    );
+    const toolkit = yield* BotsToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(BotHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const result = yield* toolkit
+      .handle("bot_dispatch_work", {
+        title: "Investigate test flake",
+        task: "Reproduce and fix the flaky test.",
+        isolation: "worktree",
+      })
+      .pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.provide(dependencies),
+        Effect.map((results) => results.at(-1)?.result),
+      );
+
+    expect(result).toEqual({
+      ...dispatchResult,
+      link: `[Investigate test flake](t3-thread://v2/environment/${workerThreadId})`,
+    });
+    expect(checks).toEqual([
+      {
+        threadId,
+        toolName: "bot_dispatch_work",
+        capability: "threads",
+        write: true,
+      },
+    ]);
+    expect(dispatched).toEqual([
+      {
+        input: {
+          title: "Investigate test flake",
+          task: "Reproduce and fix the flaky test.",
+          isolation: "worktree",
+          callerThreadId: threadId,
+          createdBy: "agent",
+          creationSource: "mcp",
+        },
+        options: {
+          modeCeiling: { runtimeMode: "auto-accept-edits", interactionMode: "default" },
+        },
+      },
+    ]);
+  }),
 );

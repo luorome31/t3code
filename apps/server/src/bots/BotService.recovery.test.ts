@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import {
   BotError,
   BotId,
+  BotItemId,
   CommandId,
   MessageId,
   ProjectId,
@@ -328,3 +329,166 @@ it.effect("recovers a bot run whose message steered an existing orchestration ru
     assert.isNull(runs[0]?.error ?? null);
   }).pipe(Effect.provide(layer));
 });
+
+it.effect(
+  "converges linked items across startup terminal, interrupted, and stranded recovery while keeping reopened items open",
+  () => {
+    const itemCompleted = BotItemId.make("item-recovery-completed");
+    const itemFailed = BotItemId.make("item-recovery-failed");
+    const itemCancelled = BotItemId.make("item-recovery-cancelled");
+    const itemMissing = BotItemId.make("item-recovery-missing");
+    const itemStranded = BotItemId.make("item-recovery-stranded");
+    const itemReopened = BotItemId.make("item-recovery-reopened");
+
+    const completedThreadId = ThreadId.make("thread:rec-completed");
+    const failedThreadId = ThreadId.make("thread:rec-failed");
+    const cancelledThreadId = ThreadId.make("thread:rec-cancelled");
+    const missingThreadId = ThreadId.make("thread:rec-missing");
+
+    const completedMsgId = MessageId.make("msg:rec-completed");
+    const failedMsgId = MessageId.make("msg:rec-failed");
+    const cancelledMsgId = MessageId.make("msg:rec-cancelled");
+    const missingMsgId = MessageId.make("msg:rec-missing");
+
+    const layer = makeLayer({
+      seed: (store) =>
+        Effect.gen(function* () {
+          yield* store.upsert({ ...botInput, id: botId });
+          for (const [id, title] of [
+            [itemCompleted, "Completed"],
+            [itemFailed, "Failed"],
+            [itemCancelled, "Cancelled"],
+            [itemMissing, "Missing"],
+            [itemStranded, "Stranded"],
+            [itemReopened, "Reopened"],
+          ] as const) {
+            yield* store.upsertItem({ botId, id, title, status: "in_progress" });
+          }
+
+          yield* store.recordRun({
+            botId,
+            itemId: itemCompleted,
+            sourceKind: "manual",
+            sourceMessageId: completedMsgId,
+            commandId: CommandId.make("cmd:rec-completed"),
+            threadId: completedThreadId,
+            modelSelection: botInput.modelSelection,
+            status: "running",
+            startedAt: "2026-11-01T00:00:00.000Z",
+          });
+          yield* store.recordRun({
+            botId,
+            itemId: itemFailed,
+            sourceKind: "manual",
+            sourceMessageId: failedMsgId,
+            commandId: CommandId.make("cmd:rec-failed"),
+            threadId: failedThreadId,
+            modelSelection: botInput.modelSelection,
+            status: "running",
+            startedAt: "2026-11-01T00:00:00.000Z",
+          });
+          yield* store.recordRun({
+            botId,
+            itemId: itemCancelled,
+            sourceKind: "manual",
+            sourceMessageId: cancelledMsgId,
+            commandId: CommandId.make("cmd:rec-cancelled"),
+            threadId: cancelledThreadId,
+            modelSelection: botInput.modelSelection,
+            status: "running",
+            startedAt: "2026-11-01T00:00:00.000Z",
+          });
+          yield* store.recordRun({
+            botId,
+            itemId: itemMissing,
+            sourceKind: "manual",
+            sourceMessageId: missingMsgId,
+            commandId: CommandId.make("cmd:rec-missing"),
+            threadId: missingThreadId,
+            modelSelection: botInput.modelSelection,
+            status: "running",
+            startedAt: "2026-11-01T00:00:00.000Z",
+          });
+          // Stranded: run finished at or after item.updatedAt (future timestamp relative to seeded item).
+          yield* store.recordRun({
+            botId,
+            itemId: itemStranded,
+            sourceKind: "manual",
+            commandId: CommandId.make("cmd:rec-stranded"),
+            modelSelection: botInput.modelSelection,
+            status: "succeeded",
+            startedAt: "2099-01-01T00:00:00.000Z",
+            finishedAt: "2099-01-01T00:01:00.000Z",
+          });
+          // Reopened: run finished strictly before item.updatedAt (pre-epoch safe for TestClock and wall clock).
+          yield* store.recordRun({
+            botId,
+            itemId: itemReopened,
+            sourceKind: "manual",
+            commandId: CommandId.make("cmd:rec-reopened"),
+            modelSelection: botInput.modelSelection,
+            status: "succeeded",
+            startedAt: "1969-12-31T23:00:00.000Z",
+            finishedAt: "1969-12-31T23:01:00.000Z",
+          });
+        }),
+      getThreadRecords: (threadId) => {
+        if (threadId === missingThreadId) {
+          return Effect.fail({
+            _tag: "OrchestratorProjectionError",
+            threadId,
+            cause: { _tag: "ProjectionStoreThreadNotFoundError", threadId },
+          } as never);
+        }
+        const status =
+          threadId === completedThreadId
+            ? "completed"
+            : threadId === failedThreadId
+              ? "failed"
+              : "cancelled";
+        const msgId =
+          threadId === completedThreadId
+            ? completedMsgId
+            : threadId === failedThreadId
+              ? failedMsgId
+              : cancelledMsgId;
+        return Effect.succeed({
+          thread: { id: threadId, projectId, deletedAt: null },
+          runs: [
+            {
+              id: RunId.make(`run:${threadId}`),
+              userMessageId: msgId,
+              status,
+              ordinal: 1,
+              completedAt: null,
+            },
+          ],
+          messages: [],
+        } as never);
+      },
+      waitForThread: () => Effect.die("unexpected waitForThread for terminal or missing runs"),
+    });
+
+    return Effect.gen(function* () {
+      const store = yield* BotStore.BotStore;
+      const completed = yield* store.findItem(itemCompleted);
+      const failed = yield* store.findItem(itemFailed);
+      const cancelled = yield* store.findItem(itemCancelled);
+      const missing = yield* store.findItem(itemMissing);
+      const stranded = yield* store.findItem(itemStranded);
+      const reopened = yield* store.findItem(itemReopened);
+
+      assert.equal(completed?.status, "done");
+      assert.isDefined(completed?.closedAt);
+      assert.equal(failed?.status, "needs_you");
+      assert.equal(failed?.waitingReason, "The run failed.");
+      assert.equal(cancelled?.status, "closed");
+      assert.isDefined(cancelled?.closedAt);
+      assert.equal(missing?.status, "needs_you");
+      assert.equal(missing?.waitingReason, "Run was interrupted by a server restart.");
+      assert.equal(stranded?.status, "done");
+      assert.isDefined(stranded?.closedAt);
+      assert.equal(reopened?.status, "in_progress");
+    }).pipe(Effect.provide(layer));
+  },
+);

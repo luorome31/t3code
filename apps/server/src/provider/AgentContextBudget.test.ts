@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
+import { T3_CODE_BOT_HOME_ORCHESTRATION_SECTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { McpServer } from "effect/ai";
@@ -52,7 +53,10 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import { SourceControlRepositoryService } from "../sourceControl/SourceControlRepositoryService.ts";
 import { GitVcsDriver } from "../vcs/GitVcsDriver.ts";
 import { VcsStatusBroadcaster } from "../vcs/VcsStatusBroadcaster.ts";
-import { buildCodexAdditionalContext } from "./CodexDeveloperInstructions.ts";
+import {
+  CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
+  buildCodexAdditionalContext,
+} from "./CodexDeveloperInstructions.ts";
 import { DocumentText } from "./DocumentText.ts";
 import { EnvironmentThemeService } from "../environmentTheme.ts";
 import { ProviderRegistry } from "./ProviderRegistry.ts";
@@ -162,6 +166,12 @@ const toolListJsonBytes = (
 
 // CI rejects a PR that raises any value above main's agentContextBudget.json, so growth
 // needs the agent-context-increase label. Lower the values when the text shrinks.
+it("bot home orchestration sections each fit within the Codex additionalContext value cap", () => {
+  for (const section of T3_CODE_BOT_HOME_ORCHESTRATION_SECTIONS) {
+    expect(utf8Bytes(section)).toBeLessThanOrEqual(CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES);
+  }
+});
+
 it.effect("agent context matches the committed budget", () =>
   Effect.gen(function* () {
     const mcp = yield* McpServer.McpServer;
@@ -191,7 +201,7 @@ it.effect("agent context matches the committed budget", () =>
           botsEnabled: true,
           caller: {
             kind: "bot_thread",
-            association: {},
+            association: { kind: "home" },
             policy: defaultBotPolicy,
           },
         }),

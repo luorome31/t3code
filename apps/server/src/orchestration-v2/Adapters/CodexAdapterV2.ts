@@ -114,7 +114,12 @@ import * as PortScanner from "../../preview/PortScanner.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
+import type { T3OrchestrationProfile } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  CODEX_BOT_CONTEXT_KEY_PREFIX,
+  buildCodexAdditionalContext,
+  buildCodexBotContextEntries,
+} from "../../provider/CodexDeveloperInstructions.ts";
 import {
   describeMcpElicitation,
   toMcpElicitationResponse,
@@ -818,6 +823,8 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly cyberAccess?: { readonly defaultProgram: string | undefined } | undefined;
     /** The user's `model_reasoning_summary` from the Codex config, when set. */
     readonly configuredReasoningSummary?: CodexSchema.V2TurnStartParams__ReasoningSummary;
+    readonly orchestrationProfile?: T3OrchestrationProfile;
+    readonly botSystemPrompt?: string;
   }) {
     const runtimeModeDefaults = codexRuntimeModeTurnDefaults(input.runtimePolicy.runtimeMode);
     const approvalPolicy =
@@ -860,12 +867,17 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               browser: input.browserToolsAvailable ?? true,
               device: input.deviceToolsAvailable ?? false,
             },
+            input.orchestrationProfile,
           )
         : undefined;
+    const botContext =
+      input.botSystemPrompt !== undefined && input.botSystemPrompt.length > 0
+        ? buildCodexBotContextEntries(input.botSystemPrompt)
+        : undefined;
     const additionalContext =
-      t3Context === undefined && Object.keys(appContext).length === 0
+      t3Context === undefined && botContext === undefined && Object.keys(appContext).length === 0
         ? undefined
-        : { ...t3Context, ...appContext };
+        : { ...t3Context, ...botContext, ...appContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
@@ -1990,6 +2002,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         const additionalContextByThread = yield* Ref.make(
           new Map<string, NonNullable<CodexTurnStartParams["additionalContext"]>>(),
         );
+        const botSystemPromptByThread = yield* Ref.make(new Map<string, string>());
         const threadsAwaitingContextRestore = yield* Ref.make(new Set<string>());
         // Codex drops client developer messages during compaction but only resends additionalContext
         // when it changes. Restore after turn/completed: items injected mid-turn make the turn sample again.
@@ -1997,9 +2010,14 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           function* (threadId: string) {
             const context = (yield* Ref.get(additionalContextByThread)).get(threadId);
             if (!context) return;
+            // Bot context refreshes via Module 3 inline compaction refresh, not stale Turn-1 entries.
+            const entries = Object.entries(context).filter(
+              ([key]) => !key.startsWith(CODEX_BOT_CONTEXT_KEY_PREFIX),
+            );
+            if (entries.length === 0) return;
             yield* client.request("thread/inject_items", {
               threadId,
-              items: Object.entries(context).map(([key, entry]) =>
+              items: entries.map(([key, entry]) =>
                 entry.kind === "untrusted"
                   ? {
                       type: "message",
@@ -5447,6 +5465,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           Effect.gen(function* () {
             const closing = threadClosings.get(payload.threadId);
             threadClosings.delete(payload.threadId);
+            yield* Ref.update(botSystemPromptByThread, (current) => {
+              if (!current.has(payload.threadId)) return current;
+              const next = new Map(current);
+              next.delete(payload.threadId);
+              return next;
+            });
             if (closing !== undefined) yield* Deferred.succeed(closing, undefined);
             const completedAt = yield* DateTime.now;
             for (const context of (yield* Ref.get(settledTurns)).values()) {
@@ -7689,6 +7713,19 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   Effect.logDebug("Codex config read failed.").pipe(Effect.as(undefined)),
                 ),
               );
+            const pinnedBotSystemPrompt = yield* Ref.modify(botSystemPromptByThread, (current) => {
+              const existing = current.get(threadId);
+              if (existing !== undefined) return [existing, current] as const;
+              if (
+                turnInput.botSystemPrompt === undefined ||
+                turnInput.botSystemPrompt.length === 0
+              ) {
+                return [undefined, current] as const;
+              }
+              const next = new Map(current);
+              next.set(threadId, turnInput.botSystemPrompt);
+              return [turnInput.botSystemPrompt, next] as const;
+            });
             const turnStartParams = yield* buildCodexTurnStartParams({
               cyberAccess: codexCyberAccess(models, turnInput.modelSelection.model),
               nativeThreadId: threadId,
@@ -7701,6 +7738,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               omitServiceTier: adapterOptions.resolveRuntime !== undefined,
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
               ...(configuredReasoningSummary === undefined ? {} : { configuredReasoningSummary }),
+              ...(turnInput.orchestrationProfile === undefined
+                ? {}
+                : { orchestrationProfile: turnInput.orchestrationProfile }),
+              ...(pinnedBotSystemPrompt === undefined
+                ? {}
+                : { botSystemPrompt: pinnedBotSystemPrompt }),
             });
             yield* Ref.update(pendingRootTurns, (current) => {
               const updated = new Map(current);
@@ -8407,6 +8450,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             function* (unloadInput) {
               const nativeThreadId = yield* getNativeThreadId(unloadInput.providerThread);
               sessionApprovals.delete(nativeThreadId);
+              yield* Ref.update(botSystemPromptByThread, (current) => {
+                if (!current.has(nativeThreadId)) return current;
+                const next = new Map(current);
+                next.delete(nativeThreadId);
+                return next;
+              });
               // Archive also unloads, inline and without thread/closed; resumeNativeThread
               // unarchives it on the next turn.
               if (unloadInput.archive === true) {

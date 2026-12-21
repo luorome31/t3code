@@ -1028,6 +1028,7 @@ const HANDOFF_TOOLS: ReadonlySet<string> = new Set([
   "run_scheduled_task_now",
   "bot_send",
   "bot_mention",
+  "bot_dispatch_work",
 ]);
 
 /** Tool actions that hand work over with only a `{ sequence }` result; the input names the thread. */

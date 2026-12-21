@@ -510,6 +510,28 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       const extensionPath = yield* provideCacheFs(
         materializePiT3McpExtension(host.paths.providerStatusCacheDir),
       );
+      let botSystemPromptFile: string | undefined;
+      if (input.botSystemPrompt !== undefined && input.botSystemPrompt.length > 0) {
+        const promptText = input.botSystemPrompt;
+        botSystemPromptFile = yield* Effect.gen(function* () {
+          const tmpFile = yield* fileSystem.makeTempFileScoped({
+            prefix: "t3-pi-bot-prompt-",
+            suffix: ".md",
+          });
+          yield* fileSystem.chmod(tmpFile, 0o600);
+          yield* fileSystem.writeFileString(tmpFile, promptText);
+          return tmpFile;
+        }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderAdapter.ProviderAdapterOpenSessionError({
+                driver: PI_PROVIDER,
+                providerSessionId: input.providerSessionId,
+                cause,
+              }),
+          ),
+        );
+      }
       const resolvedLaunchArgs = resolvePiLaunchArgs(options.settings.launchArgs);
       if (!resolvedLaunchArgs.ok) {
         return yield* protocolError(resolvedLaunchArgs.message);
@@ -546,6 +568,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             extensionPath,
             sessionPath,
             runtimeMode: input.runtimePolicy.runtimeMode,
+            ...(input.orchestrationProfile === undefined
+              ? {}
+              : { orchestrationProfile: input.orchestrationProfile }),
+            ...(botSystemPromptFile === undefined ? {} : { botSystemPromptFile }),
           });
           const scopedLaunch = yield* agentScope.wrap({
             command: options.settings.binaryPath || "pi",

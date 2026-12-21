@@ -29,6 +29,42 @@ export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = `
 ${T3_CODE_ORCHESTRATION_SECTIONS.join("\n\n")}
 `;
 
+export type T3OrchestrationProfile = "default" | "bot_home";
+
+// Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
+export const T3_CODE_BOT_HOME_ORCHESTRATION_SECTIONS: ReadonlyArray<string> = [
+  `## T3 Code orchestration (Bot Home Chat)
+
+This thread is the Bot's Home Chat: a lightweight coordinator and front desk, not an inline coding session. Keep replies brief, calm, and available for new messages.
+
+- Handle quick Q&A, clarifications, memory notes (\`bot_memory_append\`), status checks, and approvals directly in chat.
+- For substantial work (multi-step repo investigations, code edits, running tests or builds, long shell commands, parallel work, or work targeting another covered project), dispatch asynchronously to a background worker instead of grinding inline in Home Chat.
+- Prefer \`bot_dispatch_work\` to launch substantial work: it creates or links a tracked \`BotItem\`, launches an async worker in the target project (with optional \`isolation:"worktree"\`) carrying bot context, and automatically wakes Home Chat when done.
+- Use \`delegate_task\` (\`mode:"async"\`) when targeting a specific provider/model, custom \`target.options\`, or a linked environment. Call \`orchestrator_capabilities\` once per thread before the first \`delegate_task\` (again only after an error or a user-named provider change). Provider or model unavailable: say so; never switch unasked or fall back to native tools, Workflow, or CLIs. Never make a child's checkout in the shell or in \`task\`.
+- After dispatching, post a 1-line update and end your turn to wait for completion wake-up, then report the concise outcome. Never poll a running worker or delegate (\`task_status\`, \`sleep\`, watchers, Monitor, ScheduleWakeup). Stop an unneeded worker or delegate with \`task_cancel\`, never \`t3_thread_interrupt\` on a \`childThreadId\`.`,
+  T3_CODE_ORCHESTRATION_SECTIONS[1]!,
+  T3_CODE_ORCHESTRATION_SECTIONS[2]!,
+];
+
+export const T3_CODE_BOT_HOME_ORCHESTRATION_INSTRUCTIONS = `
+
+${T3_CODE_BOT_HOME_ORCHESTRATION_SECTIONS.join("\n\n")}
+`;
+
+export function t3OrchestrationSections(
+  profile: T3OrchestrationProfile = "default",
+): ReadonlyArray<string> {
+  return profile === "bot_home"
+    ? T3_CODE_BOT_HOME_ORCHESTRATION_SECTIONS
+    : T3_CODE_ORCHESTRATION_SECTIONS;
+}
+
+export function t3OrchestrationInstructions(profile: T3OrchestrationProfile = "default"): string {
+  return profile === "bot_home"
+    ? T3_CODE_BOT_HOME_ORCHESTRATION_INSTRUCTIONS
+    : T3_CODE_ORCHESTRATION_INSTRUCTIONS;
+}
+
 export const T3_CODE_BROWSER_TOOL_INSTRUCTIONS = `
 
 ## T3 Code browser
@@ -71,6 +107,8 @@ export interface T3AcpInstructionState {
   readonly interactionMode: ProviderInteractionMode;
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
+  readonly orchestrationProfile?: T3OrchestrationProfile;
+  readonly botSystemPrompt?: string;
 }
 
 /** ACP lacks system/developer fields; inject context on first prompt and tool/mode changes. */
@@ -81,14 +119,24 @@ export function t3AcpPromptWithInstructions(input: {
 }): string {
   // Native slash commands must remain at the start of the prompt.
   if (input.prompt.trimStart().startsWith("/")) return input.prompt;
+  const botSystemPrompt =
+    input.previousState === undefined &&
+    input.state.botSystemPrompt !== undefined &&
+    input.state.botSystemPrompt.length > 0
+      ? input.state.botSystemPrompt
+      : undefined;
   if (
+    botSystemPrompt === undefined &&
     input.previousState?.interactionMode === input.state.interactionMode &&
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
-    input.previousState.hasDeviceTools === input.state.hasDeviceTools
+    input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
+    (input.previousState.orchestrationProfile ?? "default") ===
+      (input.state.orchestrationProfile ?? "default")
   ) {
     return input.prompt;
   }
   const instructions = [
+    ...(botSystemPrompt === undefined ? [] : [botSystemPrompt]),
     input.state.interactionMode === "plan"
       ? T3_CODE_ACP_PLAN_MODE_INSTRUCTIONS
       : T3_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
@@ -96,7 +144,7 @@ export function t3AcpPromptWithInstructions(input: {
       ? [
           T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim(),
           ...(input.state.hasDeviceTools ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
-          T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim(),
+          t3OrchestrationInstructions(input.state.orchestrationProfile).trim(),
           T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS,
         ]
       : []),
@@ -104,10 +152,13 @@ export function t3AcpPromptWithInstructions(input: {
   return `<t3_code_instructions>\n${instructions.join("\n\n")}\n</t3_code_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
 }
 
-const orchestrationInstructions = (hasDeviceTools: boolean) =>
-  hasDeviceTools
-    ? `${T3_CODE_ORCHESTRATION_INSTRUCTIONS}\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n`
-    : T3_CODE_ORCHESTRATION_INSTRUCTIONS;
+const orchestrationInstructions = (
+  hasDeviceTools: boolean,
+  orchestrationProfile: T3OrchestrationProfile = "default",
+) => {
+  const base = t3OrchestrationInstructions(orchestrationProfile);
+  return hasDeviceTools ? `${base}\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n` : base;
+};
 
 function prependT3OrchestrationInstructions(prompt: string, instructions: string): string {
   return `<t3_code_orchestration_instructions>${instructions.trim()}</t3_code_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
@@ -120,12 +171,24 @@ export function t3OrchestrationPrompt(input: {
   readonly hasDeviceTools: boolean;
   readonly orchestrationDelivered: boolean;
   readonly deviceInstructionsDelivered: boolean;
+  readonly orchestrationProfile?: T3OrchestrationProfile;
+  readonly botSystemPrompt?: string;
 }): string {
+  const botSystemPrompt =
+    input.botSystemPrompt !== undefined && input.botSystemPrompt.length > 0
+      ? input.botSystemPrompt
+      : undefined;
+  if (!input.orchestrationDelivered && botSystemPrompt !== undefined) {
+    const instructions = input.hasT3Mcp
+      ? `${botSystemPrompt}\n\n${orchestrationInstructions(input.hasDeviceTools, input.orchestrationProfile).trim()}`
+      : botSystemPrompt;
+    return prependT3OrchestrationInstructions(input.prompt, instructions);
+  }
   if (!input.hasT3Mcp) return input.prompt;
   if (!input.orchestrationDelivered) {
     return prependT3OrchestrationInstructions(
       input.prompt,
-      orchestrationInstructions(input.hasDeviceTools),
+      orchestrationInstructions(input.hasDeviceTools, input.orchestrationProfile),
     );
   }
   return input.hasDeviceTools && !input.deviceInstructionsDelivered
@@ -136,6 +199,7 @@ export function t3OrchestrationPrompt(input: {
 export function t3OrchestrationSystemPrompt(
   hasT3Mcp: boolean,
   hasDeviceTools: boolean,
+  orchestrationProfile: T3OrchestrationProfile = "default",
 ): string | undefined {
-  return hasT3Mcp ? orchestrationInstructions(hasDeviceTools) : undefined;
+  return hasT3Mcp ? orchestrationInstructions(hasDeviceTools, orchestrationProfile) : undefined;
 }

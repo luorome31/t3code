@@ -15,6 +15,7 @@ import {
   ForwardCompatibleArray,
   IsoDateTime,
   MessageId,
+  NodeId,
   NonNegativeInt,
   PositiveInt,
   ProjectId,
@@ -47,6 +48,8 @@ export const BOT_MEMORY_MAX_CHARS = 128_000;
 export const BOT_MEMORY_APPEND_MAX_CHARS = 32_000;
 export const BOT_CONTEXT_SOUL_MAX_CHARS = 12_000;
 export const BOT_CONTEXT_MEMORY_MAX_CHARS = 16_000;
+export const BOT_CONTEXT_MEMORY_MAX_LINES = 200;
+export const BOT_SYSTEM_PROMPT_MAX_CHARS = 32_000;
 export const BOT_ITEM_TITLE_MAX_CHARS = 200;
 export const BOT_ITEM_BODY_MAX_CHARS = 20_000;
 export const BOT_ITEM_WAITING_REASON_MAX_CHARS = 1_000;
@@ -79,6 +82,15 @@ export type BotHomeFileKind = typeof BotHomeFileKind.Type;
 
 export const BotThreadKind = Schema.Literals(["home", "worker", "scheduled"]);
 export type BotThreadKind = typeof BotThreadKind.Type;
+
+export const BotContextSurface = Schema.Literals([
+  "home",
+  "group",
+  "mention",
+  "worker",
+  "automation",
+]);
+export type BotContextSurface = typeof BotContextSurface.Type;
 
 export const BotHomeFileSource = Schema.Literals(["user", "agent"]);
 export type BotHomeFileSource = typeof BotHomeFileSource.Type;
@@ -247,6 +259,7 @@ export const BotThreadAssociation = Schema.Struct({
   botId: BotId,
   threadId: ThreadId,
   kind: BotThreadKind,
+  contextSurface: Schema.optional(Schema.NullOr(BotContextSurface)),
   contextHash: Schema.optional(Schema.NullOr(Schema.String)),
   sourceThreadId: Schema.optional(Schema.NullOr(ThreadId)),
   groupId: Schema.optional(BotGroupId),
@@ -789,6 +802,41 @@ export const BotMentionResult = Schema.Struct({
   itemId: BotItemId,
 });
 export type BotMentionResult = typeof BotMentionResult.Type;
+
+export const BotDispatchWorkInput = Schema.Struct({
+  title: BotItemTitle,
+  task: TrimmedNonEmptyString.check(Schema.isMaxLength(120_000)),
+  projectId: Schema.optional(ProjectId),
+  itemId: Schema.optional(BotItemId),
+  isolation: Schema.optional(Schema.Literals(["shared", "worktree"])),
+  modelSelection: Schema.optional(ModelSelection),
+  runtimeMode: Schema.optional(RuntimeMode),
+  interactionMode: Schema.optional(ProviderInteractionMode),
+  clientRequestId: Schema.optional(BotClientRequestId),
+});
+export type BotDispatchWorkInput = typeof BotDispatchWorkInput.Type;
+
+/** Server-internal dispatch work input carrying trusted caller thread and provenance. */
+export const BotDispatchWorkServiceInput = Schema.Struct({
+  ...BotDispatchWorkInput.fields,
+  callerThreadId: ThreadId,
+  createdBy: Schema.optional(OrchestrationV2Actor),
+  creationSource: Schema.optional(OrchestrationV2CreationSource),
+});
+export type BotDispatchWorkServiceInput = typeof BotDispatchWorkServiceInput.Type;
+
+export const BotDispatchWorkResult = Schema.Struct({
+  botId: BotId,
+  itemId: BotItemId,
+  taskId: NodeId,
+  threadId: ThreadId,
+  projectId: ProjectId,
+  runId: Schema.NullOr(RunId),
+  status: OrchestrationV2RunStatus,
+  next: Schema.String,
+  link: Schema.optional(Schema.String),
+});
+export type BotDispatchWorkResult = typeof BotDispatchWorkResult.Type;
 
 export const BotErrorReason = Schema.Literals([
   "not_found",

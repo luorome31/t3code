@@ -5,6 +5,8 @@ import {
   BotAgentSwitchResult,
   BotCreateInput,
   BotCreateResult,
+  BotDispatchWorkInput,
+  BotDispatchWorkResult,
   BotGetInput,
   BotGetResult,
   BotGroupCreateInput,
@@ -303,6 +305,20 @@ const BotMentionTool = Tool.make("bot_mention", {
   .annotate(Tool.Title, "Mention a local bot")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
+
+const BotDispatchWorkTool = Tool.make("bot_dispatch_work", {
+  description:
+    "Dispatch substantial work from this bot's Home Chat to an asynchronous background worker thread. Creates or attaches a tracked BotItem, runs the worker with this bot's soul, memory, and skills in a covered project (optionally with isolation:'worktree'), and wakes Home Chat when done. Do not poll; completion wakes this thread. Only usable from a bot's Home Chat.",
+  parameters: BotDispatchWorkInput,
+  success: BotDispatchWorkResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Dispatch bot worker task")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const BotLookAroundGetTool = Tool.make("bot_look_around_get", {
   description:
@@ -841,6 +857,7 @@ export const BotsToolkit = Toolkit.make(
   BotItemUpsertTool,
   BotItemHandoffTool,
   BotMentionTool,
+  BotDispatchWorkTool,
   BotLookAroundGetTool,
   BotLookAroundSetTool,
   BotLookAroundRunTool,

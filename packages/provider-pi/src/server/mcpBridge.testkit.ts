@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Executes the shipped Pi extension at its native JavaScript boundary.
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeVM from "node:vm";
@@ -62,6 +63,13 @@ export async function loadMcpBridge(
     readonly activatesOnRegistration?: boolean;
     readonly allowsTool?: (name: string) => boolean;
     readonly runtimeMode?: string;
+    readonly orchestrationProfile?: string;
+    readonly botSystemPromptFile?: string;
+    readonly extraTools?: ReadonlyArray<{
+      readonly name: string;
+      readonly description: string;
+      readonly annotations?: { readonly readOnlyHint?: boolean };
+    }>;
     readonly inputSchema?: Record<string, unknown>;
   } = {},
 ) {
@@ -89,6 +97,7 @@ export async function loadMcpBridge(
       annotations: { readOnlyHint: false },
     },
     { name: "preview_snapshot", description: "Inspect the collaborative browser." },
+    ...(options.extraTools ?? []),
   ].map((tool) => ({
     ...tool,
     inputSchema: options.inputSchema ?? { type: "object", properties: {} },
@@ -107,10 +116,17 @@ export async function loadMcpBridge(
         T3_MCP_BEARER_TOKEN: "fixture-token",
         T3_PI_MCP_EXTENSION_PATH: "/fixture/pi-t3-extension.ts",
         T3_PI_RUNTIME_MODE: options.runtimeMode,
+        ...(options.orchestrationProfile === undefined
+          ? {}
+          : { T3_PI_ORCHESTRATION_PROFILE: options.orchestrationProfile }),
+        ...(options.botSystemPromptFile === undefined
+          ? {}
+          : { T3_PI_BOT_SYSTEM_PROMPT_FILE: options.botSystemPromptFile }),
       },
     },
     AbortSignal,
     NodeCrypto,
+    NodeFS,
     NodePath,
     Type: { Unsafe: (schema: unknown) => schema },
     fetch: async (

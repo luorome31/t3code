@@ -217,6 +217,7 @@ export interface AcpAdapterV2RuntimeInput {
   readonly httpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly processEnvironment?: NodeJS.ProcessEnv;
   readonly resumeSessionId?: string;
+  readonly botSystemPrompt?: string;
   readonly interruptPromptOnCancel?: boolean;
   readonly sessionMeta?: NonNullable<AcpSessionRuntime.AcpSessionRuntimeOptions["sessionMeta"]>;
   readonly clientCapabilities: EffectAcpSchema.InitializeRequest["clientCapabilities"];
@@ -691,6 +692,13 @@ export interface AcpAdapterV2Flavor {
    * turns omit them. Must use the same negotiated check that sent them on session setup.
    */
   readonly sessionCarriesPullRequestLinking?: (
+    initializeResult: EffectAcpSchema.InitializeResponse,
+  ) => boolean;
+  /**
+   * True when this session's native system prompt carries the bot system prompt, so
+   * turns omit the fallback prompt injection.
+   */
+  readonly sessionCarriesBotSystemPrompt?: (
     initializeResult: EffectAcpSchema.InitializeResponse,
   ) => boolean;
 }
@@ -2784,6 +2792,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               ? {}
               : { processEnvironment: mcpContext.processEnvironment }),
             ...(resumeSessionId === undefined ? {} : { resumeSessionId }),
+            ...(input.botSystemPrompt === undefined || input.botSystemPrompt.length === 0
+              ? {}
+              : { botSystemPrompt: input.botSystemPrompt }),
             interruptPromptOnCancel: flavor.interruptPromptOnCancel ?? false,
             clientCapabilities: {
               fs: {
@@ -8891,10 +8902,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           sessionId: string,
         ) {
           const mcpSession = yield* mcpSessions.read(turnInput.threadId);
-          const instructionState = {
+          const storedInstructionState = {
             interactionMode: turnInput.runtimePolicy.interactionMode,
             hasT3Mcp: mcpSession !== undefined,
             hasDeviceTools: mcpSession?.capabilities?.has("device") === true,
+            orchestrationProfile: turnInput.orchestrationProfile ?? "default",
           } satisfies T3AcpInstructionState;
           const userText =
             flavor.rewriteUserText === undefined
@@ -8922,6 +8934,19 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           // while the prompt is prepared still resends the notes in this prompt.
           const previousInstructionState = (yield* Ref.get(promptInstructionStates)).get(sessionId);
           const compactionMarker = (yield* Ref.get(compactionMarkers)).get(sessionId);
+          const sessionSetup = yield* Ref.get(activeSessionSetup);
+          const includeFallbackBotSystemPrompt =
+            !turnInput.nativeThreadHasTurns &&
+            turnInput.botSystemPrompt !== undefined &&
+            turnInput.botSystemPrompt.length > 0 &&
+            turnInput.botContextInlineDelivered !== true &&
+            compactionMarker === undefined &&
+            previousInstructionState === undefined &&
+            (sessionSetup === null ||
+              flavor.sessionCarriesBotSystemPrompt?.(sessionSetup.initializeResult) !== true);
+          const instructionState: T3AcpInstructionState = includeFallbackBotSystemPrompt
+            ? { ...storedInstructionState, botSystemPrompt: turnInput.botSystemPrompt! }
+            : storedInstructionState;
           const text = t3AcpPromptWithInstructions({
             prompt: messageText,
             state: instructionState,
@@ -8929,7 +8954,6 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               ? {}
               : { previousState: previousInstructionState }),
           });
-          const sessionSetup = yield* Ref.get(activeSessionSetup);
           const runtimeInstructions = buildRuntimeInstructions({
             harness: flavor.runtimeHarness ?? driver,
             model: turnInput.modelSelection.model,
@@ -8957,7 +8981,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           }
           return {
             prompt,
-            instructionState: text === messageText ? undefined : instructionState,
+            instructionState: text === messageText ? undefined : storedInstructionState,
             runtimeInstructions: sendRuntimeInstructions ? runtimeInstructions : undefined,
             compactionMarker,
           };

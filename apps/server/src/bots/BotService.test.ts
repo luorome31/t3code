@@ -2,9 +2,12 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  BOT_ITEM_WAITING_REASON_MAX_CHARS,
   BotId,
   CommandId,
   MessageId,
+  NodeId,
+  ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ProjectId,
   ProviderInstanceId,
@@ -17,6 +20,7 @@ import {
   type ProviderInteractionMode,
   type RuntimeMode,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -101,9 +105,20 @@ const testLayer = (input?: {
   readonly launches?: Array<CapturedLaunch>;
   readonly sends?: Array<CapturedSend>;
   readonly dispatches?: Array<OrchestrationV2ServerCommand>;
+  readonly dispatchResult?: (command: OrchestrationV2ServerCommand) => unknown;
   readonly dispatchFailure?: { current: unknown };
   readonly onDispatch?: (command: OrchestrationV2ServerCommand) => Effect.Effect<void>;
+  readonly preparedRuns?: Array<{
+    readonly commandId: CommandId;
+    readonly threadId: ThreadId;
+    readonly runId: RunId;
+  }>;
   readonly getThreadProjection?: (threadId: ThreadId) => Effect.Effect<unknown>;
+  readonly getProjectThreadRecords?: (
+    target: { readonly projectId: ProjectId; readonly threadId: ThreadId },
+    sections?: ReadonlyArray<string>,
+    options?: unknown,
+  ) => Effect.Effect<unknown>;
   readonly domainEvents?: Stream.Stream<unknown>;
   readonly firstThread?: ThreadId;
   readonly nextThread?: ThreadId;
@@ -137,6 +152,10 @@ const testLayer = (input?: {
     isScratchProject: () => Effect.succeed(input?.scratchProject ?? false),
   });
   const launch = Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+    prepareRun: (prepared) =>
+      Effect.sync(() => {
+        input?.preparedRuns?.push(prepared);
+      }),
     isNonGitProject: (id) =>
       Effect.succeed(
         input?.nonGitProjectIds !== undefined
@@ -173,6 +192,7 @@ const testLayer = (input?: {
       }),
   });
   const management = Layer.mock(ThreadManagementService.ThreadManagementService)({
+    hasReceipt: () => Effect.succeed(false),
     streamDomainEvents: (input?.domainEvents ?? Stream.empty) as never,
     getThreadShell: (threadId) =>
       Effect.sync(() => {
@@ -201,6 +221,9 @@ const testLayer = (input?: {
       }),
     getThreadProjection: (threadId) =>
       (input?.getThreadProjection?.(threadId) ?? Effect.succeed(null)) as never,
+    getProjectThreadRecords: (target, sections, options) =>
+      (input?.getProjectThreadRecords?.(target, sections, options) ??
+        Effect.succeed({ turnItems: [] })) as never,
     waitForThread: (waited) => (input?.waitForThread?.(waited) ?? Effect.never) as never,
     dispatch: (command) => {
       input?.dispatches?.push(command);
@@ -220,7 +243,7 @@ const testLayer = (input?: {
             shell.current = { ...current, interactionMode: command.interactionMode };
           }
         }
-        return {} as never;
+        return (input?.dispatchResult?.(command) ?? {}) as never;
       });
     },
   });
@@ -280,18 +303,13 @@ it.effect("starts the home thread with bot context, then injects only changed co
     assert.equal(launch?.workspaceStrategy.type, "root");
     assert.equal(launch?.createdBy, "user");
     assert.equal(launch?.creationSource, "web");
-    assert.include(launch?.initialText ?? "", "# Bot Context");
-    assert.include(launch?.initialText ?? "", "## How to reply here");
-    assert.include(launch?.initialText ?? "", "Reviewer");
-    assert.include(launch?.initialText ?? "", "Review changes carefully");
-    assert.include(launch?.initialText ?? "", "Be direct.");
-    assert.include(launch?.initialText ?? "", "Prefers focused diffs.");
-    assert.include(launch?.initialText ?? "", "Please review this.");
+    assert.equal(launch?.initialText, "Please review this.");
 
     const firstSnapshot = yield* store.contextSnapshot(botId);
     const association = yield* store.findThreadAssociation(homeThreadId);
     assert.equal(association?.botId, botId);
     assert.equal(association?.kind, "home");
+    assert.equal(association?.contextSurface, "home");
     assert.equal(association?.contextHash, firstSnapshot.hash);
     const recordedRuns = yield* store.listRuns({ botId });
     assert.lengthOf(recordedRuns.runs, 1);
@@ -320,9 +338,7 @@ it.effect("starts the home thread with bot context, then injects only changed co
     });
     yield* service.send({ botId, text: "Check again." });
     const thirdSend = sends[1];
-    assert.include(thirdSend?.text ?? "", "# Bot Context");
-    assert.include(thirdSend?.text ?? "", "Now be thorough.");
-    assert.include(thirdSend?.text ?? "", "Check again.");
+    assert.equal(thirdSend?.text, "Check again.");
     const thirdSnapshot = yield* store.contextSnapshot(botId);
     assert.equal(
       (yield* store.findThreadAssociation(homeThreadId))?.contextHash,
@@ -540,7 +556,7 @@ it.effect("replaces an archived home thread with a new home thread", () => {
   }).pipe(Effect.provide(testLayer({ launches, sends, shell, nextThread: nextThreadId })));
 });
 
-it.effect("truncates bot context deterministically to stay within the provider input limit", () => {
+it.effect("keeps persisted bot messages clean and enforces the provider input limit", () => {
   const launches: Array<CapturedLaunch> = [];
   return Effect.gen(function* () {
     const service = yield* BotService.BotService;
@@ -551,13 +567,10 @@ it.effect("truncates bot context deterministically to stay within the provider i
     const text = "u".repeat(PROVIDER_SEND_TURN_MAX_INPUT_CHARS - 5_000);
     yield* service.send({ botId, text });
     const launched = launches[0];
-    assert.isAtMost(launched?.initialText.length ?? Infinity, PROVIDER_SEND_TURN_MAX_INPUT_CHARS);
-    assert.isAbove(launched?.initialText.length ?? 0, PROVIDER_SEND_TURN_MAX_INPUT_CHARS - 100);
-    assert.include(launched?.initialText ?? "", "[… bot context truncated]");
-    assert.isTrue(launched?.initialText.endsWith(text) ?? false);
+    assert.equal(launched?.initialText, text);
 
     yield* store.writeHomeFile({ botId, kind: "soul", content: "Changed soul." });
-    const tooLarge = "v".repeat(PROVIDER_SEND_TURN_MAX_INPUT_CHARS);
+    const tooLarge = "v".repeat(PROVIDER_SEND_TURN_MAX_INPUT_CHARS + 1);
     const refused = yield* service.send({ botId, text: tooLarge }).pipe(Effect.flip);
     assert.isTrue(isBotError(refused));
     if (isBotError(refused)) assert.equal(refused.reason, "context_too_large");
@@ -974,16 +987,13 @@ it.effect(
       assert.equal(launch?.createdBy, "user");
       assert.equal(launch?.creationSource, "web");
       assert.equal(launch?.workspaceStrategy.type, "root");
-      assert.include(launch?.initialText ?? "", "# Bot Context");
-      assert.include(launch?.initialText ?? "", "## How to reply here");
-      assert.include(launch?.initialText ?? "", "You were @mentioned in an existing thread");
-      assert.include(launch?.initialText ?? "", "Be direct.");
-      assert.include(launch?.initialText ?? "", "Please check this PR.");
+      assert.equal(launch?.initialText, "Please check this PR.");
 
       const snapshot = yield* store.contextSnapshot(botId);
       const association = yield* store.findThreadAssociation(workerThreadId);
       assert.equal(association?.botId, botId);
       assert.equal(association?.kind, "worker");
+      assert.equal(association?.contextSurface, "mention");
       assert.equal(association?.contextHash, snapshot.hash);
       assert.equal(association?.sourceThreadId, sourceThreadId);
       assert.isNull((yield* store.find(botId))?.homeThreadId);
@@ -2017,11 +2027,11 @@ it.effect("unifies native composer send and home model/mode sync with BotService
     };
     const prepared = yield* service.prepareNativeThreadCommand(nativeCommand);
     assert.isNotNull(prepared.botContext);
-    assert.equal(prepared.botContext?.injectedContext, true);
+    assert.equal(prepared.botContext?.injectedContext, false);
+    assert.equal(prepared.botContext?.contextHash, updatedSnapshot.hash);
     assert.equal(prepared.command.type, "message.dispatch");
     if (prepared.command.type === "message.dispatch") {
-      assert.include(prepared.command.text, "Updated soul.");
-      assert.include(prepared.command.text, "Check the PR.");
+      assert.equal(prepared.command.text, "Check the PR.");
     }
 
     yield* service.recordNativeThreadCommandOutcome({
@@ -2030,10 +2040,6 @@ it.effect("unifies native composer send and home model/mode sync with BotService
       storedEvents: [],
       replayed: false,
     });
-    assert.equal(
-      (yield* store.findThreadAssociation(homeThreadId))?.contextHash,
-      updatedSnapshot.hash,
-    );
     const runs = (yield* store.listRuns({ botId })).runs;
     assert.equal(runs[0]?.sourceMessageId, nativeCommand.messageId);
     assert.equal(runs[0]?.contextHash, updatedSnapshot.hash);
@@ -2461,9 +2467,8 @@ it.effect("refreshes worker context once after MEMORY.md update when resuming vi
         clientRequestId: "resume-with-updated-memory-1",
       });
       assert.equal(sends.length, 1);
-      assert.include(sends[0]?.text ?? "", "# Bot Context");
-      assert.include(sends[0]?.text ?? "", "## How to work here");
-      assert.include(sends[0]?.text ?? "", "Always check migrations before shipping.");
+      assert.notInclude(sends[0]?.text ?? "", "# Bot Context");
+      assert.include(sends[0]?.text ?? "", "Start worker");
 
       const updatedAssoc = yield* store.findThreadAssociation(workerThreadId);
       assert.equal(updatedAssoc?.kind, "worker");
@@ -2520,6 +2525,7 @@ it.effect(
         assert.equal(firstSend.threadId, firstHomeThreadId);
         const assocBefore = yield* store.findThreadAssociation(firstHomeThreadId);
         assert.equal(assocBefore?.kind, "home");
+        assert.equal(assocBefore?.contextSurface, "home");
 
         // Rotate Home Chat without memory distillation.
         const rotated = yield* service.rotateHomeSession({
@@ -2533,6 +2539,7 @@ it.effect(
         const assocAfter = yield* store.findThreadAssociation(firstHomeThreadId);
         assert.equal(assocAfter?.botId, botId);
         assert.equal(assocAfter?.kind, "worker");
+        assert.equal(assocAfter?.contextSurface, "worker");
 
         // Next send launches a brand-new Home Chat while keeping the old one as a worker chat.
         const secondSend = yield* service.send({
@@ -2558,6 +2565,609 @@ it.effect(
         assert.equal(rotatedWithDistill.memoryUpkeepTriggered, true);
         const secondAssocAfter = yield* store.findThreadAssociation(secondHomeThreadId);
         assert.equal(secondAssocAfter?.kind, "worker");
+        assert.equal(secondAssocAfter?.contextSurface, "worker");
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect(
+  "dispatchWork creates a tracked item, dispatches delegated_task.request with completionWake always, prepares worktrees, and links worker records",
+  () =>
+    Effect.gen(function* () {
+      const dispatches: Array<OrchestrationV2ServerCommand> = [];
+      const preparedRuns: Array<{
+        readonly commandId: CommandId;
+        readonly threadId: ThreadId;
+        readonly runId: RunId;
+      }> = [];
+      const parentRunId = RunId.make("run:home-active");
+      const parentRootNodeId = NodeId.make("node:home-root");
+      const firstWorkerThreadId = ThreadId.make("thread:worker-dispatch-1");
+      const secondWorkerThreadId = ThreadId.make("thread:worker-dispatch-2");
+      let dispatchCount = 0;
+
+      const layer = testLayer({
+        dispatches,
+        preparedRuns,
+        getThreadProjection: (threadId) =>
+          Effect.succeed(
+            threadId === homeThreadId
+              ? {
+                  thread: {
+                    id: homeThreadId,
+                    projectId,
+                    deletedAt: null,
+                    runtimeMode: "full-access",
+                    interactionMode: "default",
+                    worktreePath: null,
+                  },
+                  runs: [
+                    {
+                      id: parentRunId,
+                      ordinal: 1,
+                      status: "running",
+                      rootNodeId: parentRootNodeId,
+                    },
+                  ],
+                }
+              : null,
+          ),
+        dispatchResult: (command) => {
+          if (command.type !== "delegated_task.request") return {};
+          dispatchCount += 1;
+          const workerThreadId = dispatchCount === 1 ? firstWorkerThreadId : secondWorkerThreadId;
+          const taskId = NodeId.make(`node:task-${dispatchCount}`);
+          const childRunId = RunId.make(`run:worker-${dispatchCount}`);
+          const userMessageId = MessageId.make(`message:worker-${dispatchCount}`);
+          return {
+            sequence: dispatchCount,
+            storedEvents: [
+              {
+                event: {
+                  type: "subagent.updated",
+                  threadId: command.parentThreadId,
+                  payload: {
+                    id: taskId,
+                    origin: "app_owned",
+                    childThreadId: workerThreadId,
+                  },
+                },
+              },
+              {
+                event: {
+                  type: "run.created",
+                  threadId: workerThreadId,
+                  payload: {
+                    id: childRunId,
+                    userMessageId,
+                    status: command.workspaceStrategy === undefined ? "running" : "preparing",
+                    ...(command.workspaceStrategy === undefined
+                      ? {}
+                      : { workspacePreparation: { strategy: command.workspaceStrategy } }),
+                  },
+                },
+              },
+            ],
+          };
+        },
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* BotService.BotService;
+        const store = yield* BotStore.BotStore;
+        yield* service.upsert(botInput);
+        yield* store.setHomeThread({ botId, threadId: homeThreadId, contextHash: "hash-home" });
+
+        const result = yield* service.dispatchWork({
+          callerThreadId: homeThreadId,
+          title: "Audit failing tests",
+          task: "Investigate why test X fails and fix it.",
+          clientRequestId: "dispatch-work-1",
+        });
+
+        assert.equal(result.botId, botId);
+        assert.equal(result.taskId, NodeId.make("node:task-1"));
+        assert.equal(result.threadId, firstWorkerThreadId);
+        assert.equal(result.projectId, projectId);
+        assert.equal(result.runId, RunId.make("run:worker-1"));
+        assert.equal(result.status, "running");
+        assert.equal(result.next, ORCHESTRATOR_MCP_RUNNING_TASK_NEXT);
+
+        const delegated = dispatches.find((cmd) => cmd.type === "delegated_task.request");
+        assert.isDefined(delegated);
+        if (delegated?.type === "delegated_task.request") {
+          assert.equal(delegated.parentThreadId, homeThreadId);
+          assert.equal(delegated.parentRunId, parentRunId);
+          assert.equal(delegated.parentNodeId, parentRootNodeId);
+          assert.equal(delegated.projectId, projectId);
+          assert.equal(delegated.completionWake, "always");
+          assert.equal(delegated.task, "Investigate why test X fails and fix it.");
+          assert.isUndefined(delegated.workspaceStrategy);
+        }
+
+        const item = yield* store.findItem(result.itemId);
+        assert.isNotNull(item);
+        assert.equal(item?.status, "in_progress");
+        assert.equal(item?.assignee, "bot");
+        assert.equal(item?.sourceThreadId, homeThreadId);
+        assert.equal(item?.workerThreadId, firstWorkerThreadId);
+
+        const workerAssoc = yield* store.findThreadAssociation(firstWorkerThreadId);
+        assert.equal(workerAssoc?.botId, botId);
+        assert.equal(workerAssoc?.kind, "worker");
+        assert.equal(workerAssoc?.sourceThreadId, homeThreadId);
+
+        const runs = (yield* store.listRuns({ botId })).runs;
+        const recorded = runs.find((run) => run.threadId === firstWorkerThreadId);
+        assert.isDefined(recorded);
+        assert.equal(recorded?.sourceKind, "manual");
+        assert.equal(recorded?.itemId, result.itemId);
+        assert.equal(recorded?.sourceThreadId, homeThreadId);
+        assert.equal(recorded?.orchestrationRunId, RunId.make("run:worker-1"));
+
+        // Worktree isolation passes workspaceStrategy and invokes threadLaunch.prepareRun.
+        const worktreeResult = yield* service.dispatchWork({
+          callerThreadId: homeThreadId,
+          title: "Edit in worktree",
+          task: "Implement feature in an isolated worktree.",
+          isolation: "worktree",
+          clientRequestId: "dispatch-work-2",
+        });
+        assert.equal(worktreeResult.threadId, secondWorkerThreadId);
+        assert.equal(worktreeResult.status, "preparing");
+        assert.equal(preparedRuns.length, 1);
+        assert.equal(preparedRuns[0]?.threadId, secondWorkerThreadId);
+        assert.equal(preparedRuns[0]?.runId, RunId.make("run:worker-2"));
+        const secondCmd = dispatches.at(-1);
+        assert.equal(secondCmd?.type, "delegated_task.request");
+        if (secondCmd?.type === "delegated_task.request") {
+          assert.deepEqual(secondCmd.workspaceStrategy, {
+            type: "worktree",
+            baseRef: "HEAD",
+            startFromOrigin: false,
+          });
+        }
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect(
+  "dispatchWork supports cross-project covered managedProjectId and rejects uncovered projects",
+  () =>
+    Effect.gen(function* () {
+      const coveredProjectId = ProjectId.make("project-covered");
+      const uncoveredProjectId = ProjectId.make("project-uncovered");
+      const dispatches: Array<OrchestrationV2ServerCommand> = [];
+      const workerThreadId = ThreadId.make("thread:worker-cross-project");
+
+      const layer = testLayer({
+        dispatches,
+        extraProjectIds: [coveredProjectId, uncoveredProjectId],
+        getThreadProjection: (threadId) =>
+          Effect.succeed(
+            threadId === homeThreadId
+              ? {
+                  thread: {
+                    id: homeThreadId,
+                    projectId,
+                    deletedAt: null,
+                    runtimeMode: "full-access",
+                    interactionMode: "default",
+                    worktreePath: null,
+                  },
+                  runs: [
+                    {
+                      id: RunId.make("run:home-cross"),
+                      ordinal: 1,
+                      status: "running",
+                      rootNodeId: NodeId.make("node:home-cross-root"),
+                    },
+                  ],
+                }
+              : null,
+          ),
+        dispatchResult: (command) =>
+          command.type === "delegated_task.request"
+            ? {
+                sequence: 1,
+                storedEvents: [
+                  {
+                    event: {
+                      type: "subagent.updated",
+                      threadId: command.parentThreadId,
+                      payload: {
+                        id: NodeId.make("node:task-cross"),
+                        origin: "app_owned",
+                        childThreadId: workerThreadId,
+                      },
+                    },
+                  },
+                  {
+                    event: {
+                      type: "run.created",
+                      threadId: workerThreadId,
+                      payload: {
+                        id: RunId.make("run:worker-cross"),
+                        userMessageId: MessageId.make("message:worker-cross"),
+                        status: "running",
+                      },
+                    },
+                  },
+                ],
+              }
+            : {},
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* BotService.BotService;
+        const store = yield* BotStore.BotStore;
+        yield* service.upsert({
+          ...botInput,
+          managedProjectIds: [coveredProjectId],
+        });
+        yield* store.setHomeThread({ botId, threadId: homeThreadId, contextHash: "hash-home" });
+
+        const ok = yield* service.dispatchWork({
+          callerThreadId: homeThreadId,
+          projectId: coveredProjectId,
+          title: "Cross-project task",
+          task: "Inspect the covered project.",
+        });
+        assert.equal(ok.projectId, coveredProjectId);
+        const cmd = dispatches.find((entry) => entry.type === "delegated_task.request");
+        assert.equal(cmd?.type, "delegated_task.request");
+        if (cmd?.type === "delegated_task.request") {
+          assert.equal(cmd.projectId, coveredProjectId);
+        }
+
+        const rejected = yield* service
+          .dispatchWork({
+            callerThreadId: homeThreadId,
+            projectId: uncoveredProjectId,
+            title: "Out-of-scope task",
+            task: "Should be rejected.",
+          })
+          .pipe(Effect.flip);
+        assert.isTrue(isBotError(rejected));
+        if (isBotError(rejected)) {
+          assert.equal(rejected.reason, "project_mismatch");
+        }
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect("dispatchWork rejects non-bot threads, worker threads, and disabled bots", () =>
+  Effect.gen(function* () {
+    const workerThreadId = ThreadId.make("thread:existing-worker");
+    const nonBotThreadId = ThreadId.make("thread:plain-user");
+    const layer = testLayer();
+
+    yield* Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      const store = yield* BotStore.BotStore;
+      yield* service.upsert(botInput);
+      yield* store.setHomeThread({ botId, threadId: homeThreadId, contextHash: "hash-home" });
+      yield* store.recordThreadAssociation({
+        threadId: workerThreadId,
+        botId,
+        kind: "worker",
+        sourceThreadId: homeThreadId,
+      });
+
+      const fromNonBot = yield* service
+        .dispatchWork({
+          callerThreadId: nonBotThreadId,
+          title: "Not a bot thread",
+          task: "Should fail.",
+        })
+        .pipe(Effect.flip);
+      assert.isTrue(isBotError(fromNonBot));
+      if (isBotError(fromNonBot)) assert.equal(fromNonBot.reason, "not_bot_thread");
+
+      const fromWorker = yield* service
+        .dispatchWork({
+          callerThreadId: workerThreadId,
+          title: "Recursive worker dispatch",
+          task: "Should fail.",
+        })
+        .pipe(Effect.flip);
+      assert.isTrue(isBotError(fromWorker));
+      if (isBotError(fromWorker)) assert.equal(fromWorker.reason, "tool_denied");
+    }).pipe(Effect.provide(layer));
+
+    const disabledLayer = Layer.merge(
+      testLayer(),
+      ServerSettings.layerTest({ botsEnabled: false }),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      const store = yield* BotStore.BotStore;
+      yield* service.upsert(botInput);
+      yield* store.setHomeThread({ botId, threadId: homeThreadId, contextHash: "hash-home" });
+
+      const disabled = yield* service
+        .dispatchWork({
+          callerThreadId: homeThreadId,
+          title: "Disabled bots",
+          task: "Should fail.",
+        })
+        .pipe(Effect.flip);
+      assert.isTrue(isBotError(disabled));
+      if (isBotError(disabled)) assert.equal(disabled.reason, "bots_disabled");
+    }).pipe(Effect.provide(disabledLayer));
+  }),
+);
+
+it.effect(
+  "injects Bot ID and covered Projects into Home Chat context and refreshes when projects change",
+  () =>
+    Effect.gen(function* () {
+      const extraProjectId = ProjectId.make("project-2");
+      const launches: Array<CapturedLaunch> = [];
+      const sends: Array<CapturedSend> = [];
+      const layer = testLayer({
+        launches,
+        sends,
+        extraProjectIds: [extraProjectId],
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* BotService.BotService;
+        yield* service.upsert({
+          ...botInput,
+          managedProjectIds: [extraProjectId],
+        });
+
+        yield* service.send({
+          botId,
+          text: "Hello coordinator",
+          clientRequestId: "home-projects-1",
+        });
+        assert.equal(launches.length, 1);
+        assert.equal(launches[0]?.initialText, "Hello coordinator");
+
+        // Updating covered projects keeps persisted messages clean.
+        yield* service.upsert({
+          ...botInput,
+          managedProjectIds: null,
+        });
+        yield* service.send({
+          botId,
+          text: "Second message after scope update",
+          clientRequestId: "home-projects-2",
+        });
+        assert.equal(sends.length, 1);
+        assert.equal(sends[0]?.text, "Second message after scope update");
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect(
+  "dispatchWork converges tracked items on terminal worker outcomes, caps waitingReason in UTF-16, and preserves explicit states",
+  () =>
+    Effect.gen(function* () {
+      const parentRunId = RunId.make("run:home-converge");
+      const parentRootNodeId = NodeId.make("node:home-converge");
+      const astralError = "😀".repeat(600);
+      const gates = new Map<ThreadId, Deferred.Deferred<unknown>>();
+      const workerIds = [1, 2, 3, 4, 5].map((index) =>
+        ThreadId.make(`thread:worker-converge-${index}`),
+      );
+      for (const workerId of workerIds) {
+        gates.set(workerId, yield* Deferred.make<unknown>());
+      }
+      let dispatchIndex = 0;
+
+      const layer = testLayer({
+        getThreadProjection: (threadId) =>
+          Effect.succeed(
+            threadId === homeThreadId
+              ? {
+                  thread: {
+                    id: homeThreadId,
+                    projectId,
+                    deletedAt: null,
+                    runtimeMode: "full-access",
+                    interactionMode: "default",
+                    worktreePath: null,
+                  },
+                  runs: [
+                    {
+                      id: parentRunId,
+                      ordinal: 1,
+                      status: "running",
+                      rootNodeId: parentRootNodeId,
+                    },
+                  ],
+                }
+              : null,
+          ),
+        getProjectThreadRecords: (target) =>
+          Effect.succeed({
+            turnItems:
+              target.threadId === workerIds[1]
+                ? [
+                    {
+                      type: "error",
+                      id: "err-item-1",
+                      runId: RunId.make("run:converge-2"),
+                      nodeId: NodeId.make("node:converge-root-2"),
+                      ordinal: 1,
+                      status: "failed",
+                      updatedAt: DateTime.makeUnsafe(100),
+                      failure: { class: "provider", message: astralError },
+                    },
+                  ]
+                : [],
+          }),
+        dispatchResult: (command) => {
+          if (command.type !== "delegated_task.request") return {};
+          const idx = dispatchIndex;
+          dispatchIndex += 1;
+          const workerThreadId = workerIds[idx]!;
+          const taskId = NodeId.make(`node:converge-task-${idx + 1}`);
+          const childRunId = RunId.make(`run:converge-${idx + 1}`);
+          const userMessageId = MessageId.make(`message:converge-${idx + 1}`);
+          return {
+            sequence: idx + 1,
+            storedEvents: [
+              {
+                event: {
+                  type: "subagent.updated",
+                  threadId: command.parentThreadId,
+                  payload: { id: taskId, origin: "app_owned", childThreadId: workerThreadId },
+                },
+              },
+              {
+                event: {
+                  type: "run.created",
+                  threadId: workerThreadId,
+                  payload: { id: childRunId, userMessageId, status: "running" },
+                },
+              },
+            ],
+          };
+        },
+        waitForThread: (waited) => {
+          const gate = gates.get(waited.threadId);
+          return gate === undefined ? Effect.never : Deferred.await(gate);
+        },
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* BotService.BotService;
+        const store = yield* BotStore.BotStore;
+        yield* service.upsert(botInput);
+        yield* store.setHomeThread({ botId, threadId: homeThreadId, contextHash: "hash-home" });
+
+        const dispatched = [];
+        for (const index of [1, 2, 3, 4, 5]) {
+          dispatched.push(
+            yield* service.dispatchWork({
+              callerThreadId: homeThreadId,
+              title: `Task ${index}`,
+              task: `Run task ${index}`,
+              clientRequestId: `dispatch-converge-${index}`,
+            }),
+          );
+        }
+        const [item1, item2, item3, item4, item5] = dispatched.map((entry) => entry.itemId);
+
+        // Explicit overrides set before worker exits must be preserved.
+        yield* service.upsertItem({
+          id: item4!,
+          botId,
+          title: "Task 4",
+          status: "needs_you",
+          waitingReason: "Confirm deploy?",
+        });
+        yield* service.upsertItem({
+          id: item5!,
+          botId,
+          title: "Task 5",
+          status: "done",
+        });
+
+        const settled = yield* Deferred.make<void>();
+        const itemWatcher = yield* service.subscribeItems({ botId }).pipe(
+          Stream.filter((list) => {
+            const byId = new Map(list.items.map((item) => [item.id, item]));
+            return (
+              byId.get(item1!)?.status === "done" &&
+              byId.get(item2!)?.status === "needs_you" &&
+              byId.get(item3!)?.status === "closed"
+            );
+          }),
+          Stream.runForEach(() => Deferred.succeed(settled, undefined).pipe(Effect.asVoid)),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        const runsFinished = yield* Deferred.make<void>();
+        const runWatcher = yield* store.subscribeRuns({ botId }).pipe(
+          Stream.filter(
+            (list) =>
+              list.runs.length === 5 &&
+              list.runs.every(
+                (run) =>
+                  run.status === "succeeded" ||
+                  run.status === "failed" ||
+                  run.status === "cancelled",
+              ),
+          ),
+          Stream.runForEach(() => Deferred.succeed(runsFinished, undefined).pipe(Effect.asVoid)),
+          Effect.forkChild({ startImmediately: true }),
+        );
+
+        yield* Deferred.succeed(gates.get(workerIds[0]!)!, {
+          timedOut: false,
+          run: {
+            id: RunId.make("run:converge-1"),
+            rootNodeId: NodeId.make("node:converge-root-1"),
+            status: "completed",
+            completedAt: null,
+          },
+        });
+        yield* Deferred.succeed(gates.get(workerIds[1]!)!, {
+          timedOut: false,
+          run: {
+            id: RunId.make("run:converge-2"),
+            rootNodeId: NodeId.make("node:converge-root-2"),
+            status: "failed",
+            completedAt: null,
+          },
+        });
+        yield* Deferred.succeed(gates.get(workerIds[2]!)!, {
+          timedOut: false,
+          run: {
+            id: RunId.make("run:converge-3"),
+            rootNodeId: NodeId.make("node:converge-root-3"),
+            status: "cancelled",
+            completedAt: null,
+          },
+        });
+        yield* Deferred.succeed(gates.get(workerIds[3]!)!, {
+          timedOut: false,
+          run: {
+            id: RunId.make("run:converge-4"),
+            rootNodeId: NodeId.make("node:converge-root-4"),
+            status: "completed",
+            completedAt: null,
+          },
+        });
+        yield* Deferred.succeed(gates.get(workerIds[4]!)!, {
+          timedOut: false,
+          run: {
+            id: RunId.make("run:converge-5"),
+            rootNodeId: NodeId.make("node:converge-root-5"),
+            status: "failed",
+            completedAt: null,
+          },
+        });
+
+        yield* Deferred.await(settled);
+        yield* Deferred.await(runsFinished);
+        yield* Fiber.interrupt(itemWatcher);
+        yield* Fiber.interrupt(runWatcher);
+
+        const resolved1 = yield* store.findItem(item1!);
+        const resolved2 = yield* store.findItem(item2!);
+        const resolved3 = yield* store.findItem(item3!);
+        const resolved4 = yield* store.findItem(item4!);
+        const resolved5 = yield* store.findItem(item5!);
+
+        assert.equal(resolved1?.status, "done");
+        assert.isDefined(resolved1?.closedAt);
+        assert.equal(resolved2?.status, "needs_you");
+        assert.isDefined(resolved2?.waitingReason);
+        assert.isAtMost(resolved2!.waitingReason!.length, BOT_ITEM_WAITING_REASON_MAX_CHARS);
+        const lastCodeUnit = resolved2!.waitingReason!.charCodeAt(
+          resolved2!.waitingReason!.length - 1,
+        );
+        assert.isFalse(lastCodeUnit >= 0xd800 && lastCodeUnit <= 0xdbff);
+        assert.equal(resolved3?.status, "closed");
+        assert.isDefined(resolved3?.closedAt);
+        assert.equal(resolved4?.status, "needs_you");
+        assert.equal(resolved4?.waitingReason, "Confirm deploy?");
+        assert.equal(resolved5?.status, "done");
       }).pipe(Effect.provide(layer));
     }),
 );

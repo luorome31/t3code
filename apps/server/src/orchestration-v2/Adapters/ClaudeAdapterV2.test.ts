@@ -745,6 +745,95 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       }),
     );
     assert.notEqual(rotatedKey, initialKey);
+
+    const botHomeKey = ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
+      queryPolicy,
+      ClaudeAdapterV2.claudeMcpQueryOverrides({ mcpSession, readOnlySandbox: false }),
+      "bot_home",
+    );
+    assert.notEqual(botHomeKey, initialKey);
+    assert.equal(
+      ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
+        queryPolicy,
+        ClaudeAdapterV2.claudeMcpQueryOverrides({ mcpSession, readOnlySandbox: false }),
+        "default",
+      ),
+      initialKey,
+    );
+
+    const defaultOptions = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-sonnet-4-6",
+      },
+      nativeThreadId: "native-claude-profile-default",
+      resume: false,
+      cwd: "/workspace",
+      mcpServers: ClaudeAdapterV2.claudeMcpQueryOverrides({ mcpSession, readOnlySandbox: false })
+        .mcpServers,
+    });
+    const botHomeOptions = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-sonnet-4-6",
+      },
+      nativeThreadId: "native-claude-profile-bot-home",
+      resume: false,
+      cwd: "/workspace",
+      mcpServers: ClaudeAdapterV2.claudeMcpQueryOverrides({ mcpSession, readOnlySandbox: false })
+        .mcpServers,
+      orchestrationProfile: "bot_home",
+    });
+    const defaultAppend =
+      typeof defaultOptions.systemPrompt === "object" && "append" in defaultOptions.systemPrompt
+        ? (defaultOptions.systemPrompt.append ?? "")
+        : "";
+    const botHomeAppend =
+      typeof botHomeOptions.systemPrompt === "object" && "append" in botHomeOptions.systemPrompt
+        ? (botHomeOptions.systemPrompt.append ?? "")
+        : "";
+    assert.include(defaultAppend, "Ordinary coding tasks need no T3 tools.");
+    assert.include(botHomeAppend, "`bot_dispatch_work`");
+    assert.notInclude(botHomeAppend, "Ordinary coding tasks need no T3 tools.");
+
+    const withBotPrompt = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-sonnet-4-6",
+      },
+      nativeThreadId: "native-claude-bot-prompt",
+      resume: false,
+      cwd: "/workspace",
+      botSystemPrompt: "# Bot Context\nBe concise.",
+    });
+    const withBotPromptAppend =
+      typeof withBotPrompt.systemPrompt === "object" && "append" in withBotPrompt.systemPrompt
+        ? (withBotPrompt.systemPrompt.append ?? "")
+        : "";
+    assert.include(withBotPromptAppend, "# Bot Context\nBe concise.");
+
+    const policyBase = {
+      permissionMode: "default" as const,
+      allowedTools: [],
+      installPermissionCallback: false,
+    };
+    const keyWithoutBotPrompt = ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
+      policyBase,
+      {},
+      "bot_home",
+      false,
+    );
+    const keyWithBotPrompt = ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
+      policyBase,
+      {},
+      "bot_home",
+      true,
+    );
+    assert.notEqual(keyWithoutBotPrompt, keyWithBotPrompt);
+    assert.equal(
+      keyWithBotPrompt,
+      ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(policyBase, {}, "bot_home", true),
+    );
   });
 
   it("matches the read-only allowlist to the orchestrator toolkit annotations", () => {

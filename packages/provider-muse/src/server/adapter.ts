@@ -2094,7 +2094,25 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           turnInput.message.creationSource === "provider";
         const adopted = continuation ? wake : undefined;
         const effort = continuation ? undefined : yield* selectionEffort(turnInput.modelSelection);
-        const parts = compact || continuation ? [] : yield* prompt(turnInput.message);
+        const includeBotSystemPrompt =
+          !compact &&
+          !continuation &&
+          !turnInput.nativeThreadHasTurns &&
+          !turnInput.message.text.trimStart().startsWith("/") &&
+          turnInput.botSystemPrompt !== undefined &&
+          turnInput.botSystemPrompt.length > 0 &&
+          turnInput.botContextInlineDelivered !== true;
+        const parts =
+          compact || continuation
+            ? []
+            : yield* prompt(
+                includeBotSystemPrompt
+                  ? {
+                      ...turnInput.message,
+                      text: `${turnInput.botSystemPrompt}\n\n## User message\n${turnInput.message.text}`,
+                    }
+                  : turnInput.message,
+              );
         const targetModel = continuation
           ? undefined
           : yield* resolveModel(turnInput.modelSelection);

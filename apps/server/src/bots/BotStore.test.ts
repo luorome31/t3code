@@ -174,6 +174,21 @@ it.effect("bounds context snapshots and changes their hash with the home files",
     assert.notEqual(next.hash, first.hash);
     assert.include(next.memory.content, "Remember this.");
     assert.equal(next.memory.revision, 1);
+
+    const bot = (yield* store.find(botId))!;
+    yield* store.upsert({
+      id: bot.id,
+      name: bot.name,
+      purpose: bot.purpose,
+      homeProjectId: bot.homeProjectId,
+      managedProjectIds: [ProjectId.make("project-extra")],
+      modelSelection: bot.modelSelection,
+      runtimeMode: bot.runtimeMode,
+      interactionMode: bot.interactionMode,
+      workspaceStrategy: bot.workspaceStrategy,
+    });
+    const afterProjects = yield* store.contextSnapshot(botId);
+    assert.notEqual(afterProjects.hash, next.hash);
   }).pipe(Effect.provide(layerStore)),
 );
 
@@ -263,6 +278,68 @@ it.effect("records thread associations and updates their context hash", () =>
     yield* store.removeThreadAssociation(threadId);
     assert.isNull(yield* store.findThreadAssociation(threadId));
   }).pipe(Effect.provide(layerStore)),
+);
+
+it.effect(
+  "persists contextSurface and contextState while preserving them across association updates",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* BotStore.BotStore;
+      yield* createBot(store);
+      const threadId = ThreadId.make("thread:delivery-state");
+      yield* store.recordThreadAssociation({
+        threadId,
+        botId,
+        kind: "home",
+        contextSurface: "home",
+        contextHash: "hash-init",
+      });
+      assert.equal((yield* store.findThreadAssociation(threadId))?.contextSurface, "home");
+      assert.isNull(yield* store.getThreadContextState(threadId));
+
+      const deliveryState: BotStore.BotThreadContextDeliveryState = {
+        version: 1,
+        contextHash: "hash-v1",
+        providerThreadId: "native-thread-1",
+        surface: "home",
+        identityHash: "id-hash",
+        soulRevision: 2,
+        soulHash: "soul-hash",
+        memoryRevision: 3,
+        memoryHash: "mem-hash",
+        memoryLoadedText: "- remember main",
+        skillsRevision: 1,
+        skillsManifestHash: "skills-hash",
+        lastCompactionKey: "compact-1",
+        deliveredViaSystemPrompt: true,
+      };
+      yield* store.recordThreadContextState({
+        threadId,
+        botId,
+        contextHash: "hash-v1",
+        contextState: deliveryState,
+      });
+      assert.deepEqual(yield* store.getThreadContextState(threadId), deliveryState);
+      assert.equal((yield* store.findThreadAssociation(threadId))?.contextSurface, "home");
+      assert.equal((yield* store.findThreadAssociation(threadId))?.contextHash, "hash-v1");
+
+      // Re-recording association or setting home thread without contextSurface must preserve both fields.
+      yield* store.recordThreadAssociation({
+        threadId,
+        botId,
+        kind: "home",
+        contextHash: "hash-v2",
+      });
+      yield* store.setHomeThread({ botId, threadId, contextHash: "hash-v3" });
+      assert.equal((yield* store.findThreadAssociation(threadId))?.contextSurface, "home");
+      assert.deepEqual(yield* store.getThreadContextState(threadId), deliveryState);
+
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE bot_threads SET context_state_json = '{"version":2}' WHERE thread_id = ${threadId}`;
+      assert.isNull(yield* store.getThreadContextState(threadId));
+      yield* sql`UPDATE bot_threads SET context_state_json = '{not json' WHERE thread_id = ${threadId}`;
+      assert.isNull(yield* store.getThreadContextState(threadId));
+    }).pipe(Effect.provide(layerStore)),
 );
 
 it.effect("refuses to move a thread association to another bot", () =>
@@ -1482,5 +1559,137 @@ it.effect(
         .handoffItem({ itemId, to: "bot", targetBotId: p3BotId })
         .pipe(Effect.flip);
       assert.equal(mismatch.reason, "project_mismatch");
+    }).pipe(Effect.provide(layerStore)),
+);
+
+it.effect(
+  "lists active runs for an item, breaks latestRunForItem ties toward active and newer rows, and finds runs by command",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* BotStore.BotStore;
+      yield* createBot(store);
+      const otherBotId = BotId.make("bot-store-runs-other");
+      yield* store.upsert({ ...botInput, id: otherBotId, name: "Other" });
+
+      const itemA = BotItemId.make("item-runs-a");
+      const itemB = BotItemId.make("item-runs-b");
+      yield* store.upsertItem({ botId, id: itemA, title: "Item A", status: "in_progress" });
+      yield* store.upsertItem({ botId, id: itemB, title: "Item B", status: "in_progress" });
+
+      const cmdFinishedOld = CommandId.make("cmd-finished-old");
+      const cmdFinishedNew = CommandId.make("cmd-finished-new");
+      const cmdActive = CommandId.make("cmd-active");
+      const cmdItemB = CommandId.make("cmd-item-b");
+      const cmdTie1 = CommandId.make("cmd-tie-1");
+      const cmdTie2 = CommandId.make("cmd-tie-2");
+
+      yield* store.recordRun({
+        botId,
+        itemId: itemA,
+        sourceKind: "manual",
+        commandId: cmdFinishedOld,
+        modelSelection: botInput.modelSelection,
+        status: "succeeded",
+        startedAt: "2026-11-01T00:00:00.000Z",
+        finishedAt: "2026-11-01T00:01:00.000Z",
+      });
+      yield* store.recordRun({
+        botId,
+        itemId: itemA,
+        sourceKind: "manual",
+        commandId: cmdFinishedNew,
+        modelSelection: botInput.modelSelection,
+        status: "failed",
+        startedAt: "2026-11-01T00:00:00.000Z",
+        finishedAt: "2026-11-01T00:02:00.000Z",
+        error: "boom",
+      });
+      yield* store.recordRun({
+        botId,
+        itemId: itemA,
+        sourceKind: "manual",
+        commandId: cmdActive,
+        modelSelection: botInput.modelSelection,
+        status: "running",
+        startedAt: "2026-11-01T00:00:00.000Z",
+      });
+      yield* store.recordRun({
+        botId,
+        itemId: itemB,
+        sourceKind: "manual",
+        commandId: cmdItemB,
+        modelSelection: botInput.modelSelection,
+        status: "queued",
+        startedAt: "2026-11-01T00:00:00.000Z",
+      });
+
+      const activeA = yield* store.listActiveRunsForItem({ itemId: itemA, botId });
+      assert.deepEqual(
+        activeA.map((run) => run.commandId),
+        [cmdActive],
+      );
+      assert.equal((yield* store.latestRunForItem({ itemId: itemA, botId }))?.commandId, cmdActive);
+
+      // Once the active run finishes earlier than cmdFinishedNew, the newer finished_at wins.
+      yield* store.finishRun({
+        botId,
+        commandId: cmdActive,
+        status: "succeeded",
+        finishedAt: "2026-11-01T00:01:30.000Z",
+      });
+      assert.deepEqual(yield* store.listActiveRunsForItem({ itemId: itemA, botId }), []);
+      assert.equal(
+        (yield* store.latestRunForItem({ itemId: itemA, botId }))?.commandId,
+        cmdFinishedNew,
+      );
+
+      // When started_at and finished_at both tie, updated_at DESC then run_id DESC break ties deterministically.
+      const tie1 = yield* store.recordRun({
+        botId,
+        itemId: itemB,
+        sourceKind: "manual",
+        commandId: cmdTie1,
+        modelSelection: botInput.modelSelection,
+        status: "succeeded",
+        startedAt: "2026-11-01T00:05:00.000Z",
+        finishedAt: "2026-11-01T00:06:00.000Z",
+      });
+      const tie2 = yield* store.recordRun({
+        botId,
+        itemId: itemB,
+        sourceKind: "manual",
+        commandId: cmdTie2,
+        modelSelection: botInput.modelSelection,
+        status: "cancelled",
+        startedAt: "2026-11-01T00:05:00.000Z",
+        finishedAt: "2026-11-01T00:06:00.000Z",
+      });
+      const expectedTieId = tie1.id > tie2.id ? tie1.id : tie2.id;
+      assert.equal((yield* store.latestRunForItem({ itemId: itemB, botId }))?.id, expectedTieId);
+
+      assert.equal(
+        (yield* store.findRunByCommand({ botId, commandId: cmdFinishedNew }))?.itemId,
+        itemA,
+      );
+      assert.isNull(
+        yield* store.findRunByCommand({ botId: otherBotId, commandId: cmdFinishedNew }),
+      );
+      assert.isNull(
+        yield* store.findRunByCommand({ botId, commandId: CommandId.make("cmd-missing") }),
+      );
+
+      // Fallback latestRunOwnerForThread (no bot_runs row) returns the item's owning botId.
+      const legacyThreadId = ThreadId.make("thread:legacy-owner");
+      const legacyItemId = BotItemId.make("item-legacy-owner");
+      yield* store.upsertItem({
+        botId: otherBotId,
+        id: legacyItemId,
+        title: "Legacy worker item",
+        status: "in_progress",
+        workerThreadId: legacyThreadId,
+      });
+      const fallbackOwner = yield* store.latestRunOwnerForThread(legacyThreadId);
+      assert.equal(fallbackOwner?.itemId, legacyItemId);
+      assert.equal(fallbackOwner?.botId, otherBotId);
     }).pipe(Effect.provide(layerStore)),
 );

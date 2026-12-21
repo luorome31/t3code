@@ -1,5 +1,8 @@
 // No T3 imports inside the string; resolve Pi and typebox from the user's Pi install.
-import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  T3_CODE_BOT_HOME_ORCHESTRATION_INSTRUCTIONS,
+  T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+} from "@t3tools/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 
 export const PI_T3_MCP_EXTENSION_FILENAME = "pi-t3-mcp-extension.ts";
@@ -8,6 +11,8 @@ export const T3_MCP_URL_ENV = "T3_MCP_URL";
 export const T3_MCP_BEARER_ENV = "T3_MCP_BEARER_TOKEN";
 export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
 export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
+export const T3_PI_ORCHESTRATION_PROFILE_ENV = "T3_PI_ORCHESTRATION_PROFILE";
+export const T3_PI_BOT_SYSTEM_PROMPT_FILE_ENV = "T3_PI_BOT_SYSTEM_PROMPT_FILE";
 export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
@@ -16,6 +21,7 @@ export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
 export const PI_T3_MCP_EXTENSION_SOURCE = `\
 import { stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { Type } from "typebox";
@@ -24,7 +30,10 @@ const URL_ENV = ${JSON.stringify(T3_MCP_URL_ENV)};
 const TOKEN_ENV = ${JSON.stringify(T3_MCP_BEARER_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
+const ORCHESTRATION_PROFILE_ENV = ${JSON.stringify(T3_PI_ORCHESTRATION_PROFILE_ENV)};
+const BOT_SYSTEM_PROMPT_FILE_ENV = ${JSON.stringify(T3_PI_BOT_SYSTEM_PROMPT_FILE_ENV)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
+const BOT_HOME_ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_BOT_HOME_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
 const PROTOCOL = "2025-06-18";
@@ -396,7 +405,12 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // Tool exposure arrived with registerMcpServer in Pi 0.99. Keep the HTTP
   // bridge as the credential owner: mcp.json overrides native registrations.
   const supportsExposure = "registerMcpServer" in pi && typeof pi.registerMcpServer === "function";
-  const directTools = new Set(["orchestrator_capabilities", "delegate_task", "task_status"]);
+  const directTools = new Set([
+    "orchestrator_capabilities",
+    "delegate_task",
+    "task_status",
+    "bot_dispatch_work",
+  ]);
   const ALIAS_PREFIX = "mcp__t3_code__";
   let deferOptionalTools = supportsExposure;
   const isDeferred = (name: string) => deferOptionalTools && !directTools.has(name);
@@ -526,10 +540,35 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
   });
 
+  let botSystemPromptLoaded = false;
+  let cachedBotSystemPrompt: string | undefined;
+  const readBotSystemPrompt = (): string | undefined => {
+    if (botSystemPromptLoaded) return cachedBotSystemPrompt;
+    botSystemPromptLoaded = true;
+    const promptPath = env(BOT_SYSTEM_PROMPT_FILE_ENV);
+    if (promptPath === undefined) return undefined;
+    try {
+      const content = NodeFS.readFileSync(promptPath, "utf8");
+      cachedBotSystemPrompt = content.length > 0 ? content : undefined;
+    } catch {
+      cachedBotSystemPrompt = undefined;
+    }
+    return cachedBotSystemPrompt;
+  };
+
   // Keep guidance in the system prompt so leading slash commands still expand.
   pi.on("before_agent_start", (event, ctx) => {
     reconcileDiscovery(ctx);
-    const instructions = ORCHESTRATION_INSTRUCTIONS + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS;
+    const orchestrationInstructions =
+      env(ORCHESTRATION_PROFILE_ENV) === "bot_home"
+        ? BOT_HOME_ORCHESTRATION_INSTRUCTIONS
+        : ORCHESTRATION_INSTRUCTIONS;
+    const botSystemPrompt = readBotSystemPrompt();
+    const instructions = [
+      orchestrationInstructions,
+      PULL_REQUEST_LINKING_INSTRUCTIONS,
+      ...(botSystemPrompt === undefined ? [] : [botSystemPrompt]),
+    ].join("\\n\\n");
     const sections = event.systemPromptOptions?.sections;
     if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
       // A full prompt override bypasses Pi's later section rendering.

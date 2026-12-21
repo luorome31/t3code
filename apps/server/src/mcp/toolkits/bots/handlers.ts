@@ -421,6 +421,35 @@ const handlers = {
         .pipe(Effect.mapError(botFailure));
     }),
   ),
+  bot_dispatch_work: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const caller = yield* McpInvocationContext.requireThreadScope(scope, "bot_dispatch_work");
+      yield* assertBotTool(
+        { threadId: caller.thread.threadId },
+        "bot_dispatch_work",
+        "threads",
+        true,
+      );
+      const invocation = yield* readCaller();
+      const bots = yield* BotService.BotService;
+      const result = yield* bots
+        .dispatchWork(
+          {
+            ...input,
+            callerThreadId: caller.thread.threadId,
+            createdBy: "agent",
+            creationSource: "mcp",
+          },
+          { modeCeiling: invocation.limits },
+        )
+        .pipe(Effect.mapError(botFailure));
+      return {
+        ...result,
+        link: McpInvocationContext.threadLinkFor(caller, result.threadId, input.title),
+      };
+    }),
+  ),
   bot_look_around_get: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const botId = yield* resolveRequiredBotId(input);

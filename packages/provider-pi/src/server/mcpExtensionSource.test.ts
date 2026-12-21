@@ -93,7 +93,65 @@ describe("Pi orchestration prompt section", () => {
     );
     assert.isUndefined(result);
     assert.include(sections.t3_code_orchestration, "orchestrator_capabilities");
+    assert.include(sections.t3_code_orchestration, "Ordinary coding tasks need no T3 tools.");
     assert.include(sections.t3_code_orchestration, PULL_REQUEST_LINKING_INSTRUCTIONS);
+  });
+
+  it("selects bot_home guidance and exposes bot_dispatch_work directly when configured", async () => {
+    const bridge = await loadMcpBridge({
+      modern: true,
+      toolSearchAvailable: true,
+      activatesOnRegistration: true,
+      orchestrationProfile: "bot_home",
+      extraTools: [{ name: "bot_dispatch_work", description: "Dispatch tracked bot work." }],
+    });
+    const sections: Record<string, string> = {};
+    const result = await bridge.handlers.get("before_agent_start")!(
+      { systemPrompt: "base", systemPromptOptions: { sections } },
+      { model: { api: "anthropic-messages" }, ui: { notify: assert.fail } },
+    );
+    assert.isUndefined(result);
+    assert.include(sections.t3_code_orchestration, "bot_dispatch_work");
+    assert.notInclude(sections.t3_code_orchestration, "Ordinary coding tasks need no T3 tools.");
+    assert.include(sections.t3_code_orchestration, PULL_REQUEST_LINKING_INSTRUCTIONS);
+    assert.equal(
+      bridge.tools.find((tool) => tool.name === "mcp__t3-code__bot_dispatch_work")?.exposure,
+      "direct",
+    );
+  });
+
+  it("reads T3_PI_BOT_SYSTEM_PROMPT_FILE once and ignores missing files", async () => {
+    const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-bot-prompt-"));
+    try {
+      const promptPath = NodePath.join(dir, "prompt.md");
+      await NodeFSP.writeFile(promptPath, "# Bot Context\nStay sharp.");
+      const bridge = await loadMcpBridge({ botSystemPromptFile: promptPath });
+      const sections: Record<string, string> = {};
+      await bridge.handlers.get("before_agent_start")!(
+        { systemPrompt: "base", systemPromptOptions: { sections } },
+        { ui: { notify: assert.fail } },
+      );
+      assert.include(sections.t3_code_orchestration, "# Bot Context\nStay sharp.");
+      await NodeFSP.rm(promptPath, { force: true });
+      const nextSections: Record<string, string> = {};
+      await bridge.handlers.get("before_agent_start")!(
+        { systemPrompt: "base", systemPromptOptions: { sections: nextSections } },
+        { ui: { notify: assert.fail } },
+      );
+      assert.include(nextSections.t3_code_orchestration, "# Bot Context\nStay sharp.");
+    } finally {
+      await NodeFSP.rm(dir, { recursive: true, force: true });
+    }
+
+    const missingBridge = await loadMcpBridge({
+      botSystemPromptFile: NodePath.join(dir, "missing.md"),
+    });
+    const missingSections: Record<string, string> = {};
+    await missingBridge.handlers.get("before_agent_start")!(
+      { systemPrompt: "base", systemPromptOptions: { sections: missingSections } },
+      { ui: { notify: assert.fail } },
+    );
+    assert.notInclude(missingSections.t3_code_orchestration, "# Bot Context");
   });
 });
 

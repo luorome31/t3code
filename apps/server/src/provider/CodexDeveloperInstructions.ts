@@ -4,11 +4,79 @@ import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeI
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
-  T3_CODE_ORCHESTRATION_SECTIONS,
+  t3OrchestrationSections,
+  type T3OrchestrationProfile,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 
 /** Codex silently truncates additionalContext values over 1,000 tokens, counted as UTF-8 bytes / 4. */
 export const CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES = 4_000;
+export const CODEX_BOT_CONTEXT_CHUNK_MAX_BYTES = 3_800;
+export const CODEX_BOT_CONTEXT_KEY_PREFIX = "t3_code_bot_context_";
+
+const utf8Bytes = (value: string) => Buffer.byteLength(value, "utf8");
+
+/** Splits text into UTF-8-bounded chunks, preferring line breaks and never splitting code points. */
+export function chunkCodexAdditionalContextText(
+  text: string,
+  maxBytes: number = CODEX_BOT_CONTEXT_CHUNK_MAX_BYTES,
+): ReadonlyArray<string> {
+  if (text.length === 0) return [];
+  const limit = Math.max(1, maxBytes);
+  if (utf8Bytes(text) <= limit) return [text];
+
+  const chunks: Array<string> = [];
+  let current = "";
+  let currentBytes = 0;
+
+  const flush = () => {
+    if (current.length > 0) {
+      chunks.push(current);
+      current = "";
+      currentBytes = 0;
+    }
+  };
+
+  const pushOversizedSegment = (segment: string) => {
+    for (const char of segment) {
+      const charBytes = utf8Bytes(char);
+      if (currentBytes > 0 && currentBytes + charBytes > limit) {
+        flush();
+      }
+      current += char;
+      currentBytes += charBytes;
+    }
+  };
+
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i += 1) {
+    const segment = i < lines.length - 1 ? `${lines[i]!}\n` : lines[i]!;
+    if (segment.length === 0) continue;
+    const segmentBytes = utf8Bytes(segment);
+    if (currentBytes > 0 && currentBytes + segmentBytes > limit) {
+      flush();
+    }
+    if (segmentBytes <= limit) {
+      current += segment;
+      currentBytes += segmentBytes;
+    } else {
+      pushOversizedSegment(segment);
+    }
+  }
+  flush();
+  return chunks;
+}
+
+export function buildCodexBotContextEntries(
+  botSystemPrompt: string,
+): Record<string, V2TurnStartParams__AdditionalContextEntry> {
+  const chunks = chunkCodexAdditionalContextText(botSystemPrompt);
+  return Object.fromEntries(
+    chunks.map((chunk, index) => [
+      `${CODEX_BOT_CONTEXT_KEY_PREFIX}${String(index + 1).padStart(2, "0")}`,
+      { kind: "application" as const, value: chunk },
+    ]),
+  );
+}
 
 export interface T3CodeToolAvailability {
   readonly browser: boolean;
@@ -41,12 +109,13 @@ export interface CodexRuntimeInfo {
 export function buildCodexAdditionalContext(
   runtime: CodexRuntimeInfo,
   toolsAvailable: boolean | T3CodeToolAvailability = true,
+  orchestrationProfile: T3OrchestrationProfile = "default",
 ): Record<string, V2TurnStartParams__AdditionalContextEntry> {
   const tools = toolInstructions(toolsAvailable);
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
   return {
     ...Object.fromEntries(
-      T3_CODE_ORCHESTRATION_SECTIONS.map((section, index) => [
+      t3OrchestrationSections(orchestrationProfile).map((section, index) => [
         `t3_code_orchestration_${String(index + 1).padStart(2, "0")}`,
         { kind: "application" as const, value: section },
       ]),

@@ -106,6 +106,10 @@ const makeDepsLayer = (input: {
   }) => Effect.Effect<unknown>;
   readonly getThreadRecords?: (threadId: ThreadId) => Effect.Effect<unknown>;
   readonly nextLaunchThreadId?: () => ThreadId;
+  readonly launchRuns?: (
+    threadId: ThreadId,
+    launchCount: number,
+  ) => ReadonlyArray<{ readonly id: RunId; readonly ordinal: number; readonly status: string }>;
 }) => {
   let launchCounter = 0;
   let sendCounter = 0;
@@ -150,7 +154,7 @@ const makeDepsLayer = (input: {
           threadId,
           resumed: false,
           projection: {
-            runs: [
+            runs: input.launchRuns?.(threadId, launchCounter) ?? [
               { id: RunId.make(`run:launch-${launchCounter}`), ordinal: 1, status: "running" },
             ],
           },
@@ -540,6 +544,7 @@ it.effect(
       const sends: Array<CapturedSend> = [];
       const dispatches: Array<OrchestrationV2ServerCommand> = [];
       const runFinishGate = yield* Deferred.make<unknown>();
+      const betaRunFinishGate = yield* Deferred.make<unknown>();
       const sourceThreadId = ThreadId.make("thread:handoff-origin");
       const alphaWorkerThreadId = ThreadId.make("thread:alpha-handoff-worker");
       const betaWorkerThreadId = ThreadId.make("thread:beta-handoff-worker");
@@ -560,7 +565,11 @@ it.effect(
           return launchIndex === 1 ? alphaWorkerThreadId : betaWorkerThreadId;
         },
         waitForThread: (waited) =>
-          waited.threadId === alphaWorkerThreadId ? Deferred.await(runFinishGate) : Effect.never,
+          waited.threadId === alphaWorkerThreadId
+            ? Deferred.await(runFinishGate)
+            : waited.threadId === betaWorkerThreadId
+              ? Deferred.await(betaRunFinishGate)
+              : Effect.never,
       });
 
       yield* Effect.gen(function* () {
@@ -648,11 +657,31 @@ it.effect(
         const betaList = yield* service.listItems({ botId: botBeta });
         assert.lengthOf(betaList.items, 1);
         assert.equal(betaList.items[0]?.id, mentioned.itemId);
+        assert.equal(betaList.items[0]?.status, "in_progress");
         assert.equal(betaList.items[0]?.sourceThreadId, sourceThreadId);
         assert.equal(betaList.items[0]?.workerThreadId, betaWorkerThreadId);
         assert.equal(betaList.handoffs.length, 1);
         assert.equal(betaList.handoffs[0]?.status, "delivered");
         assert.equal(betaList.handoffs[0]?.targetThreadId, betaWorkerThreadId);
+
+        // Once Beta's worker run completes, the handed-off item converges to done.
+        const betaDone = yield* Deferred.make<void>();
+        const betaDoneWatcher = yield* service.subscribeItems({ botId: botBeta }).pipe(
+          Stream.filter((list) =>
+            list.items.some((item) => item.id === mentioned.itemId && item.status === "done"),
+          ),
+          Stream.runForEach(() => Deferred.succeed(betaDone, undefined).pipe(Effect.asVoid)),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Deferred.succeed(betaRunFinishGate, {
+          timedOut: false,
+          run: { id: RunId.make("run:launch-2"), status: "completed", completedAt: null },
+        });
+        yield* Deferred.await(betaDone);
+        yield* Fiber.interrupt(betaDoneWatcher);
+        const betaCompleted = yield* service.findItem(mentioned.itemId);
+        assert.equal(betaCompleted?.status, "done");
+        assert.isDefined(betaCompleted?.closedAt);
 
         // Replay after delivery does NOT wake Beta a second time.
         const replayAfter = yield* service.handoffItem({
@@ -1441,3 +1470,432 @@ it.effect("allows replying to open and in_progress items while rejecting termina
     if (isBotError(closedErr)) assert.equal(closedErr.reason, "invalid_item");
   }).pipe(Effect.provide(makeTestLayer({ launches, sends, dispatches, shells, projections })));
 });
+
+it.effect(
+  "converges mention items, pre-sets workerThreadId before launch returns, and avoids deadlock when replyItem launches a missing run",
+  () =>
+    Effect.gen(function* () {
+      // 1. Pre-sets item.workerThreadId before threadLaunch.launch returns and converges mention outcomes.
+      const storeLayer = BotStore.layer.pipe(
+        Layer.provideMerge(SqlitePersistence.layerMemory),
+        Layer.provideMerge(
+          ServerConfig.layerTest(process.cwd(), { prefix: "t3-bots-mention-lifecycle-" }).pipe(
+            Layer.provideMerge(platform),
+          ),
+        ),
+      );
+      const sourceThreadId = ThreadId.make("thread:mention-lifecycle-source");
+      const shells = new Map<ThreadId, ShellRecord>([
+        [sourceThreadId, makeShell(sourceThreadId, projectA)],
+      ]);
+      const projections = new Map<ThreadId, unknown>();
+      const gates = new Map<ThreadId, Deferred.Deferred<unknown>>();
+      const workerIds = [1, 2, 3].map((index) => ThreadId.make(`thread:mention-worker-${index}`));
+      for (const workerId of workerIds) {
+        gates.set(workerId, yield* Deferred.make<unknown>());
+      }
+      const seenWorkerThreadIdAtLaunch: Array<{
+        readonly preallocatedThreadId: ThreadId;
+        readonly storedWorkerThreadId: ThreadId | undefined;
+      }> = [];
+      let launchSeq = 0;
+
+      yield* Effect.gen(function* () {
+        const store = yield* BotStore.BotStore;
+        const deps = Layer.mergeAll(
+          Layer.mock(ProjectService.ProjectService)({
+            getById: (id) =>
+              id === projectA
+                ? Effect.succeedSome({
+                    id,
+                    workspaceRoot: `/work/${id}`,
+                    defaultModelSelection: null,
+                    deletedAt: null,
+                  } as never)
+                : Effect.succeedNone,
+          }),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "",
+            isScratchProject: () => Effect.succeed(false),
+          }),
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+            isNonGitProject: () => Effect.succeed(false),
+            launch: (launched) =>
+              Effect.gen(function* () {
+                launchSeq += 1;
+                const items = (yield* store.listItems({ botId: botAlpha })).items;
+                const latest = items.find(
+                  (candidate) => candidate.workerThreadId === launched.threadId,
+                );
+                seenWorkerThreadIdAtLaunch.push({
+                  preallocatedThreadId: launched.threadId!,
+                  storedWorkerThreadId: latest?.workerThreadId,
+                });
+                const resolvedThreadId = workerIds[launchSeq - 1]!;
+                shells.set(resolvedThreadId, makeShell(resolvedThreadId, launched.projectId));
+                return {
+                  threadId: resolvedThreadId,
+                  resumed: false,
+                  projection: {
+                    runs: [
+                      { id: RunId.make(`run:mention-${launchSeq}`), ordinal: 1, status: "running" },
+                    ],
+                  },
+                } as never;
+              }).pipe(Effect.orDie),
+          }),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            streamDomainEvents: Stream.empty as never,
+            getThreadShell: (threadId) =>
+              Effect.sync(() => (shells.get(threadId) ?? null) as never),
+            getThreadProjection: (threadId) =>
+              Effect.sync(() => (projections.get(threadId) ?? null) as never),
+            waitForThread: (waited) => {
+              const gate = gates.get(waited.threadId);
+              return (gate === undefined ? Effect.never : Deferred.await(gate)) as never;
+            },
+          }),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+            clearBotTasks: () => Effect.void,
+          }),
+          Layer.mock(Scheduler.Scheduler)({ register: () => Effect.void }),
+          Layer.mock(TextGeneration.TextGeneration)({}),
+          Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.succeed({ botsEnabled: true } as never),
+          }),
+          platform,
+        );
+
+        yield* Effect.gen(function* () {
+          const service = yield* BotService.BotService;
+          yield* service.upsert(makeBotInput(botAlpha, "Alpha", projectA));
+          const m1 = yield* service.mention({
+            targetBotId: botAlpha,
+            sourceThreadId,
+            text: "Complete me",
+            clientRequestId: "m-1",
+          });
+          const m2 = yield* service.mention({
+            targetBotId: botAlpha,
+            sourceThreadId,
+            text: "Fail me",
+            clientRequestId: "m-2",
+          });
+          const m3 = yield* service.mention({
+            targetBotId: botAlpha,
+            sourceThreadId,
+            text: "Cancel me",
+            clientRequestId: "m-3",
+          });
+
+          assert.lengthOf(seenWorkerThreadIdAtLaunch, 3);
+          for (const observed of seenWorkerThreadIdAtLaunch) {
+            assert.equal(observed.storedWorkerThreadId, observed.preallocatedThreadId);
+          }
+          assert.equal((yield* store.findItem(m1.itemId))?.workerThreadId, workerIds[0]);
+          assert.equal((yield* store.findItem(m2.itemId))?.workerThreadId, workerIds[1]);
+          assert.equal((yield* store.findItem(m3.itemId))?.workerThreadId, workerIds[2]);
+
+          const settled = yield* Deferred.make<void>();
+          const watcher = yield* service.subscribeItems({ botId: botAlpha }).pipe(
+            Stream.filter((list) => {
+              const byId = new Map(list.items.map((item) => [item.id, item]));
+              return (
+                byId.get(m1.itemId)?.status === "done" &&
+                byId.get(m2.itemId)?.status === "needs_you" &&
+                byId.get(m3.itemId)?.status === "closed"
+              );
+            }),
+            Stream.runForEach(() => Deferred.succeed(settled, undefined).pipe(Effect.asVoid)),
+            Effect.forkChild({ startImmediately: true }),
+          );
+
+          yield* Deferred.succeed(gates.get(workerIds[0]!)!, {
+            timedOut: false,
+            run: { id: RunId.make("run:mention-1"), status: "completed", completedAt: null },
+          });
+          yield* Deferred.succeed(gates.get(workerIds[1]!)!, {
+            timedOut: false,
+            run: { id: RunId.make("run:mention-2"), status: "failed", completedAt: null },
+          });
+          yield* Deferred.succeed(gates.get(workerIds[2]!)!, {
+            timedOut: false,
+            run: { id: RunId.make("run:mention-3"), status: "cancelled", completedAt: null },
+          });
+          yield* Deferred.await(settled);
+          yield* Fiber.interrupt(watcher);
+
+          assert.equal((yield* store.findItem(m2.itemId))?.waitingReason, "The run failed.");
+        }).pipe(Effect.provide(BotService.layer.pipe(Layer.provide(deps))));
+      }).pipe(Effect.provide(storeLayer));
+
+      // 2. replyItem launching a missing run (runs: []) does not deadlock and settles to needs_you.
+      const missingLaunches: Array<CapturedLaunch> = [];
+      const missingSends: Array<CapturedSend> = [];
+      const missingDispatches: Array<OrchestrationV2ServerCommand> = [];
+      const missingShells = new Map<ThreadId, ShellRecord>();
+      const missingProjections = new Map<ThreadId, unknown>();
+
+      yield* Effect.gen(function* () {
+        const service = yield* BotService.BotService;
+        yield* service.upsert(makeBotInput(botAlpha, "Alpha", projectA));
+        const openItem = yield* service.upsertItem({
+          botId: botAlpha,
+          title: "Retry missing run",
+          status: "open",
+        });
+
+        const settledNeedsYou = yield* Deferred.make<void>();
+        const watcher = yield* service.subscribeItems({ botId: botAlpha }).pipe(
+          Stream.filter((list) =>
+            list.items.some(
+              (item) =>
+                item.id === openItem.item.id &&
+                item.status === "needs_you" &&
+                item.waitingReason === "The bot run was not found.",
+            ),
+          ),
+          Stream.runForEach(() => Deferred.succeed(settledNeedsYou, undefined).pipe(Effect.asVoid)),
+          Effect.forkChild({ startImmediately: true }),
+        );
+
+        const replied = yield* service.replyItem({
+          itemId: openItem.item.id,
+          text: "Please retry",
+          clientRequestId: "reply-missing-run",
+        });
+        assert.isNull(replied.send?.runId ?? null);
+
+        yield* Deferred.await(settledNeedsYou);
+        yield* Fiber.interrupt(watcher);
+
+        const finalItem = yield* service.findItem(openItem.item.id);
+        assert.equal(finalItem?.status, "needs_you");
+        assert.equal(finalItem?.waitingReason, "The bot run was not found.");
+      }).pipe(
+        Effect.provide(
+          makeTestLayer({
+            launches: missingLaunches,
+            sends: missingSends,
+            dispatches: missingDispatches,
+            shells: missingShells,
+            projections: missingProjections,
+            launchRuns: () => [],
+          }),
+        ),
+      );
+    }),
+);
+
+it.effect(
+  "guards item convergence against active runs and pending requests, and converges after a resolved request on a terminal run",
+  () =>
+    Effect.gen(function* () {
+      const launches: Array<CapturedLaunch> = [];
+      const sends: Array<CapturedSend> = [];
+      const dispatches: Array<OrchestrationV2ServerCommand> = [];
+      const eventQueue = yield* Queue.unbounded<unknown>();
+      const sourceThreadId = ThreadId.make("thread:guard-source");
+      const workerThreadId = ThreadId.make("thread:guard-worker");
+      const pendingRequestId = RuntimeRequestId.make("req-guard-pending");
+      const oldRunGate = yield* Deferred.make<unknown>();
+      const shells = new Map<ThreadId, ShellRecord>([
+        [sourceThreadId, makeShell(sourceThreadId, projectA)],
+      ]);
+      const projections = new Map<ThreadId, unknown>();
+
+      const layer = makeTestLayer({
+        launches,
+        sends,
+        dispatches,
+        shells,
+        projections,
+        domainEvents: Stream.fromQueue(eventQueue),
+        nextLaunchThreadId: () => workerThreadId,
+        waitForThread: (waited) =>
+          waited.threadId === workerThreadId ? Deferred.await(oldRunGate) : Effect.never,
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* BotService.BotService;
+        const store = yield* BotStore.BotStore;
+        yield* service.upsert(makeBotInput(botAlpha, "Alpha", projectA));
+        const mentioned = yield* service.mention({
+          targetBotId: botAlpha,
+          sourceThreadId,
+          text: "Guarded task",
+          clientRequestId: "guard-1",
+        });
+
+        // Add a second active run on the same item; finishing the first run must NOT close the item.
+        yield* store.recordRun({
+          botId: botAlpha,
+          itemId: mentioned.itemId,
+          sourceKind: "manual",
+          commandId: CommandId.make("cmd-guard-second-active"),
+          modelSelection: makeBotInput(botAlpha, "Alpha", projectA).modelSelection,
+          status: "running",
+          startedAt: "2099-01-01T00:00:00.000Z",
+        });
+
+        const firstRunDone = yield* Deferred.make<void>();
+        const runWatcher = yield* store.subscribeRuns({ botId: botAlpha }).pipe(
+          Stream.filter((list) =>
+            list.runs.some((run) => run.threadId === workerThreadId && run.status === "succeeded"),
+          ),
+          Stream.runForEach(() => Deferred.succeed(firstRunDone, undefined).pipe(Effect.asVoid)),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Deferred.succeed(oldRunGate, {
+          timedOut: false,
+          run: { id: RunId.make("run:launch-1"), status: "completed", completedAt: null },
+        });
+        yield* Deferred.await(firstRunDone);
+        yield* Fiber.interrupt(runWatcher);
+        assert.equal((yield* store.findItem(mentioned.itemId))?.status, "in_progress");
+
+        // Now mark the second run finished as well, but put a pending approval on the item first.
+        yield* store.finishRun({
+          botId: botAlpha,
+          commandId: CommandId.make("cmd-guard-second-active"),
+          status: "succeeded",
+          finishedAt: "2099-01-01T00:01:00.000Z",
+        });
+        yield* store.syncItemRuntimeRequest({
+          itemId: mentioned.itemId,
+          botId: botAlpha,
+          threadId: workerThreadId,
+          requestId: pendingRequestId,
+          title: "Approve?",
+          waitingReason: "Need approval",
+          suggestedReplies: [],
+          metadata: {
+            requestKind: "approval",
+            requestState: "pending",
+            requestPrompt: "Proceed?",
+            approvalOptions: [],
+            approvalSupportsFeedback: false,
+            userInputQuestions: [],
+          },
+        });
+        assert.equal((yield* store.findItem(mentioned.itemId))?.status, "needs_you");
+
+        // Resolve the request on the already-terminal worker thread and emit runtime-request.updated.
+        projections.set(workerThreadId, {
+          runtimeRequests: [
+            {
+              id: pendingRequestId,
+              nodeId: "node-1",
+              providerTurnId: null,
+              nativeRequestRef: null,
+              kind: "command",
+              status: "resolved",
+              responseCapability: { type: "live", providerSessionId: "s" },
+              createdAt: { epochMillis: 1 },
+            },
+          ],
+          turnItems: [],
+        });
+
+        const converged = yield* Deferred.make<void>();
+        const itemWatcher = yield* service.subscribeItems({ botId: botAlpha }).pipe(
+          Stream.filter((list) =>
+            list.items.some((item) => item.id === mentioned.itemId && item.status === "done"),
+          ),
+          Stream.runForEach(() => Deferred.succeed(converged, undefined).pipe(Effect.asVoid)),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Queue.offer(eventQueue, {
+          type: "runtime-request.updated",
+          threadId: workerThreadId,
+        });
+        yield* Deferred.await(converged);
+        yield* Fiber.interrupt(itemWatcher);
+
+        const finalItem = yield* store.findItem(mentioned.itemId);
+        assert.equal(finalItem?.status, "done");
+        assert.isDefined(finalItem?.closedAt);
+
+        // Isolated bound-item path (no in-flight finishRun fiber): syncItemRequestAssociation
+        // must itself converge a waiting item whose latest run is already terminal.
+        const boundThreadId = ThreadId.make("thread:bound-terminal-worker");
+        const boundRequestId = RuntimeRequestId.make("req-bound-terminal");
+        const boundItemId = BotItemId.make("item-bound-terminal");
+        yield* store.recordThreadAssociation({
+          threadId: boundThreadId,
+          botId: botAlpha,
+          kind: "worker",
+          contextSurface: "worker",
+        });
+        yield* store.upsertItem({
+          id: boundItemId,
+          botId: botAlpha,
+          title: "Bound terminal request",
+          status: "in_progress",
+          workerThreadId: boundThreadId,
+        });
+        yield* store.recordRun({
+          botId: botAlpha,
+          itemId: boundItemId,
+          sourceKind: "manual",
+          commandId: CommandId.make("cmd-bound-terminal"),
+          threadId: boundThreadId,
+          modelSelection: makeBotInput(botAlpha, "Alpha", projectA).modelSelection,
+          status: "succeeded",
+          startedAt: "2099-02-01T00:00:00.000Z",
+          finishedAt: "2099-02-01T00:01:00.000Z",
+        });
+        yield* store.syncItemRuntimeRequest({
+          itemId: boundItemId,
+          botId: botAlpha,
+          threadId: boundThreadId,
+          requestId: boundRequestId,
+          title: "Approve?",
+          waitingReason: "Need approval",
+          suggestedReplies: [],
+          metadata: {
+            requestKind: "approval",
+            requestState: "pending",
+            requestPrompt: "Continue?",
+            approvalOptions: [],
+            approvalSupportsFeedback: false,
+            userInputQuestions: [],
+          },
+        });
+        projections.set(boundThreadId, {
+          runtimeRequests: [
+            {
+              id: boundRequestId,
+              nodeId: "node-2",
+              providerTurnId: null,
+              nativeRequestRef: null,
+              kind: "command",
+              status: "resolved",
+              responseCapability: { type: "live", providerSessionId: "s" },
+              createdAt: { epochMillis: 1 },
+            },
+          ],
+          turnItems: [],
+        });
+
+        const boundConverged = yield* Deferred.make<void>();
+        const boundWatcher = yield* service.subscribeItems({ botId: botAlpha }).pipe(
+          Stream.filter((list) =>
+            list.items.some((item) => item.id === boundItemId && item.status === "done"),
+          ),
+          Stream.runForEach(() => Deferred.succeed(boundConverged, undefined).pipe(Effect.asVoid)),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Queue.offer(eventQueue, {
+          type: "runtime-request.updated",
+          threadId: boundThreadId,
+        });
+        yield* Deferred.await(boundConverged);
+        yield* Fiber.interrupt(boundWatcher);
+
+        const resolvedBound = yield* store.findItem(boundItemId);
+        assert.equal(resolvedBound?.status, "done");
+        assert.isDefined(resolvedBound?.closedAt);
+      }).pipe(Effect.provide(layer));
+    }),
+);

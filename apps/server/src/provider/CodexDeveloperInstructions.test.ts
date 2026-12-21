@@ -5,17 +5,24 @@ import { describe, it } from "vite-plus/test";
 
 import {
   buildCodexAdditionalContext,
+  buildCodexBotContextEntries,
+  chunkCodexAdditionalContextText,
   CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
+  CODEX_BOT_CONTEXT_CHUNK_MAX_BYTES,
 } from "./CodexDeveloperInstructions.ts";
 
 describe("buildCodexAdditionalContext", () => {
   describe.each([
     { model: "custom-model", modelName: "Custom 🦊 Model", reasoningEffort: "xhigh" },
   ])("with runtime $model", (runtime) => {
-    it.each([undefined, { browser: true, device: true }])(
-      "keeps every entry within Codex's per-entry cap with tools %j",
-      (availability) => {
-        const context = buildCodexAdditionalContext(runtime, availability);
+    it.each([
+      { availability: undefined, profile: undefined },
+      { availability: { browser: true, device: true }, profile: "default" as const },
+      { availability: { browser: true, device: true }, profile: "bot_home" as const },
+    ])(
+      "keeps every entry within Codex's per-entry cap with tools $availability and profile $profile",
+      ({ availability, profile }) => {
+        const context = buildCodexAdditionalContext(runtime, availability, profile);
 
         for (const [key, entry] of Object.entries(context)) {
           // Codex counts ceil(UTF-8 bytes / 4) tokens, excluding keys and wrappers.
@@ -65,6 +72,18 @@ describe("Codex orchestration context", () => {
     // The ACP terminal fallback is ACP-only; Codex agents never need it.
     NodeAssert.ok(!orchestration.includes("acp-mcp-call"));
   });
+
+  it("uses bot_home coordinator sections when orchestrationProfile is bot_home", () => {
+    const orchestration = Object.entries(
+      buildCodexAdditionalContext({ model: "gpt-6.1-sol" }, true, "bot_home"),
+    )
+      .filter(([key]) => key.startsWith("t3_code_orchestration_"))
+      .map(([, entry]) => entry.value)
+      .join("\n");
+
+    NodeAssert.ok(orchestration.includes("`bot_dispatch_work`"));
+    NodeAssert.ok(!orchestration.includes("Ordinary coding tasks need no T3 tools."));
+  });
 });
 
 describe("Codex device context", () => {
@@ -82,3 +101,33 @@ describe("Codex device context", () => {
 function runtimeInstructions(runtime: Parameters<typeof buildCodexAdditionalContext>[0]) {
   return buildCodexAdditionalContext(runtime).t3_code_runtime!.value;
 }
+
+describe("Codex bot context entries", () => {
+  it("chunks multiline and multibyte text within UTF-8 limits without splitting code points", () => {
+    const input = [
+      "# Bot Context",
+      "Line with emoji: " + "🦊".repeat(1_200),
+      "Line with CJK: " + "漢字".repeat(900),
+      "Tail line.",
+    ].join("\n");
+    const chunks = chunkCodexAdditionalContextText(input, CODEX_BOT_CONTEXT_CHUNK_MAX_BYTES);
+    NodeAssert.ok(chunks.length >= 2);
+    NodeAssert.equal(chunks.join(""), input);
+    for (const chunk of chunks) {
+      NodeAssert.ok(Buffer.byteLength(chunk, "utf8") <= CODEX_BOT_CONTEXT_CHUNK_MAX_BYTES);
+      NodeAssert.ok(
+        !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(chunk),
+      );
+    }
+
+    const entries = buildCodexBotContextEntries(input);
+    const keys = Object.keys(entries);
+    NodeAssert.equal(keys[0], "t3_code_bot_context_01");
+    NodeAssert.equal(keys[1], "t3_code_bot_context_02");
+    for (const entry of Object.values(entries)) {
+      NodeAssert.equal(entry.kind, "application");
+      NodeAssert.ok(Buffer.byteLength(entry.value, "utf8") <= CODEX_BOT_CONTEXT_CHUNK_MAX_BYTES);
+    }
+    NodeAssert.deepEqual(buildCodexBotContextEntries(""), {});
+  });
+});

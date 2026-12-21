@@ -38,6 +38,7 @@ import {
   slugifyBotName,
   type Bot,
   type BotContextSnapshot,
+  BotContextSurface,
   type BotDeleteInput,
   type BotDeleteResult,
   type BotGetResult,
@@ -150,12 +151,30 @@ interface BotThreadRow {
   readonly thread_id: string;
   readonly bot_id: string;
   readonly kind: string;
+  readonly context_surface?: string | null;
   readonly context_hash: string | null;
   readonly source_thread_id: string | null;
   readonly group_id: string | null;
   readonly room_id: string | null;
   readonly quiet?: number | null;
   readonly updated_at: string;
+}
+
+export interface BotThreadContextDeliveryState {
+  readonly version: 1;
+  readonly contextHash: string;
+  readonly providerThreadId: string | null;
+  readonly surface: BotContextSurface;
+  readonly identityHash: string;
+  readonly soulRevision: number;
+  readonly soulHash: string;
+  readonly memoryRevision: number;
+  readonly memoryHash: string;
+  readonly memoryLoadedText: string;
+  readonly skillsRevision: number;
+  readonly skillsManifestHash: string;
+  readonly lastCompactionKey: string | null;
+  readonly deliveredViaSystemPrompt: boolean;
 }
 
 interface BotItemRow {
@@ -555,17 +574,97 @@ const toRevision = (row: BotHomeRevisionRow): BotHomeFileRevision => ({
   ...(row.thread_id === null ? {} : { threadId: row.thread_id as ThreadId }),
 });
 
-const toAssociation = (row: BotThreadRow): BotThreadAssociation => ({
-  botId: row.bot_id as BotId,
-  threadId: row.thread_id as ThreadId,
-  kind: row.kind as BotThreadKind,
-  contextHash: row.context_hash,
-  sourceThreadId: row.source_thread_id as ThreadId | null,
-  ...(row.group_id === null ? {} : { groupId: row.group_id as BotGroupId }),
-  ...(row.room_id === null ? {} : { roomId: row.room_id as BotGroupRoomId }),
-  ...(row.quiet === undefined || row.quiet === null ? {} : { quiet: row.quiet === 1 }),
-  updatedAt: row.updated_at,
+const decodeBotContextSurfaceOption = Schema.decodeUnknownOption(BotContextSurface);
+const BotThreadContextDeliveryStateSchema = Schema.Struct({
+  version: Schema.Literal(1),
+  contextHash: Schema.String,
+  providerThreadId: Schema.NullOr(Schema.String),
+  surface: BotContextSurface,
+  identityHash: Schema.String,
+  soulRevision: Schema.Finite,
+  soulHash: Schema.String,
+  memoryRevision: Schema.Finite,
+  memoryHash: Schema.String,
+  memoryLoadedText: Schema.String,
+  skillsRevision: Schema.Finite,
+  skillsManifestHash: Schema.String,
+  lastCompactionKey: Schema.NullOr(Schema.String),
+  deliveredViaSystemPrompt: Schema.Boolean,
 });
+const encodeBotThreadContextDeliveryStateJson = Schema.encodeEffect(
+  Schema.fromJsonString(BotThreadContextDeliveryStateSchema),
+);
+
+const parseBotThreadContextDeliveryState = (
+  raw: string | null | undefined,
+): BotThreadContextDeliveryState | null => {
+  if (typeof raw !== "string" || raw.length === 0) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const candidate = parsed as Record<string, unknown>;
+  const surface = decodeBotContextSurfaceOption(candidate.surface);
+  if (
+    candidate.version !== 1 ||
+    typeof candidate.contextHash !== "string" ||
+    (candidate.providerThreadId !== null && typeof candidate.providerThreadId !== "string") ||
+    surface._tag !== "Some" ||
+    typeof candidate.identityHash !== "string" ||
+    typeof candidate.soulRevision !== "number" ||
+    !Number.isFinite(candidate.soulRevision) ||
+    typeof candidate.soulHash !== "string" ||
+    typeof candidate.memoryRevision !== "number" ||
+    !Number.isFinite(candidate.memoryRevision) ||
+    typeof candidate.memoryHash !== "string" ||
+    typeof candidate.memoryLoadedText !== "string" ||
+    typeof candidate.skillsRevision !== "number" ||
+    !Number.isFinite(candidate.skillsRevision) ||
+    typeof candidate.skillsManifestHash !== "string" ||
+    (candidate.lastCompactionKey !== null && typeof candidate.lastCompactionKey !== "string") ||
+    typeof candidate.deliveredViaSystemPrompt !== "boolean"
+  ) {
+    return null;
+  }
+  return {
+    version: 1,
+    contextHash: candidate.contextHash,
+    providerThreadId: candidate.providerThreadId,
+    surface: surface.value,
+    identityHash: candidate.identityHash,
+    soulRevision: candidate.soulRevision,
+    soulHash: candidate.soulHash,
+    memoryRevision: candidate.memoryRevision,
+    memoryHash: candidate.memoryHash,
+    memoryLoadedText: candidate.memoryLoadedText,
+    skillsRevision: candidate.skillsRevision,
+    skillsManifestHash: candidate.skillsManifestHash,
+    lastCompactionKey: candidate.lastCompactionKey,
+    deliveredViaSystemPrompt: candidate.deliveredViaSystemPrompt,
+  };
+};
+
+const toAssociation = (row: BotThreadRow): BotThreadAssociation => {
+  const decodedSurface =
+    row.context_surface == null
+      ? Option.none()
+      : decodeBotContextSurfaceOption(row.context_surface);
+  return {
+    botId: row.bot_id as BotId,
+    threadId: row.thread_id as ThreadId,
+    kind: row.kind as BotThreadKind,
+    ...(Option.isSome(decodedSurface) ? { contextSurface: decodedSurface.value } : {}),
+    contextHash: row.context_hash,
+    sourceThreadId: row.source_thread_id as ThreadId | null,
+    ...(row.group_id === null ? {} : { groupId: row.group_id as BotGroupId }),
+    ...(row.room_id === null ? {} : { roomId: row.room_id as BotGroupRoomId }),
+    ...(row.quiet === undefined || row.quiet === null ? {} : { quiet: row.quiet === 1 }),
+    updatedAt: row.updated_at,
+  };
+};
 
 const toHandoff = (row: BotHandoffRow): BotHandoff => ({
   id: row.handoff_id as BotHandoffId,
@@ -731,11 +830,22 @@ export class BotStore extends Context.Service<
     readonly findThreadAssociation: (
       threadId: ThreadId,
     ) => Effect.Effect<BotThreadAssociation | null, BotError>;
+    readonly getThreadContextState: (
+      threadId: ThreadId,
+    ) => Effect.Effect<BotThreadContextDeliveryState | null, BotError>;
+    readonly recordThreadContextState: (input: {
+      readonly threadId: ThreadId;
+      readonly botId: BotId;
+      readonly contextHash: string;
+      readonly contextState: BotThreadContextDeliveryState;
+      readonly contextSurface?: BotContextSurface | null;
+    }) => Effect.Effect<void, BotError>;
     readonly findDeletedThreadBotId: (threadId: ThreadId) => Effect.Effect<BotId | null, BotError>;
     readonly recordThreadAssociation: (input: {
       readonly threadId: ThreadId;
       readonly botId: BotId;
       readonly kind: BotThreadKind;
+      readonly contextSurface?: BotContextSurface | null;
       readonly contextHash?: string | null;
       readonly sourceThreadId?: ThreadId | null;
       readonly groupId?: BotGroupId | null;
@@ -747,6 +857,7 @@ export class BotStore extends Context.Service<
       readonly botId: BotId;
       readonly threadId: ThreadId | null;
       readonly contextHash?: string;
+      readonly contextSurface?: BotContextSurface | null;
       readonly sourceThreadId?: ThreadId | null;
     }) => Effect.Effect<void, BotError>;
     readonly clearHomeThreadId: (botId: BotId) => Effect.Effect<void, BotError>;
@@ -842,12 +953,16 @@ export class BotStore extends Context.Service<
     }) => Effect.Effect<BotItem | null, BotError>;
     readonly setItemWorkerThread: (input: {
       readonly itemId: BotItemId;
-      readonly workerThreadId: ThreadId;
+      readonly workerThreadId: ThreadId | null;
     }) => Effect.Effect<void, BotError>;
     readonly listActiveRunsForItem: (input: {
       readonly itemId: BotItemId;
       readonly botId: BotId;
     }) => Effect.Effect<ReadonlyArray<BotRun>, BotError>;
+    readonly latestRunForItem: (input: {
+      readonly itemId: BotItemId;
+      readonly botId: BotId;
+    }) => Effect.Effect<BotRun | null, BotError>;
     readonly latestThreadForItemBot: (input: {
       readonly itemId: BotItemId;
       readonly botId: BotId;
@@ -885,6 +1000,10 @@ export class BotStore extends Context.Service<
       };
     }) => Effect.Effect<BotItemReplyResult, BotError>;
     readonly recordRun: (input: BotRunRecordInput) => Effect.Effect<BotRun, BotError>;
+    readonly findRunByCommand: (input: {
+      readonly botId: BotId;
+      readonly commandId: CommandId;
+    }) => Effect.Effect<BotRun | null, BotError>;
     readonly finishRun: (input: BotRunFinishInput) => Effect.Effect<void, BotError>;
     readonly listRuns: (input: BotRunListInput) => Effect.Effect<BotRunListResult, BotError>;
     readonly subscribeRuns: (input: BotRunListInput) => Stream.Stream<BotRunListResult, BotError>;
@@ -1208,8 +1327,8 @@ const make = Effect.gen(function* () {
 
   const listThreads = (botId?: BotId) =>
     sql<BotThreadRow>`
-      SELECT t.thread_id, t.bot_id, t.kind, t.context_hash, t.source_thread_id, t.group_id,
-        t.room_id, t.updated_at,
+      SELECT t.thread_id, t.bot_id, t.kind, t.context_surface, t.context_hash, t.source_thread_id,
+        t.group_id, t.room_id, t.updated_at,
         CASE
           WHEN t.kind = 'home' THEN 0
           WHEN t.group_id IS NULL THEN 1
@@ -1884,6 +2003,9 @@ const make = Effect.gen(function* () {
               snapshotBasis.botId,
               snapshotBasis.name,
               snapshotBasis.purpose,
+              bot.homeProjectId,
+              bot.allProjects === true ? "all" : "scoped",
+              (bot.managedProjectIds ?? []).toSorted().join(","),
               String(snapshotBasis.soul.revision),
               snapshotBasis.soul.content,
               String(snapshotBasis.memory.revision),
@@ -1906,8 +2028,8 @@ const make = Effect.gen(function* () {
   const findThreadAssociation = Effect.fn("BotStore.findThreadAssociation")(
     function* (threadId: ThreadId) {
       const rows = yield* sql<BotThreadRow>`
-        SELECT t.thread_id, t.bot_id, t.kind, t.context_hash, t.source_thread_id, t.group_id,
-          t.room_id, t.updated_at,
+        SELECT t.thread_id, t.bot_id, t.kind, t.context_surface, t.context_hash, t.source_thread_id,
+          t.group_id, t.room_id, t.updated_at,
           CASE
             WHEN t.kind = 'home' THEN 0
             WHEN t.group_id IS NULL THEN 1
@@ -1921,6 +2043,39 @@ const make = Effect.gen(function* () {
       return row === undefined ? null : toAssociation(row);
     },
     (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
+  const getThreadContextState = Effect.fn("BotStore.getThreadContextState")(
+    function* (threadId: ThreadId) {
+      const rows = yield* sql<{ readonly context_state_json: string | null }>`
+        SELECT context_state_json FROM bot_threads WHERE thread_id = ${threadId}
+      `.pipe(NodeSqliteClient.readOnly);
+      return parseBotThreadContextDeliveryState(rows[0]?.context_state_json);
+    },
+    (effect) => effect.pipe(Effect.mapError(mapBotError())),
+  );
+
+  const recordThreadContextState = Effect.fn("BotStore.recordThreadContextState")(
+    function* (input: {
+      readonly threadId: ThreadId;
+      readonly botId: BotId;
+      readonly contextHash: string;
+      readonly contextState: BotThreadContextDeliveryState;
+      readonly contextSurface?: BotContextSurface | null;
+    }) {
+      const now = iso(yield* DateTime.now);
+      const contextStateJson = yield* encodeBotThreadContextDeliveryStateJson(input.contextState);
+      yield* sql`
+        UPDATE bot_threads
+        SET context_hash = ${input.contextHash},
+            context_state_json = ${contextStateJson},
+            context_surface = COALESCE(${input.contextSurface ?? null}, context_surface),
+            updated_at = ${now}
+        WHERE thread_id = ${input.threadId} AND bot_id = ${input.botId}
+      `;
+      yield* notifyChanged;
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
   );
 
   const findDeletedThreadBotId = Effect.fn("BotStore.findDeletedThreadBotId")(
@@ -1938,6 +2093,7 @@ const make = Effect.gen(function* () {
       readonly threadId: ThreadId;
       readonly botId: BotId;
       readonly kind: BotThreadKind;
+      readonly contextSurface?: BotContextSurface | null;
       readonly contextHash?: string | null;
       readonly sourceThreadId?: ThreadId | null;
       readonly groupId?: BotGroupId | null;
@@ -1948,13 +2104,13 @@ const make = Effect.gen(function* () {
       const overwriteKindFlag = input.overwriteKind === true ? 1 : 0;
       yield* sql`
         INSERT INTO bot_threads (
-          thread_id, bot_id, kind, context_hash, source_thread_id, group_id, room_id,
-          updated_at
+          thread_id, bot_id, kind, context_surface, context_hash, source_thread_id, group_id,
+          room_id, updated_at
         )
         VALUES (
-          ${input.threadId}, ${input.botId}, ${input.kind}, ${input.contextHash ?? null},
-          ${input.sourceThreadId ?? null}, ${input.groupId ?? null}, ${input.roomId ?? null},
-          ${now}
+          ${input.threadId}, ${input.botId}, ${input.kind}, ${input.contextSurface ?? null},
+          ${input.contextHash ?? null}, ${input.sourceThreadId ?? null}, ${input.groupId ?? null},
+          ${input.roomId ?? null}, ${now}
         )
         ON CONFLICT (thread_id) DO UPDATE SET
           bot_id = excluded.bot_id,
@@ -1963,6 +2119,7 @@ const make = Effect.gen(function* () {
             WHEN bot_threads.bot_id = excluded.bot_id THEN bot_threads.kind
             ELSE excluded.kind
           END,
+          context_surface = COALESCE(excluded.context_surface, bot_threads.context_surface),
           context_hash = COALESCE(excluded.context_hash, bot_threads.context_hash),
           source_thread_id = COALESCE(excluded.source_thread_id, bot_threads.source_thread_id),
           group_id = CASE
@@ -2004,6 +2161,7 @@ const make = Effect.gen(function* () {
       readonly botId: BotId;
       readonly threadId: ThreadId | null;
       readonly contextHash?: string;
+      readonly contextSurface?: BotContextSurface | null;
       readonly sourceThreadId?: ThreadId | null;
     }) {
       const now = iso(yield* DateTime.now);
@@ -2028,11 +2186,11 @@ const make = Effect.gen(function* () {
           if (input.threadId !== null && input.contextHash !== undefined) {
             yield* sql`
               INSERT INTO bot_threads (
-                thread_id, bot_id, kind, context_hash, source_thread_id, updated_at
+                thread_id, bot_id, kind, context_surface, context_hash, source_thread_id, updated_at
               )
               VALUES (
-                ${input.threadId}, ${input.botId}, 'home', ${input.contextHash},
-                ${input.sourceThreadId ?? null}, ${now}
+                ${input.threadId}, ${input.botId}, 'home', ${input.contextSurface ?? null},
+                ${input.contextHash}, ${input.sourceThreadId ?? null}, ${now}
               )
               ON CONFLICT (thread_id) DO UPDATE SET
                 bot_id = excluded.bot_id,
@@ -2040,6 +2198,7 @@ const make = Effect.gen(function* () {
                   WHEN bot_threads.bot_id = excluded.bot_id THEN bot_threads.kind
                   ELSE excluded.kind
                 END,
+                context_surface = COALESCE(excluded.context_surface, bot_threads.context_surface),
                 context_hash = excluded.context_hash,
                 source_thread_id = COALESCE(excluded.source_thread_id, bot_threads.source_thread_id),
                 updated_at = excluded.updated_at
@@ -3086,12 +3245,11 @@ const make = Effect.gen(function* () {
   );
 
   const setItemWorkerThread = Effect.fn("BotStore.setItemWorkerThread")(
-    function* (input: { readonly itemId: BotItemId; readonly workerThreadId: ThreadId }) {
+    function* (input: { readonly itemId: BotItemId; readonly workerThreadId: ThreadId | null }) {
       const now = iso(yield* DateTime.now);
       const updated = yield* sql<{ readonly item_id: string }>`
         UPDATE bot_items SET worker_thread_id = ${input.workerThreadId}, updated_at = ${now}
-        WHERE item_id = ${input.itemId}
-          AND (worker_thread_id IS NULL OR worker_thread_id <> ${input.workerThreadId})
+        WHERE item_id = ${input.itemId} AND worker_thread_id IS NOT ${input.workerThreadId}
         RETURNING item_id
       `.pipe(Effect.mapError((cause) => storageError(cause)));
       if (updated.length > 0) yield* notifyChanged;
@@ -3116,12 +3274,12 @@ const make = Effect.gen(function* () {
       }>`
         SELECT run_id, orchestration_run_id, bot_id, item_id, group_id, status FROM bot_runs
         WHERE thread_id = ${threadId}
-        ORDER BY started_at DESC, run_id ASC LIMIT 1
+        ORDER BY started_at DESC, (finished_at IS NULL) DESC, COALESCE(finished_at, '') DESC, updated_at DESC, run_id DESC LIMIT 1
       `.pipe(NodeSqliteClient.readOnly);
       const run = latest[0];
       if (run === undefined) {
-        const direct = yield* sql<{ readonly item_id: string }>`
-          SELECT item_id FROM bot_items
+        const direct = yield* sql<{ readonly item_id: string; readonly bot_id: string }>`
+          SELECT item_id, bot_id FROM bot_items
           WHERE worker_thread_id = ${threadId}
           ORDER BY updated_at DESC, item_id ASC LIMIT 1
         `.pipe(NodeSqliteClient.readOnly);
@@ -3130,7 +3288,7 @@ const make = Effect.gen(function* () {
           : {
               runId: null,
               orchestrationRunId: null,
-              botId: null,
+              botId: direct[0].bot_id as BotId,
               itemId: direct[0].item_id as BotItemId,
               groupId: null,
               status: null,
@@ -3186,6 +3344,27 @@ const make = Effect.gen(function* () {
         Effect.mapError((cause) => storageError(cause, input.botId)),
       );
       return yield* Effect.forEach(rows, decodeRunRow, { concurrency: 1 });
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const latestRunForItem = Effect.fn("BotStore.latestRunForItem")(
+    function* (input: { readonly itemId: BotItemId; readonly botId: BotId }) {
+      const rows = yield* sql<BotRunRow>`
+        SELECT run_id, bot_id, item_id, source_kind, source_task_id, source_message_id,
+          source_thread_id, group_id, room_id, group_message_id, command_id, thread_id,
+          orchestration_run_id, model_selection_json, context_hash, automation_kind, status,
+          started_at, finished_at, error
+        FROM bot_runs
+        WHERE item_id = ${input.itemId} AND bot_id = ${input.botId}
+        ORDER BY started_at DESC, (finished_at IS NULL) DESC, COALESCE(finished_at, '') DESC, updated_at DESC, run_id DESC
+        LIMIT 1
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) => storageError(cause, input.botId)),
+      );
+      const row = rows[0];
+      return row === undefined ? null : yield* decodeRunRow(row);
     },
     (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
   );
@@ -3477,6 +3656,17 @@ const make = Effect.gen(function* () {
       if (row === undefined) {
         return yield* storageError(new Error("Bot run was not stored."), input.botId);
       }
+      return yield* decodeRunRow(row);
+    },
+    (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
+  );
+
+  const findRunByCommand = Effect.fn("BotStore.findRunByCommand")(
+    function* (input: { readonly botId: BotId; readonly commandId: CommandId }) {
+      const runId = yield* runIdFor(input.commandId);
+      const rows = yield* selectRunRow(runId);
+      const row = rows[0];
+      if (row === undefined || row.bot_id !== input.botId) return null;
       return yield* decodeRunRow(row);
     },
     (effect, input) => effect.pipe(Effect.mapError(mapBotError(input.botId))),
@@ -4484,6 +4674,8 @@ const make = Effect.gen(function* () {
     listRevisions,
     contextSnapshot,
     findThreadAssociation,
+    getThreadContextState,
+    recordThreadContextState,
     findDeletedThreadBotId,
     recordThreadAssociation,
     removeThreadAssociation,
@@ -4508,12 +4700,14 @@ const make = Effect.gen(function* () {
     markItemRuntimeRequestStale,
     setItemWorkerThread,
     listActiveRunsForItem,
+    latestRunForItem,
     latestThreadForItemBot,
     latestRunOwnerForThread,
     updateActiveRunStatusForThread,
     reconcileItemRuntimeRequest,
     completeItemReply,
     recordRun,
+    findRunByCommand,
     finishRun,
     listRuns,
     subscribeRuns,

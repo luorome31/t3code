@@ -5962,4 +5962,128 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         assert.notEqual(finished?.completionDelivery?.state, "disposed");
       }),
   );
+
+  it.effect(
+    "routes cross-project delegated_task.request without inheriting parent checkout and wakes the parent on completion",
+    () =>
+      Effect.gen(function* () {
+        const projects = yield* ProjectService.ProjectService;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const sink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        const parentThreadId = ThreadId.make("thread:cross-project-delegate-parent");
+        const parentProjectId = ProjectId.make("project:cross-delegate-parent");
+        const targetProjectId = ProjectId.make("project:cross-delegate-child");
+        yield* projects.create({
+          commandId: CommandId.make("cross-project-delegate:create-parent-project"),
+          projectId: parentProjectId,
+          title: "Cross Delegate Parent",
+          workspaceRoot: "/workspace/cross-delegate-parent",
+        });
+        yield* projects.create({
+          commandId: CommandId.make("cross-project-delegate:create-target-project"),
+          projectId: targetProjectId,
+          title: "Cross Delegate Child",
+          workspaceRoot: "/workspace/cross-delegate-child",
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("cross-project-delegate:create-parent"),
+          threadId: parentThreadId,
+          projectId: parentProjectId,
+          title: "Bot Home",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: "feature/parent-only",
+          worktreePath: "/tmp/parent-only-worktree",
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("cross-project-delegate:start-parent"),
+          threadId: parentThreadId,
+          messageId: MessageId.make("message:cross-project-delegate-parent"),
+          text: "Dispatch work in another project",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const parentBefore = yield* orchestrator.getThreadProjection(parentThreadId);
+        const parentRun = parentBefore.runs[0]!;
+        yield* orchestrator.dispatch({
+          type: "delegated_task.request",
+          commandId: CommandId.make("cross-project-delegate:request"),
+          parentThreadId,
+          parentRunId: parentRun.id,
+          parentNodeId: parentRun.rootNodeId!,
+          projectId: targetProjectId,
+          title: "Inspect target repo",
+          task: "Check the build in the target project",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          completionWake: "always",
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        const parentAfterDelegate = yield* orchestrator.getThreadProjection(parentThreadId);
+        const task = parentAfterDelegate.subagents[0]!;
+        const childThreadId = task.childThreadId!;
+        const childProjection = yield* orchestrator.getThreadProjection(childThreadId);
+        assert.equal(childProjection.thread.projectId, targetProjectId);
+        assert.isNull(childProjection.thread.branch);
+        assert.isNull(childProjection.thread.worktreePath);
+        assert.equal(childProjection.thread.lineage.parentThreadId, parentThreadId);
+
+        const childRun = childProjection.runs[0]!;
+        const afterSequence = yield* sink.latestSequence();
+        // Complete parent run and child run so the completion delivery worker wakes the parent.
+        yield* sink.write({
+          events: [
+            {
+              ...runEvent({
+                threadId: parentThreadId,
+                runId: parentRun.id,
+                ordinal: parentRun.ordinal,
+                status: "completed",
+                now,
+              }),
+              payload: { ...parentRun, status: "completed", startedAt: now, completedAt: now },
+            },
+            {
+              ...runEvent({
+                threadId: childThreadId,
+                runId: childRun.id,
+                ordinal: childRun.ordinal,
+                status: "completed",
+                now,
+              }),
+              payload: { ...childRun, status: "completed", startedAt: now, completedAt: now },
+            },
+          ],
+        });
+
+        yield* sink.stream({ afterSequence, eventType: "subagent.updated" }).pipe(
+          Stream.filter(
+            (stored) =>
+              stored.event.type === "subagent.updated" &&
+              stored.event.payload.id === task.id &&
+              stored.event.payload.status === "completed",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+        );
+
+        const parentAfterWake = yield* orchestrator.getThreadProjection(parentThreadId);
+        const completedTask = parentAfterWake.subagents.find((row) => row.id === task.id);
+        assert.equal(completedTask?.status, "completed");
+        assert.equal(completedTask?.completionDelivery?.state, "claimed");
+        const delivery = parentAfterWake.runs.find((row) => row.id === parentRun.id)
+          ?.delegatedCompletion?.delivery;
+        assert.deepEqual(delivery?.taskIds, [task.id]);
+      }),
+  );
 });

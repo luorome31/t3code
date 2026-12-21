@@ -29,6 +29,7 @@ import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as DocumentText from "../../../provider/DocumentText.ts";
+import * as BotService from "../../../bots/BotService.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -44,6 +45,7 @@ import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../../vcs/VcsProcess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -1233,5 +1235,66 @@ it.effect("an update the project refuses tells the agent why", () =>
       .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
 
     expect(refused.at(-1)?.result).toMatchObject({ code: "invalid_request", message: detail });
+  }),
+);
+
+it.effect("t3_thread_launch records a bot worker association from the calling thread", () =>
+  Effect.gen(function* () {
+    const parentThreadId = ThreadId.make("thread:bot-home-caller");
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const recorded: Array<{ readonly parentThreadId: ThreadId; readonly threadId: ThreadId }> = [];
+    const harness = clientLaunchHarness({ runtimeModeCeiling: "full-access", launched });
+    const callerShell = {
+      ...liveThreadShell(parentThreadId, {
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      }),
+      projectId: harness.projectId,
+      modelSelection: harness.modelSelection,
+    };
+    const dependencies = Layer.merge(
+      harness.dependencies,
+      Layer.mergeAll(
+        Layer.succeed(McpInvocationContext.McpInvocationContext, {
+          environmentId: EnvironmentId.make("environment"),
+          requestNamespace: "provider:parent",
+          thread: {
+            threadId: parentThreadId,
+            providerSessionId: "provider:parent",
+            providerInstanceId: callerShell.providerInstanceId,
+          },
+          client: undefined,
+          issuedAt: 0,
+          capabilities: new Set(["orchestration" as const]),
+        }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadShell: (id) => Effect.succeed(id === parentThreadId ? callerShell : null),
+        }),
+        Layer.mock(BotService.BotService)({
+          recordWorkerThreadFromParent: (input) =>
+            Effect.sync(() => {
+              recorded.push(input);
+            }),
+        }),
+      ),
+    );
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+
+    const result = yield* toolkit
+      .handle("t3_thread_launch", {
+        title: "Spawned worker",
+        projectId: harness.projectId,
+        message: "Run checks",
+      })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+    expect(launched).toHaveLength(1);
+    const workerThreadId = launched[0]!.threadId!;
+    expect(result.at(-1)?.result).toMatchObject({ threadId: workerThreadId });
+    expect(recorded).toEqual([{ parentThreadId, threadId: workerThreadId }]);
   }),
 );
