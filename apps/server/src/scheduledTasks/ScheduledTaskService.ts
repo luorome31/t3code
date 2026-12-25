@@ -3574,6 +3574,9 @@ export const layer = Layer.effect(
       }
       const gateScript =
         input.gateScript === undefined ? existingTask?.gateScript : input.gateScript;
+      if (options?.precheckAccess === "restricted" && gateScript != null) {
+        return yield* taskError(SCHEDULED_TASK_PRECHECK_ACCESS_MESSAGE, { taskId: id });
+      }
       const { createdFrom } = existingTask ?? initial ?? input;
       const task: ScheduledTask = {
         id,

@@ -2,7 +2,7 @@
 
 In this fork, product usage analytics start **Off** by default rather than Minimal, and T3 Connect sign-in, pairing, and remote access do not require telemetry. Choose **Off**, **Minimal**, or **Full** below, or set `T3CODE_TELEMETRY_ENABLED=true` on the host to turn a saved Off into Minimal.
 
-Choose **Off**, **Minimal** (the default), or **Full** for telemetry. Usage events do not include prompts, responses or file contents. You can include conversation text in an [agent feedback](#agent-feedback) report that you preview and approve.
+Usage events do not include prompts, responses or file contents. You can include conversation text in an [agent feedback](#agent-feedback) report that you preview and approve.
 
 Change the level in **Settings → General → Privacy & telemetry** in the web and desktop apps. Settings lists a computer only when its level differs from this device. The mobile app has no level: the computer a phone is connected to sends the usage events, at that computer's level.
 

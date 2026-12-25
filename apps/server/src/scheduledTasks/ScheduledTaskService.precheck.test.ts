@@ -737,3 +737,34 @@ it.effect(
       assert.equal(afterScheduled?.lastRunStatus, "skipped");
     }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
+
+it.effect("refuses restricted callers that retain or set a shell gateScript", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-07-01T08:00:00.000Z"));
+    const fixture = makeFixture();
+    const service = yield* fixture.buildService();
+    const created = yield* service.upsert(
+      yield* decodeUpsertInput({
+        ...baseInput,
+        title: "Gated task",
+        schedule: { type: "interval", everyMs: 60_000 },
+        gateScript: "test -f ready",
+      }),
+    );
+    assert.equal(created.task.gateScript, "test -f ready");
+
+    // Restricted caller attempting to reschedule while implicitly retaining gateScript is refused.
+    const err = yield* service
+      .upsert(
+        yield* decodeUpsertInput({
+          ...baseInput,
+          id: created.task.id,
+          title: "Gated task updated",
+          schedule: { type: "interval", everyMs: 120_000 },
+        }),
+        { precheckAccess: "restricted" },
+      )
+      .pipe(Effect.flip);
+    assert.include(err.message, "full-access");
+  }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
+);

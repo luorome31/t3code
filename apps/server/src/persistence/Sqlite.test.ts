@@ -13,6 +13,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 import { BUILD_MIGRATION_HEAD, migrationManifest, runMigrations } from "./Migrations.ts";
+import { runForkMigrations } from "./reconcileSmalltalkMigration.ts";
 import * as SqlitePersistence from "./Sqlite.ts";
 
 const makeRecordingSqliteClientLayer = () => {
@@ -191,6 +192,54 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
       yield* ownT3Home();
 
       yield* Effect.void.pipe(Effect.provide(SqlitePersistence.layerCliConfig));
+    }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
+  );
+
+  it.effect("installs pending fork migrations on a stock upstream database at head", () =>
+    Effect.gen(function* () {
+      const { dbPath } = yield* ServerConfig.ServerConfig;
+      yield* Effect.gen(function* () {
+        yield* runMigrations({ toMigrationInclusive: BUILD_MIGRATION_HEAD });
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        assert.isTrue(SqlitePersistence.lastSetup.migrated);
+        const forkRows = yield* sql<{ readonly migration_id: number; readonly name: string }>`
+          SELECT migration_id, name FROM t3_fork_migrations ORDER BY migration_id
+        `;
+        assert.strictEqual(forkRows.length, 13);
+        assert.strictEqual(forkRows[0]?.name, "Smalltalk");
+        assert.strictEqual(forkRows.at(-1)?.name, "BotContextDeliveryState");
+      }).pipe(Effect.provide(SqlitePersistence.layerFromPath(dbPath)));
+
+      // Re-opening a fully upgraded database performs no migration writes.
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        assert.isFalse(SqlitePersistence.lastSetup.migrated);
+        yield* sql`PRAGMA query_only = ON`;
+        assert.deepStrictEqual(yield* runMigrations(), []);
+      }).pipe(Effect.provide(SqlitePersistence.layerFromPath(dbPath)));
+    }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
+  );
+
+  it.effect("recovers an interrupted fork migration installation at upstream head", () =>
+    Effect.gen(function* () {
+      const { dbPath } = yield* ServerConfig.ServerConfig;
+      yield* Effect.gen(function* () {
+        yield* runMigrations({ toMigrationInclusive: BUILD_MIGRATION_HEAD });
+        yield* runForkMigrations({ toForkMigrationInclusive: 5 });
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        assert.isTrue(SqlitePersistence.lastSetup.migrated);
+        const forkRows = yield* sql<{ readonly migration_id: number; readonly name: string }>`
+          SELECT migration_id, name FROM t3_fork_migrations ORDER BY migration_id
+        `;
+        assert.strictEqual(forkRows.length, 13);
+        assert.strictEqual(forkRows.at(-1)?.name, "BotContextDeliveryState");
+      }).pipe(Effect.provide(SqlitePersistence.layerFromPath(dbPath)));
     }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
   );
 });

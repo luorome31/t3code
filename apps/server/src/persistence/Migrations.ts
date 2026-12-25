@@ -656,7 +656,15 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
   const tables = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
-  if (tables.length === 0) return { latest: 0, preview: false, forkTailReconciled: false };
+  if (tables.length === 0) {
+    return {
+      latest: 0,
+      preview: false,
+      forkTailReconciled: false,
+      pendingFork: throughId === undefined,
+      needsMigration: true,
+    };
+  }
   const recorded = yield* sql<MigrationRow>`
     SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
@@ -673,10 +681,15 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
       "Database migration history diverges from this build; recorded migration ids are skipped, not reconciled by name.",
     ).pipe(Effect.annotateLogs({ divergent }));
   }
+  const pendingFork = throughId === undefined ? yield* hasPendingSmalltalkMigration() : false;
+  const targetHead = throughId ?? BUILD_MIGRATION_HEAD;
   return {
     latest: result.latest,
     preview: result.preview,
     forkTailReconciled: result.forkTailReconciled,
+    pendingFork,
+    needsMigration:
+      result.latest < targetHead || result.preview || result.forkTailReconciled || pendingFork,
   };
 });
 
@@ -717,16 +730,11 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
     latest: latestRecordedId,
     preview,
     forkTailReconciled,
+    pendingFork,
+    needsMigration,
   } = yield* checkMigrations(toMigrationInclusive);
-  const pendingFork =
-    toMigrationInclusive === undefined ? yield* hasPendingSmalltalkMigration() : false;
   // The desktop waits past its readiness budget until the finished line follows this one.
-  if (
-    preview ||
-    forkTailReconciled ||
-    pendingFork ||
-    latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)
-  ) {
+  if (needsMigration) {
     yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   }
   const previewMigrations = preview ? yield* reconcileV2PreviewMigration() : [];
