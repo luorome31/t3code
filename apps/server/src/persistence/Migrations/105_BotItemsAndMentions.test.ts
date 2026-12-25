@@ -4,11 +4,12 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { runMigrations } from "../Migrations.ts";
+import { runForkMigrations } from "../reconcileSmalltalkMigration.ts";
 
 it.effect("adds bot items, handoffs, follow-up policy and mention association columns", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* runMigrations({ toMigrationInclusive: 104 });
+    yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 2 })));
     const now = "2026-11-01T00:00:00.000Z";
     yield* sql`
       INSERT INTO bots (
@@ -27,10 +28,10 @@ it.effect("adds bot items, handoffs, follow-up policy and mention association co
     `;
 
     assert.deepEqual(
-      (yield* runMigrations({ toMigrationInclusive: 105 })).map(([id]) => id),
-      [105],
+      (yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 3 })))).map(([id]) => id),
+      [3],
     );
-    assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 105 }), []);
+    assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 3 }))), []);
 
     const tables = yield* sql<{ readonly name: string }>`
       SELECT name FROM sqlite_master

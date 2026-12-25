@@ -4,11 +4,12 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { runMigrations } from "../Migrations.ts";
+import { runForkMigrations } from "../reconcileSmalltalkMigration.ts";
 
 it.effect("adds missed_run_grace_minutes storage and keeps existing scheduled tasks", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* runMigrations({ toMigrationInclusive: 112 });
+    yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 10 })));
     const now = "2026-11-01T00:00:00.000Z";
     yield* sql`
       INSERT INTO scheduled_tasks (
@@ -25,10 +26,10 @@ it.effect("adds missed_run_grace_minutes storage and keeps existing scheduled ta
     `;
 
     assert.deepEqual(
-      (yield* runMigrations({ toMigrationInclusive: 113 })).map(([id]) => id),
-      [113],
+      (yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 11 })))).map(([id]) => id),
+      [11],
     );
-    assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 113 }), []);
+    assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 11 }))), []);
 
     const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(scheduled_tasks)`;
     assert.include(

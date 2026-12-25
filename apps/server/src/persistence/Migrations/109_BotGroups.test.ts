@@ -5,13 +5,14 @@ import * as Exit from "effect/Exit";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { runMigrations } from "../Migrations.ts";
+import { runForkMigrations } from "../reconcileSmalltalkMigration.ts";
 
 it.effect(
   "adds bot group tables, indexes, cascades, and optional run/task/thread scope columns",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: 108 });
+      yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 6 })));
       const now = "2026-11-01T00:00:00.000Z";
       yield* sql`
       INSERT INTO bots (
@@ -37,10 +38,10 @@ it.effect(
     `;
 
       assert.deepEqual(
-        (yield* runMigrations({ toMigrationInclusive: 109 })).map(([id]) => id),
-        [109],
+        (yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 7 })))).map(([id]) => id),
+        [7],
       );
-      assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 109 }), []);
+      assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 7 }))), []);
 
       const tables = yield* sql<{ readonly name: string }>`
       SELECT name FROM sqlite_master

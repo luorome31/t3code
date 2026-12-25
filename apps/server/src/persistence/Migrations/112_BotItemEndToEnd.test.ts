@@ -4,11 +4,12 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { runMigrations } from "../Migrations.ts";
+import { runForkMigrations } from "../reconcileSmalltalkMigration.ts";
 
 it.effect("adds item request/handoff columns and allows worker thread runtime request claims", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* runMigrations({ toMigrationInclusive: 111 });
+    yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 9 })));
     const now = "2026-11-01T00:00:00.000Z";
     yield* sql`
       INSERT INTO bots (
@@ -34,10 +35,10 @@ it.effect("adds item request/handoff columns and allows worker thread runtime re
     `;
 
     assert.deepEqual(
-      (yield* runMigrations({ toMigrationInclusive: 112 })).map(([id]) => id),
-      [112],
+      (yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 10 })))).map(([id]) => id),
+      [10],
     );
-    assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 112 }), []);
+    assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 10 }))), []);
 
     const [existing] = yield* sql<{ readonly request_state: string | null }>`
       SELECT request_state FROM bot_items WHERE item_id = 'item-existing'

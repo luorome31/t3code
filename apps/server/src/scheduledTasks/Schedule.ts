@@ -526,12 +526,12 @@ export function isMissedFixedTimeRun(
 export function currentFixedTimeSlot(
   schedule: ScheduledTaskSchedule,
   now: DateTime.DateTime,
+  missedRunGraceMinutes?: number,
 ): DateTime.DateTime | null {
   if (schedule.type !== "fixed_time") return null;
+  const graceMs =
+    (missedRunGraceMinutes ?? SCHEDULED_TASK_DEFAULT_MISSED_RUN_GRACE_MINUTES) * MINUTE_MS;
   // The search starts after `from`, so start just before the earliest slot still on time.
-  const slot = nextScheduledRunAt(
-    schedule,
-    DateTime.subtract(now, { milliseconds: MISSED_FIXED_TIME_GRACE_MS + 1 }),
-  );
+  const slot = nextScheduledRunAt(schedule, DateTime.subtract(now, { milliseconds: graceMs + 1 }));
   return slot !== null && DateTime.toEpochMillis(slot) <= DateTime.toEpochMillis(now) ? slot : null;
 }

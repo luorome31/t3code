@@ -175,8 +175,11 @@ export const hasPendingSmalltalkMigration = Effect.fn("hasPendingSmalltalkMigrat
 
 const runForkMigrator = Migrator.make({});
 
-export const runSmalltalkMigration = Effect.gen(function* () {
+export const runForkMigrations = Effect.fn("runForkMigrations")(function* (options?: {
+  readonly toForkMigrationInclusive?: number;
+}) {
   const sql = yield* SqlClient.SqlClient;
+  const maxId = options?.toForkMigrationInclusive ?? LATEST_FORK_MIGRATION_ID;
   const tables = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${forkLedger}
   `;
@@ -194,7 +197,7 @@ export const runSmalltalkMigration = Effect.gen(function* () {
   // effect_sql_migrations, run Smalltalk directly and record it first so Effect's Migrator
   // (which only executes ids > MAX(migration_id)) does not skip it.
   const executed: Array<readonly [id: number, name: string]> = [];
-  if (!recordedIds.has(1) && recordedIds.size > 0) {
+  if (maxId >= 1 && !recordedIds.has(1) && recordedIds.size > 0) {
     yield* sql.withTransaction(
       Effect.gen(function* () {
         yield* Smalltalk;
@@ -209,8 +212,11 @@ export const runSmalltalkMigration = Effect.gen(function* () {
 
   const record: Record<string, (typeof forkMigrationEntries)[number][2]> = {};
   for (const [id, name, effect] of forkMigrationEntries) {
-    record[`${id}_${name}`] = effect;
+    if (id <= maxId) {
+      record[`${id}_${name}`] = effect;
+    }
   }
+  if (Object.keys(record).length === 0) return executed;
   const migrated = yield* runForkMigrator({
     table: forkLedger,
     loader: Migrator.fromRecord(record),
@@ -218,3 +224,5 @@ export const runSmalltalkMigration = Effect.gen(function* () {
   executed.push(...migrated);
   return executed;
 });
+
+export const runSmalltalkMigration = runForkMigrations();

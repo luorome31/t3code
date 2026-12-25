@@ -4,11 +4,12 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { runMigrations } from "../Migrations.ts";
+import { runForkMigrations } from "../reconcileSmalltalkMigration.ts";
 
 it.effect("adds bot hardening columns to bot_handoffs and bot_runs while preserving rows", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* runMigrations({ toMigrationInclusive: 113 });
+    yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 11 })));
     const now = "2026-12-01T00:00:00.000Z";
 
     yield* sql`
@@ -54,10 +55,10 @@ it.effect("adds bot hardening columns to bot_handoffs and bot_runs while preserv
     `;
 
     assert.deepEqual(
-      (yield* runMigrations({ toMigrationInclusive: 114 })).map(([id]) => id),
-      [114],
+      (yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 12 })))).map(([id]) => id),
+      [12],
     );
-    assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 114 }), []);
+    assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 12 }))), []);
 
     const handoffCols = yield* sql<{ readonly name: string }>`PRAGMA table_info(bot_handoffs)`;
     const handoffColNames = handoffCols.map((col) => col.name);

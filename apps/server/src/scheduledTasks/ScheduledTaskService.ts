@@ -2936,7 +2936,7 @@ export const layer = Layer.effect(
               );
               const slot = missed
                 ? task.schedule.type === "fixed_time"
-                  ? currentFixedTimeSlot(task.schedule, now)
+                  ? currentFixedTimeSlot(task.schedule, now, task.missedRunGraceMinutes)
                   : null
                 : dueAt;
               return slot === null
@@ -3253,12 +3253,32 @@ export const layer = Layer.effect(
       // keep their run history, and so real load failures propagate instead
       // of silently resetting an existing row.
       const initial = yield* findTask(id, null);
+      const initialBotId = input.botId === undefined ? (initial?.botId ?? null) : input.botId;
+      const initialBot =
+        initialBotId === null || botStore === undefined
+          ? null
+          : yield* botStore
+              .find(initialBotId)
+              .pipe(Effect.orElseSucceed(() => null));
+      const initialBotIdChanged =
+        initial !== null && input.botId !== undefined && input.botId !== initial.botId;
+      const candidateProjectId =
+        input.projectId ?? initialBot?.homeProjectId ?? initial?.projectId ?? null;
+      const candidateWorkspaceStrategy =
+        input.workspaceStrategy ??
+        (initialBotIdChanged ? initialBot?.workspaceStrategy : undefined) ??
+        initial?.workspaceStrategy ??
+        initialBot?.workspaceStrategy ??
+        null;
       const preResolvedWorkspaceStrategy =
-        input.projectId !== undefined && input.workspaceStrategy !== undefined
+        candidateProjectId !== null && candidateWorkspaceStrategy !== null
           ? {
-              projectId: input.projectId,
-              requested: input.workspaceStrategy,
-              resolved: yield* resolveWorkspaceStrategy(input.projectId, input.workspaceStrategy),
+              projectId: candidateProjectId,
+              requested: candidateWorkspaceStrategy,
+              resolved: yield* resolveWorkspaceStrategy(
+                candidateProjectId,
+                candidateWorkspaceStrategy,
+              ),
             }
           : undefined;
       const origin = yield* readWebhookOrigin;
@@ -3500,7 +3520,8 @@ export const layer = Layer.effect(
       const workspaceStrategy =
         preResolvedWorkspaceStrategy !== undefined &&
         preResolvedWorkspaceStrategy.projectId === projectId &&
-        preResolvedWorkspaceStrategy.requested === requestedWorkspaceStrategy
+        JSON.stringify(preResolvedWorkspaceStrategy.requested) ===
+          JSON.stringify(requestedWorkspaceStrategy)
           ? preResolvedWorkspaceStrategy.resolved
           : yield* resolveWorkspaceStrategy(projectId, requestedWorkspaceStrategy);
       if (

@@ -1,4 +1,5 @@
 import * as Layer from "effect/Layer";
+import { makeProviderResponseMetrics } from "@t3tools/provider-core/server/responseMetrics";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
   compactDynamicToolOutput,
@@ -278,6 +279,8 @@ import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   t3CodeOrchestrationInstructions,
+  t3OrchestrationInstructions,
+  type T3OrchestrationProfile,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import {
@@ -2937,6 +2940,8 @@ export function makeClaudeQueryOptions(input: {
    * CLAUDE_CODE_ENABLE_CFC=1. Claude Code still lets user and managed settings turn it off.
    */
   readonly claudeInChrome?: boolean;
+  readonly orchestrationProfile?: T3OrchestrationProfile;
+  readonly botSystemPrompt?: string;
 }): ClaudeAgentSdkQueryOptions {
   const compiledSelection = compileClaudeModelSelection(input.modelSelection, input.modelCatalog);
   const {
@@ -3095,15 +3100,20 @@ export function makeClaudeQueryOptions(input: {
           CLAUDE_BACKGROUND_MOVE_INSTRUCTIONS +
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
             ? ""
-            : t3CodeOrchestrationInstructions({
-                widgetRouting: input.homeWidgetsAvailable === true,
-              }) +
+            : (input.orchestrationProfile === "bot_home"
+                ? t3OrchestrationInstructions("bot_home")
+                : t3CodeOrchestrationInstructions({
+                    widgetRouting: input.homeWidgetsAvailable === true,
+                  })) +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
               (browserInstructions ? `\n${CLAUDE_BROWSER_INSTRUCTIONS}\n` : "") +
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
+        ...(input.botSystemPrompt !== undefined && input.botSystemPrompt.length > 0
+          ? [input.botSystemPrompt]
+          : []),
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
@@ -4544,6 +4554,8 @@ export function claudeEffectiveQueryPolicyKey(
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"],
+  orchestrationProfile: T3OrchestrationProfile = "default",
+  hasBotSystemPrompt: boolean = false,
 ): string {
   return JSON.stringify({
     workspace,
@@ -4557,6 +4569,8 @@ export function claudeEffectiveQueryPolicyKey(
     mcpServers: mcpOverrides.mcpServers,
     // Skill switches load at process start, so a change reopens the query.
     sdkSettings: mcpOverrides.sdkSettings,
+    orchestrationProfile,
+    ...(hasBotSystemPrompt ? { hasBotSystemPrompt: true } : {}),
   });
 }
 
@@ -8019,6 +8033,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           };
         };
 
+        const outputMetrics = makeProviderResponseMetrics(yield* Clock.Clock);
         const emitProviderEvent = (event: ProviderAdapter.ProviderAdapterEvent) => {
           if (event.type === "provider_thread.updated") {
             const nativeThreadId = event.providerThread.nativeThreadRef?.nativeId ?? "";
@@ -8045,7 +8060,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ),
             };
           }
-          return Queue.offer(events, event).pipe(Effect.asVoid);
+          return Effect.suspend(() => Queue.offer(events, outputMetrics.observe(event))).pipe(
+            Effect.asVoid,
+          );
         };
 
         // `launch` describes the next turn, so an open turn (one being stopped too) never shows it.
@@ -13551,6 +13568,41 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           if (message.type === "stream_event" && !message.parent_tool_use_id) {
             const event = message.event;
             const reasoning = context.reasoning;
+            if (event.type === "message_start") outputMetrics.boundary(context.providerTurnId);
+            if (event.type === "content_block_start" && reasoning.messageId !== null) {
+              const block = event.content_block;
+              const text =
+                block.type === "text"
+                  ? block.text
+                  : block.type === "thinking"
+                    ? block.thinking
+                    : "";
+              outputMetrics.append(
+                context.providerTurnId,
+                `${reasoning.messageId}:${event.index}`,
+                text,
+              );
+            }
+            if (event.type === "content_block_delta" && reasoning.messageId !== null) {
+              const delta = event.delta;
+              const text =
+                delta.type === "text_delta"
+                  ? delta.text
+                  : delta.type === "thinking_delta"
+                    ? delta.thinking
+                    : "";
+              outputMetrics.append(
+                context.providerTurnId,
+                `${reasoning.messageId}:${event.index}`,
+                text,
+              );
+            }
+            if (event.type === "content_block_stop" && reasoning.messageId !== null) {
+              outputMetrics.finishText(
+                context.providerTurnId,
+                `${reasoning.messageId}:${event.index}`,
+              );
+            }
             if (event.type === "message_start") {
               reasoning.messageId = event.message.id;
               reasoning.streamBlocks.clear();
@@ -16302,17 +16354,29 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const environmentKey = ProviderAdapter.runtimePolicyEnvironmentKey(
             turnInput.runtimePolicy,
           );
+          const effectiveBotSystemPrompt = turnInput.botSystemPrompt ?? input.botSystemPrompt;
+          const hasBotSystemPrompt =
+            effectiveBotSystemPrompt !== undefined && effectiveBotSystemPrompt.length > 0;
+          const effectiveOrchestrationProfile = turnInput.orchestrationProfile ?? "default";
           const openedQueryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
             { ...mcpOverrides, environmentKey },
             turnInput.runtimePolicy.workspace,
+            effectiveOrchestrationProfile,
+            hasBotSystemPrompt,
           );
-          const backgroundWorkPolicyKey = claudeEffectiveQueryPolicyKey(queryPolicy, {
-            ...mcpOverrides,
-            environmentKey: ProviderAdapter.runtimePolicyEnvironmentAccountKey(
-              turnInput.runtimePolicy,
-            ),
-          });
+          const backgroundWorkPolicyKey = claudeEffectiveQueryPolicyKey(
+            queryPolicy,
+            {
+              ...mcpOverrides,
+              environmentKey: ProviderAdapter.runtimePolicyEnvironmentAccountKey(
+                turnInput.runtimePolicy,
+              ),
+            },
+            undefined,
+            effectiveOrchestrationProfile,
+            hasBotSystemPrompt,
+          );
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
           // Continuations keep the live process regardless of selection; one the process can
@@ -16636,6 +16700,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
+            ...(turnInput.orchestrationProfile === undefined
+              ? {}
+              : { orchestrationProfile: turnInput.orchestrationProfile }),
+            ...(effectiveBotSystemPrompt === undefined || effectiveBotSystemPrompt.length === 0
+              ? {}
+              : { botSystemPrompt: effectiveBotSystemPrompt }),
             claudeInChrome,
           });
           if (shouldResume) {

@@ -121,6 +121,54 @@ describe("runMigrations", () => {
       assert.deepStrictEqual(yield* runMigrations(), []);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
+
+  it.effect(
+    "upgrades a full live fork database with 1_Smalltalk in t3_fork_migrations and all 103..115 legacy tail rows",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const { runForkMigrations } = yield* Effect.promise(
+          () => import("./reconcileSmalltalkMigration.ts"),
+        );
+        // Simulate a real live fork DB at commit 7acf81e8a15: upstream 1..102 + 103..115 in
+        // effect_sql_migrations and 1_Smalltalk in t3_fork_migrations (with all bot/precheck
+        // tables & columns already applied on disk).
+        yield* runMigrations({ toMigrationInclusive: 102 });
+        yield* runForkMigrations();
+        yield* sql`DELETE FROM t3_fork_migrations WHERE migration_id > 1`;
+        const legacyTail: ReadonlyArray<readonly [number, string]> = [
+          [103, "CleanMessageSearchIndex"],
+          [104, "Bots"],
+          [105, "BotItemsAndMentions"],
+          [106, "BotRunsAndAutomationDefaults"],
+          [107, "BotIntelligence"],
+          [108, "ScheduledTaskPrecheck"],
+          [109, "BotGroups"],
+          [110, "BotItemRuntimeRequests"],
+          [111, "BotRuntimeRequestClaims"],
+          [112, "BotItemEndToEnd"],
+          [113, "ScheduledTaskMissedRunGrace"],
+          [114, "BotHardening"],
+          [115, "BotContextDeliveryState"],
+        ];
+        for (const [id, name] of legacyTail) {
+          yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES (${id}, ${name})`;
+        }
+
+        yield* runMigrations();
+
+        assert.deepStrictEqual(yield* history, migrationManifest);
+        const forkRows = yield* sql<{ readonly migration_id: number; readonly name: string }>`
+          SELECT migration_id, name FROM t3_fork_migrations ORDER BY migration_id
+        `;
+        assert.strictEqual(forkRows.length, 13);
+        assert.strictEqual(forkRows[0]?.name, "Smalltalk");
+        assert.strictEqual(forkRows.at(-1)?.name, "BotContextDeliveryState");
+
+        yield* sql`PRAGMA query_only = ON`;
+        assert.deepStrictEqual(yield* runMigrations(), []);
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
   it.effect("upgrades a database at exactly 54, then rechecks it without a write lock", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

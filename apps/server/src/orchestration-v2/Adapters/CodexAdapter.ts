@@ -1,3 +1,5 @@
+import * as Clock from "effect/Clock";
+import { makeProviderResponseMetrics } from "@t3tools/provider-core/server/responseMetrics";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import {
   recordCodexSteers,
@@ -173,7 +175,12 @@ import {
   codexDecodedAudioBytes,
   isCodexAudio,
 } from "../../provider/CodexAudio.ts";
-import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
+import type { T3OrchestrationProfile } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  CODEX_BOT_CONTEXT_KEY_PREFIX,
+  buildCodexAdditionalContext,
+  buildCodexBotContextEntries,
+} from "../../provider/CodexDeveloperInstructions.ts";
 import {
   describeMcpElicitation,
   persistableCodexMcpTool,
@@ -1019,6 +1026,8 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
     readonly cyberAccess?: { readonly defaultProgram: string | undefined } | undefined;
     /** The user's `model_reasoning_summary` from the Codex config, when set. */
     readonly configuredReasoningSummary?: CodexSchema.V2ReasoningSummary;
+    readonly orchestrationProfile?: T3OrchestrationProfile;
+    readonly botSystemPrompt?: string;
   }) {
     const { approvalPolicy, approvalsReviewer, sandboxPolicy } = yield* codexTurnPermissions(
       input.runtimePolicy,
@@ -1060,7 +1069,12 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
               nativeSubagents: input.subscriptionSharing !== true,
               homeWidgets: input.homeWidgetsAvailable === true,
             },
+            input.orchestrationProfile,
           )
+        : undefined;
+    const botContext =
+      input.botSystemPrompt !== undefined && input.botSystemPrompt.length > 0
+        ? buildCodexBotContextEntries(input.botSystemPrompt)
         : undefined;
     // Its own entry, so the folder list reaches the model without T3 Code's MCP tools too.
     const workspaceInstructions = buildWorkspaceInstructions(input.runtimePolicy);
@@ -1070,10 +1084,11 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
     const additionalContext =
       t3Context === undefined &&
+      botContext === undefined &&
       workspaceContext === undefined &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...t3Context, ...workspaceContext, ...appContext };
+        : { ...t3Context, ...botContext, ...workspaceContext, ...appContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
@@ -2680,6 +2695,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         const additionalContextByThread = yield* Ref.make(
           new Map<string, NonNullable<CodexTurnStartParams["additionalContext"]>>(),
         );
+        const botSystemPromptByThread = yield* Ref.make(new Map<string, string>());
         const threadsAwaitingContextRestore = yield* Ref.make(new Set<string>());
         // Codex 0.171 began keeping additionalContext in the compacted history; restoring it there duplicates it.
         let compactionKeepsAdditionalContext = false;
@@ -2691,9 +2707,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           function* (threadId: string) {
             const context = (yield* Ref.get(additionalContextByThread)).get(threadId);
             if (!context) return;
+            // Bot context refreshes via Module 3 inline compaction refresh, not stale Turn-1 entries.
+            const entries = Object.entries(context).filter(
+              ([key]) => !key.startsWith(CODEX_BOT_CONTEXT_KEY_PREFIX),
+            );
+            if (entries.length === 0) return;
             yield* client.request("thread/inject_items", {
               threadId,
-              items: Object.entries(context).map(([key, entry]) =>
+              items: entries.map(([key, entry]) =>
                 entry.kind === "untrusted"
                   ? {
                       type: "message",
@@ -2937,6 +2958,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         // By server name: the shared app-server signs a server in for every thread at once.
         const mcpSignIns = new Map<string, CodexMcpSignIn>();
         const turnTokenUsageByThread = new Map<string, CodexTurnTokenUsageState>();
+        const completedUsageByThread = new Map<
+          string,
+          {
+            nativeTurnId: string;
+            threadId: ThreadId;
+            providerTurn: OrchestrationV2ProviderTurn;
+          }
+        >();
         const usageStateForThread = (nativeThreadId: string) => {
           let state = turnTokenUsageByThread.get(nativeThreadId);
           if (!state) {
@@ -3241,8 +3270,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             isDescendantCodexTurn(candidate, ancestor),
           );
 
+        const outputMetrics = makeProviderResponseMetrics(yield* Clock.Clock);
         const emitProviderEvent = (event: ProviderAdapter.ProviderAdapterEvent) =>
-          Queue.offer(events, event).pipe(Effect.asVoid);
+          Effect.suspend(() => Queue.offer(events, outputMetrics.observe(event))).pipe(
+            Effect.asVoid,
+          );
 
         const markSteerRecorded = (
           context: ActiveCodexTurnContext,
@@ -5217,6 +5249,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               if (part === undefined) return;
               const context = yield* awaitActiveTurn(update.turnId);
               if (context === undefined) return;
+              if (update.completed)
+                outputMetrics.finishText(context.providerTurnId, update.itemId, update.text);
               const artifacts = yield* buildAgentMessageArtifacts(
                 context,
                 { id: update.itemId, text: update.text },
@@ -5244,6 +5278,17 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   ...item,
                   type: "reasoning",
                   nativeItemRef,
+                  ...(update.outputObservation === undefined
+                    ? {}
+                    : {
+                        outputObservation: update.completed
+                          ? update.outputObservation
+                          : {
+                              firstObservedAtMs: update.outputObservation.firstObservedAtMs,
+                              lastObservedAtMs: update.outputObservation.firstObservedAtMs,
+                              sampleCount: 1,
+                            },
+                      }),
                   ...(interrupted ? { status: "interrupted" as const } : {}),
                 },
               });
@@ -5270,6 +5315,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           const itemId = reasoningPartKey(payload.turnId, payload.itemId, stream, index);
           // Reserve positions before delayed flushes so later tools stay after them.
           yield* resolveItemOrdinal(context, itemId);
+          outputMetrics.append(context.providerTurnId, itemId, payload.delta);
           yield* reasoningDeltas.append({ turnId: payload.turnId, itemId, delta: payload.delta });
         });
         const completeReasoning = Effect.fn("CodexAdapter.completeReasoning")(function* (
@@ -5358,7 +5404,20 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               yield* emitProviderEvent({
                 type: "turn_item.updated",
                 driver: CODEX_PROVIDER,
-                turnItem: artifacts.turnItem,
+                turnItem: {
+                  ...artifacts.turnItem,
+                  ...(update.outputObservation === undefined
+                    ? {}
+                    : {
+                        outputObservation: update.completed
+                          ? update.outputObservation
+                          : {
+                              firstObservedAtMs: update.outputObservation.firstObservedAtMs,
+                              lastObservedAtMs: update.outputObservation.firstObservedAtMs,
+                              sampleCount: 1,
+                            },
+                      }),
+                },
               });
               if (finalAnswerItem && update.completed && !update.discarded) {
                 imageTurn(update.turnId).answer = message;
@@ -6339,6 +6398,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               if (!context.asyncMessageIds.has(payload.itemId) && payload.delta.trim().length > 0) {
                 context.latestAgentMessageId = payload.itemId;
               }
+              outputMetrics.append(context.providerTurnId, payload.itemId, payload.delta);
             }
             yield* agentMessageDeltas.append({
               turnId: payload.turnId,
@@ -6487,11 +6547,24 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
 
         yield* client.handleServerNotification("thread/tokenUsage/updated", (payload) =>
           Effect.gen(function* () {
-            accumulateCodexTurnTokenUsage(
+            const lateUsage = accumulateCodexTurnTokenUsage(
               usageStateForThread(payload.threadId),
               payload.turnId,
               payload.tokenUsage,
             );
+            const completed = completedUsageByThread.get(payload.threadId);
+            if (lateUsage !== undefined && completed?.nativeTurnId === payload.turnId) {
+              const providerTurn = { ...completed.providerTurn, turnTokenUsage: lateUsage };
+              completedUsageByThread.set(payload.threadId, { ...completed, providerTurn });
+              yield* emitProviderEvent({
+                type: "provider_turn.updated",
+                driver: CODEX_PROVIDER,
+                threadId: completed.threadId,
+                usageOnly: true,
+                providerTurn,
+              });
+              return;
+            }
             const context = yield* awaitActiveTurn(payload.turnId);
             if (context === undefined) {
               return;
@@ -6900,6 +6973,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           Effect.gen(function* () {
             const closing = threadClosings.get(payload.threadId);
             threadClosings.delete(payload.threadId);
+            completedUsageByThread.delete(payload.threadId);
+            yield* Ref.update(botSystemPromptByThread, (current) => {
+              if (!current.has(payload.threadId)) return current;
+              const next = new Map(current);
+              next.delete(payload.threadId);
+              return next;
+            });
             loadedConfig.delete(payload.threadId);
             const closedThread = rootProviderThreads.get(payload.threadId);
             if (closedThread !== undefined) threadCwds.delete(closedThread.id);
@@ -8708,6 +8788,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ...(executedModel === undefined ? {} : { model: executedModel }),
               };
               if (!holdsForGoal) {
+                if (nativeThreadId != null)
+                  completedUsageByThread.set(nativeThreadId, {
+                    nativeTurnId: input.nativeTurnId,
+                    threadId: input.context.projectionThreadId,
+                    providerTurn: completedTurn,
+                  });
                 yield* emitProviderEvent({
                   type: "provider_turn.updated",
                   driver: CODEX_PROVIDER,
@@ -9579,6 +9665,19 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
             }
+            const pinnedBotSystemPrompt = yield* Ref.modify(botSystemPromptByThread, (current) => {
+              const existing = current.get(threadId);
+              if (existing !== undefined) return [existing, current] as const;
+              if (
+                turnInput.botSystemPrompt === undefined ||
+                turnInput.botSystemPrompt.length === 0
+              ) {
+                return [undefined, current] as const;
+              }
+              const next = new Map(current);
+              next.set(threadId, turnInput.botSystemPrompt);
+              return [turnInput.botSystemPrompt, next] as const;
+            });
             const turnStartParams = yield* buildCodexTurnStartParams({
               cyberAccess: codexCyberAccess(models, turnInput.modelSelection.model),
               models,
@@ -9597,6 +9696,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               subscriptionSharing: adapterOptions.resolveRuntime !== undefined,
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
               ...(configuredReasoningSummary === undefined ? {} : { configuredReasoningSummary }),
+              ...(turnInput.orchestrationProfile === undefined
+                ? {}
+                : { orchestrationProfile: turnInput.orchestrationProfile }),
+              ...(pinnedBotSystemPrompt === undefined
+                ? {}
+                : { botSystemPrompt: pinnedBotSystemPrompt }),
             });
             const pendingTurn = { turnInput, hasPrompt: codexInput.length > 0, startSent: false };
             yield* Ref.update(pendingRootTurns, (current) => {
@@ -10713,6 +10818,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             function* (unloadInput) {
               const nativeThreadId = yield* getNativeThreadId(unloadInput.providerThread);
               sessionApprovals.delete(nativeThreadId);
+              completedUsageByThread.delete(nativeThreadId);
+              yield* Ref.update(botSystemPromptByThread, (current) => {
+                if (!current.has(nativeThreadId)) return current;
+                const next = new Map(current);
+                next.delete(nativeThreadId);
+                return next;
+              });
               // Another writer can take an unloaded thread, so its goal is no longer T3's to pause.
               restartLoads.delete(nativeThreadId);
               // Archive also unloads, inline and without thread/closed; resumeNativeThread
@@ -11716,6 +11828,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ),
               );
               turnTokenUsageByThread.delete(threadId);
+              completedUsageByThread.delete(threadId);
               return {
                 providerThread: {
                   ...threadInput.providerThread,

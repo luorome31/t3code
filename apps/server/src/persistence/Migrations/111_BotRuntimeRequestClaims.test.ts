@@ -4,11 +4,12 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { runMigrations } from "../Migrations.ts";
+import { runForkMigrations } from "../reconcileSmalltalkMigration.ts";
 
 it.effect("dedupes runtime request ownership and enforces one claim across item tables", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* runMigrations({ toMigrationInclusive: 110 });
+    yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 8 })));
     const now = "2026-11-01T00:00:00.000Z";
     yield* sql`
       INSERT INTO bots (
@@ -57,10 +58,10 @@ it.effect("dedupes runtime request ownership and enforces one claim across item 
     `;
 
     assert.deepEqual(
-      (yield* runMigrations({ toMigrationInclusive: 111 })).map(([id]) => id),
-      [111],
+      (yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 9 })))).map(([id]) => id),
+      [9],
     );
-    assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 111 }), []);
+    assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 102 }).pipe(Effect.andThen(runForkMigrations({ toForkMigrationInclusive: 9 }))), []);
 
     const botItems = yield* sql<{
       readonly item_id: string;
