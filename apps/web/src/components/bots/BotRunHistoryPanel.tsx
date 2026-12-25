@@ -2,7 +2,7 @@ import { orderBotRuns } from "@t3tools/client-runtime/bots";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { Bot, BotRun, BotRunSourceKind, EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { msg, T, useLocale, useMessages } from "gt-react";
+import { msg, T, useLocale, useMessages, type Msg } from "gt-react";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -12,11 +12,11 @@ import {
   botRunStatusVariant as statusVariant,
 } from "./botPanelLabels";
 
-const SOURCE_LABELS: Record<BotRunSourceKind, string> = {
-  manual: msg("Manual", { $context: "bot run source" }),
-  automation: msg("Automation", { $context: "bot run source" }),
-  mention: msg("Mention", { $context: "bot run source" }),
-  handoff: msg("Handoff", { $context: "bot run source" }),
+const SOURCE_LABELS: Record<BotRunSourceKind, string | Msg> = {
+  manual: msg({ context: "bot run source" })`Manual`,
+  automation: msg({ context: "bot run source" })`Automation`,
+  mention: msg({ context: "bot run source" })`Mention`,
+  handoff: msg({ context: "bot run source" })`Handoff`,
 };
 
 export function BotRunHistoryPanel({

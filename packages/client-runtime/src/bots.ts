@@ -52,8 +52,7 @@ import {
   type RuntimeRequestId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { type M, mSource, msg } from "gt-i18n";
 
 export { botCoversProject, canHandoffBotItemBetween };
 export * from "./botAvatars.ts";
@@ -1383,11 +1382,11 @@ function resolveActivityActorLabel(
   assignee: BotItemAssignee,
   botId: BotId | undefined,
   ownerBotId: BotId,
-  resolve: MFunctionType,
+  resolve: M,
   botName?: string,
   botNamesById?: ReadonlyMap<BotId, string>,
 ): string {
-  if (assignee === "user") return resolve(msg("You", { $context: "bot activity actor" }));
+  if (assignee === "user") return resolve(msg({ context: "bot activity actor" })`You`);
   if (botId !== undefined) {
     return (
       botNamesById?.get(botId) ??
@@ -1395,7 +1394,7 @@ function resolveActivityActorLabel(
       botId
     );
   }
-  return botName ?? resolve(msg("Bot", { $context: "bot activity actor" }));
+  return botName ?? resolve(msg({ context: "bot activity actor" })`Bot`);
 }
 
 /**
@@ -1409,10 +1408,10 @@ export function buildBotItemActivityTimeline(input: {
   readonly runs?: ReadonlyArray<BotRun> | undefined;
   readonly botName?: string | undefined;
   readonly botNamesById?: ReadonlyMap<BotId, string> | undefined;
-  readonly resolve?: MFunctionType | undefined;
+  readonly resolve?: M | undefined;
 }): ReadonlyArray<BotItemActivityEntry> {
   const { item } = input;
-  const resolve = input.resolve ?? mFallback;
+  const resolve = input.resolve ?? mSource;
   const ownerLabel = input.botName ?? input.botNamesById?.get(item.botId);
   const entries: BotItemActivityEntry[] = [
     {
@@ -1498,7 +1497,7 @@ export function buildBotItemActivityTimeline(input: {
       kind: "handoff",
       timestamp: handoff.createdAt,
       actorLabel: fromLabel,
-      summary: resolve(msg("Handed off to {target}", { target: toLabel })),
+      summary: resolve(msg`Handed off to ${{ target: toLabel }}`),
       ...(handoff.note === undefined ? {} : { detail: handoff.note }),
       ...(handoff.targetThreadId === undefined ? {} : { threadId: handoff.targetThreadId }),
     });
@@ -1512,7 +1511,7 @@ export function buildBotItemActivityTimeline(input: {
       id: `decision:${reply.id}`,
       kind: "decision",
       timestamp: reply.createdAt,
-      actorLabel: resolve(msg("You", { $context: "bot activity actor" })),
+      actorLabel: resolve(msg({ context: "bot activity actor" })`You`),
       summary:
         reply.resolvedRuntimeRequestId !== undefined
           ? resolve(msg("Approved / Answered"))
@@ -1535,7 +1534,7 @@ export function buildBotItemActivityTimeline(input: {
           ? item.requestKind === "approval"
             ? resolve(msg("Waiting for approval"))
             : resolve(msg("Waiting for your input"))
-          : resolve(msg("Waiting", { $context: "bot item status" })),
+          : resolve(msg({ context: "bot item status" })`Waiting`),
       ...(waitingDetail === undefined ? {} : { detail: waitingDetail }),
       ...(waitingThreadId === undefined ? {} : { threadId: waitingThreadId }),
     });
@@ -1589,9 +1588,9 @@ export function buildBotFolderEntries(input: {
       }>
     | undefined;
   readonly decisionCount?: number | undefined;
-  readonly resolve?: MFunctionType | undefined;
+  readonly resolve?: M | undefined;
 }): ReadonlyArray<BotFolderEntry> {
-  const resolve = input.resolve ?? mFallback;
+  const resolve = input.resolve ?? mSource;
   const entries: BotFolderEntry[] = [
     {
       id: "soul",

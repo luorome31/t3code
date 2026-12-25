@@ -1,18 +1,19 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { msg, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { toastManager } from "~/components/ui/toast";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { m } from "~/i18n/messages";
 import type { MarkdownFileHighlightExcerpt } from "~/highlightStore";
 import type { HighlightInsert } from "~/lib/highlightCitation";
 import {
   resolveAssistantCitationRange,
   type AssistantTextSelector,
 } from "~/lib/assistantTextSelection";
+import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { isWindowsAbsolutePath } from "@t3tools/shared/path";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { MarkdownFileHighlightPainter } from "./MarkdownFileHighlightPainter";
 import { MarkdownFileHighlightToolbar } from "./MarkdownFileHighlightToolbar";
@@ -23,6 +24,17 @@ export interface MarkdownFileHighlightReveal {
 }
 
 const NOOP = () => undefined;
+
+/** The folder a Markdown file's relative links and images resolve from. */
+export function fileMarkdownBaseDir(cwd: string, relativePath: string): string {
+  const slash = relativePath.lastIndexOf("/");
+  const lastSeparator = isWindowsAbsolutePath(cwd)
+    ? Math.max(slash, relativePath.lastIndexOf("\\"))
+    : slash;
+  return lastSeparator >= 0
+    ? resolvePathLinkTarget(relativePath.slice(0, lastSeparator + 1), cwd)
+    : cwd;
+}
 
 export function FileMarkdownPreview(props: {
   readonly cwd: string;
@@ -35,11 +47,14 @@ export function FileMarkdownPreview(props: {
   readonly onInsertMarkdownFileHighlights?:
     | HighlightInsert<readonly MarkdownFileHighlightExcerpt[]>
     | undefined;
+  readonly className?: string;
+  readonly extensions?: MarkdownExtensions | undefined;
   readonly onTaskListChange?:
     | ((input: { readonly markerOffset: number; readonly checked: boolean }) => void)
     | undefined;
   readonly onContainerChange?: ((container: HTMLDivElement | null) => void) | undefined;
 }) {
+  const m = useMessages();
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const handleContainerRef = useStableCallback((node: HTMLDivElement | null) => {
     setContainer(node);
@@ -51,14 +66,7 @@ export function FileMarkdownPreview(props: {
   const insertHighlights = props.onInsertMarkdownFileHighlights;
   const reveal = props.revealHighlight ?? null;
   const onRevealHandled = useStableCallback(props.onHighlightRevealHandled ?? NOOP);
-  const lastSeparator = Math.max(
-    props.relativePath.lastIndexOf("/"),
-    props.relativePath.lastIndexOf("\\"),
-  );
-  const imageBaseDir =
-    lastSeparator >= 0
-      ? resolvePathLinkTarget(props.relativePath.slice(0, lastSeparator), props.cwd)
-      : props.cwd;
+  const imageBaseDir = fileMarkdownBaseDir(props.cwd, props.relativePath);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the rendered Markdown DOM to a highlight requested from the Highlights panel
   useEffect(() => {
@@ -79,7 +87,7 @@ export function FileMarkdownPreview(props: {
       element?.scrollIntoView({ block: "center" });
     }
     onRevealHandled(reveal.id);
-  }, [container, onRevealHandled, reveal]);
+  }, [container, m, onRevealHandled, reveal]);
 
   return (
     <div ref={handleContainerRef}>
@@ -89,7 +97,8 @@ export function FileMarkdownPreview(props: {
         imageBaseDir={imageBaseDir}
         threadRef={props.threadRef}
         workspaceMutationId={props.workspaceMutationId}
-        className="mx-auto max-w-4xl px-6 py-5"
+        className={props.className ?? "mx-auto max-w-4xl px-6 py-5"}
+        {...(props.extensions ? { extensions: props.extensions } : {})}
         onTaskListChange={props.onTaskListChange}
       />
       <MarkdownFileHighlightPainter

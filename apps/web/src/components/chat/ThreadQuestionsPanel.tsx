@@ -128,10 +128,7 @@ export function ThreadQuestionsPanel({
                     render={
                       <button
                         type="button"
-                        aria-label={gt("Question {index}: {preview}", {
-                          index: index + 1,
-                          preview,
-                        })}
+                        aria-label={gt`Question ${index + 1}: ${preview}`}
                         aria-current={active ? "location" : undefined}
                         aria-busy={pending || undefined}
                         className={cn(

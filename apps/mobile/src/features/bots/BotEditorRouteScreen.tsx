@@ -20,7 +20,7 @@ import {
   type ScheduledTask,
 } from "@t3tools/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import { msg, part, plural, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -76,26 +76,26 @@ const RUNTIME_MODES: ReadonlyArray<RuntimeMode> = ["approval-required", "auto", 
 const INTERACTION_MODES: ReadonlyArray<ProviderInteractionMode> = ["default", "plan"];
 const FOLLOW_UP_POLICIES: ReadonlyArray<BotFollowUpPolicy> = ["steer", "queue"];
 
-const PROJECT_SCOPE_LABELS: Record<BotProjectScopeMode, string> = {
-  home_only: msg("Home project only"),
-  selected: msg("Selected projects"),
-  all: msg("All projects (Butler)"),
+const PROJECT_SCOPE_LABELS: Record<BotProjectScopeMode, string | Msg> = {
+  home_only: msg`Home project only`,
+  selected: msg`Selected projects`,
+  all: msg`All projects (Butler)`,
 };
 
-const WORKSPACE_MODE_LABELS: Record<BotWorkspaceMode, string> = {
-  root: msg("Project checkout"),
-  worktree: msg("New worktree"),
-  existing_worktree: msg("Specific checkout"),
+const WORKSPACE_MODE_LABELS: Record<BotWorkspaceMode, string | Msg> = {
+  root: msg`Project checkout`,
+  worktree: msg`New worktree`,
+  existing_worktree: msg`Specific checkout`,
 };
 
-const INTERACTION_MODE_LABELS: Record<ProviderInteractionMode, string> = {
-  default: msg("Default", { $context: "bot interaction mode" }),
-  plan: msg("Plan", { $context: "bot interaction mode" }),
+const INTERACTION_MODE_LABELS: Record<ProviderInteractionMode, string | Msg> = {
+  default: msg({ context: "bot interaction mode" })`Default`,
+  plan: msg({ context: "bot interaction mode" })`Plan`,
 };
 
-const FOLLOW_UP_LABELS: Record<BotFollowUpPolicy, string> = {
-  steer: msg("Steer", { $context: "bot busy follow-up policy" }),
-  queue: msg("Queue", { $context: "bot busy follow-up policy" }),
+const FOLLOW_UP_LABELS: Record<BotFollowUpPolicy, string | Msg> = {
+  steer: msg({ context: "bot busy follow-up policy" })`Steer`,
+  queue: msg({ context: "bot busy follow-up policy" })`Queue`,
 };
 
 const botEditorEnabledEnvIdsAtom = Atom.family((key: string) =>
@@ -149,11 +149,11 @@ export function BotEditorRouteScreen({
   if (environmentId === null) {
     return (
       <View className="flex-1 bg-screen">
-        <AppBar title={gt("Create bot")} onBack={() => navigation.goBack()} />
+        <AppBar title={gt`Create bot`} onBack={() => navigation.goBack()} />
         <View className="p-5">
           <Notice
             tone="default"
-            message={gt("Enable bots on a connected environment before creating a bot.")}
+            message={gt`Enable bots on a connected environment before creating a bot.`}
           />
         </View>
       </View>
@@ -163,7 +163,7 @@ export function BotEditorRouteScreen({
   if (editingBotId !== null && botQuery.error) {
     return (
       <View className="flex-1 bg-screen">
-        <AppBar title={gt("Edit bot")} onBack={() => navigation.goBack()} />
+        <AppBar title={gt`Edit bot`} onBack={() => navigation.goBack()} />
         <View className="p-5">
           <Notice tone="danger" message={botQuery.error} />
         </View>
@@ -174,7 +174,7 @@ export function BotEditorRouteScreen({
   if (editingBotId !== null && botQuery.data === null) {
     return (
       <View className="flex-1 bg-screen">
-        <AppBar title={gt("Edit bot")} onBack={() => navigation.goBack()} />
+        <AppBar title={gt`Edit bot`} onBack={() => navigation.goBack()} />
         <Text className="p-5 text-base text-foreground-muted">
           <T>Loading bot…</T>
         </Text>
@@ -327,7 +327,7 @@ function BotEditorForm({
       clientRequestId: existingBot ? undefined : (createRequestIdRef.current ?? undefined),
     });
     if (input === null) {
-      setError(gt("Add a name, home project, and model."));
+      setError(gt`Add a name, home project, and model.`);
       return;
     }
 
@@ -466,9 +466,9 @@ function BotEditorForm({
       return;
     }
     Dialog.confirm({
-      title: gt('Delete "{name}"?', { name: existingBot.name }),
-      message: gt("This permanently deletes the bot and its home files. This cannot be undone."),
-      confirmText: gt("Delete"),
+      title: gt`Delete "${existingBot.name}"?`,
+      message: gt`This permanently deletes the bot and its home files. This cannot be undone.`,
+      confirmText: gt`Delete`,
       destructive: true,
       onConfirm: () => void executeDelete("delete_with_bot"),
     });
@@ -477,7 +477,7 @@ function BotEditorForm({
   return (
     <View className="flex-1 bg-screen">
       <AppBar
-        title={existingBot ? gt("Edit bot") : gt("Create bot")}
+        title={existingBot ? gt`Edit bot` : gt`Create bot`}
         onBack={() => navigation.goBack()}
       />
       <ScrollView
@@ -489,7 +489,7 @@ function BotEditorForm({
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 24 }}
       >
         {!existingBot && enabledEnvironments.length > 1 ? (
-          <SettingsSection title={gt("Environment")}>
+          <SettingsSection title={gt`Environment`}>
             {enabledEnvironments.map((entry, index) => (
               <View
                 key={entry.environmentId}
@@ -506,7 +506,7 @@ function BotEditorForm({
           </SettingsSection>
         ) : null}
 
-        <SettingsSection title={gt("Identity")}>
+        <SettingsSection title={gt`Identity`}>
           <View className="gap-3 px-4 py-3">
             <View className="flex-row items-center gap-3">
               <BotAvatarBadge
@@ -521,10 +521,10 @@ function BotEditorForm({
               />
               <View className="min-w-0 flex-1 gap-0.5">
                 <Text className="text-base font-t3-semibold text-foreground" numberOfLines={1}>
-                  {effectiveDraft.name.trim() || gt("New bot")}
+                  {effectiveDraft.name.trim() || gt`New bot`}
                 </Text>
                 <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-                  {normalizedSlug ? `@${normalizedSlug}` : gt("Optional handle for @mentions")}
+                  {normalizedSlug ? `@${normalizedSlug}` : gt`Optional handle for @mentions`}
                 </Text>
               </View>
             </View>
@@ -534,10 +534,10 @@ function BotEditorForm({
                 <T>Name</T>
               </Text>
               <AppTextInput
-                accessibilityLabel={gt("Bot name")}
+                accessibilityLabel={gt`Bot name`}
                 value={effectiveDraft.name}
                 editable={!busy}
-                placeholder={gt("e.g. Issue triage")}
+                placeholder={gt`e.g. Issue triage`}
                 onChangeText={(name) => setDraft((current) => ({ ...current, name }))}
               />
             </View>
@@ -547,12 +547,12 @@ function BotEditorForm({
                 <T>Purpose (optional)</T>
               </Text>
               <AppTextInput
-                accessibilityLabel={gt("Bot purpose")}
+                accessibilityLabel={gt`Bot purpose`}
                 value={effectiveDraft.purpose}
                 editable={!busy}
                 multiline
                 textAlignVertical="top"
-                placeholder={gt("What is this bot responsible for?")}
+                placeholder={gt`What is this bot responsible for?`}
                 className="min-h-20"
                 onChangeText={(purpose) => setDraft((current) => ({ ...current, purpose }))}
               />
@@ -561,14 +561,12 @@ function BotEditorForm({
         </SettingsSection>
 
         <SettingsSection
-          title={gt("Home project & access")}
+          title={gt`Home project & access`}
           footer={
             effectiveDraft.projectScopeMode === "all"
-              ? gt(
-                  "Butler bots cover every project in this environment and can be @mentioned anywhere.",
-                )
+              ? gt`Butler bots cover every project in this environment and can be @mentioned anywhere.`
               : effectiveDraft.projectScopeMode === "selected"
-                ? gt("Choose additional projects this bot can cover and be @mentioned in.")
+                ? gt`Choose additional projects this bot can cover and be @mentioned in.`
                 : botWorkspaceBoundaryHint(m)
           }
         >
@@ -663,11 +661,11 @@ function BotEditorForm({
         </SettingsSection>
 
         <SettingsSection
-          title={gt("More options")}
+          title={gt`More options`}
           footer={
             moreOptionsExpanded
               ? undefined
-              : gt("Handle (@slug), avatar, model, permissions, workspace, and busy behavior.")
+              : gt`Handle (@slug), avatar, model, permissions, workspace, and busy behavior.`
           }
         >
           <Pressable
@@ -678,10 +676,10 @@ function BotEditorForm({
           >
             <View className="min-w-0 flex-1 gap-0.5">
               <Text className="text-base font-t3-medium text-foreground">
-                {moreOptionsExpanded ? gt("Hide more options") : gt("More options")}
+                {moreOptionsExpanded ? gt`Hide more options` : gt`More options`}
               </Text>
               <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-                {`${activeModelChoice ? activeModelChoice.modelLabel : (activeSelection?.model ?? gt("Default model"))} · ${botRuntimeModeLabel(effectiveDraft.runtimeMode, m)} · ${m(WORKSPACE_MODE_LABELS[effectiveDraft.workspaceMode])}`}
+                {`${activeModelChoice ? activeModelChoice.modelLabel : (activeSelection?.model ?? gt`Default model`)} · ${botRuntimeModeLabel(effectiveDraft.runtimeMode, m)} · ${m(WORKSPACE_MODE_LABELS[effectiveDraft.workspaceMode])}`}
               </Text>
             </View>
             <SymbolView
@@ -695,7 +693,7 @@ function BotEditorForm({
 
         {moreOptionsExpanded ? (
           <>
-            <SettingsSection title={gt("Handle & avatar")}>
+            <SettingsSection title={gt`Handle & avatar`}>
               <View className="gap-3 px-4 py-3">
                 <View className="gap-1.5">
                   <View className="flex-row items-center justify-between">
@@ -714,13 +712,13 @@ function BotEditorForm({
                         }
                       >
                         <Text className="text-xs font-t3-medium text-primary">
-                          {gt("Use @{slug}", { slug: suggestBotSlug(effectiveDraft.name) })}
+                          {gt`Use @${suggestBotSlug(effectiveDraft.name)}`}
                         </Text>
                       </Pressable>
                     ) : null}
                   </View>
                   <AppTextInput
-                    accessibilityLabel={gt("Bot slug")}
+                    accessibilityLabel={gt`Bot slug`}
                     value={effectiveDraft.slug}
                     editable={!busy}
                     autoCapitalize="none"
@@ -728,7 +726,7 @@ function BotEditorForm({
                     placeholder={
                       effectiveDraft.name.trim().length > 0
                         ? suggestBotSlug(effectiveDraft.name)
-                        : gt("e.g. issue-triage")
+                        : gt`e.g. issue-triage`
                     }
                     onChangeText={(slug) => setDraft((current) => ({ ...current, slug }))}
                   />
@@ -753,7 +751,7 @@ function BotEditorForm({
               </View>
             </SettingsSection>
 
-            <SettingsSection title={gt("Workspace")} footer={botWorkspaceBoundaryHint(m)}>
+            <SettingsSection title={gt`Workspace`} footer={botWorkspaceBoundaryHint(m)}>
               <View className="gap-2 px-4 py-3">
                 <SegmentedControl
                   variant="card"
@@ -771,23 +769,23 @@ function BotEditorForm({
                 />
                 {effectiveDraft.workspaceMode === "worktree" ? (
                   <AppTextInput
-                    accessibilityLabel={gt("Base branch")}
+                    accessibilityLabel={gt`Base branch`}
                     value={effectiveDraft.baseRef}
                     editable={!busy}
                     autoCapitalize="none"
                     autoCorrect={false}
-                    placeholder={gt("Base branch (leave empty for default)")}
+                    placeholder={gt`Base branch (leave empty for default)`}
                     onChangeText={(baseRef) => setDraft((current) => ({ ...current, baseRef }))}
                   />
                 ) : null}
                 {effectiveDraft.workspaceMode === "existing_worktree" ? (
                   <AppTextInput
-                    accessibilityLabel={gt("Checkout path")}
+                    accessibilityLabel={gt`Checkout path`}
                     value={effectiveDraft.existingWorktreePath}
                     editable={!busy}
                     autoCapitalize="none"
                     autoCorrect={false}
-                    placeholder={gt("/path/to/checkout")}
+                    placeholder={gt`/path/to/checkout`}
                     onChangeText={(existingWorktreePath) =>
                       setDraft((current) => ({ ...current, existingWorktreePath }))
                     }
@@ -796,7 +794,7 @@ function BotEditorForm({
               </View>
             </SettingsSection>
 
-            <SettingsSection title={gt("Agent & behavior")}>
+            <SettingsSection title={gt`Agent & behavior`}>
               <View className="gap-2 px-4 py-3">
                 <Text className="text-sm text-foreground-muted">
                   <T>Default model</T>
@@ -806,11 +804,11 @@ function BotEditorForm({
                     ? `${activeModelChoice.providerLabel} · ${activeModelChoice.modelLabel}`
                     : activeSelection
                       ? `${activeSelection.instanceId} / ${activeSelection.model}`
-                      : gt("No available models")}
+                      : gt`No available models`}
                 </Text>
                 <Button
                   size="compact"
-                  label={modelPickerExpanded ? gt("Hide models") : gt("Choose model")}
+                  label={modelPickerExpanded ? gt`Hide models` : gt`Choose model`}
                   disabled={busy || modelChoices.length === 0}
                   onPress={() => setModelPickerExpanded((value) => !value)}
                 />
@@ -905,8 +903,8 @@ function BotEditorForm({
                 />
                 <Text className="text-xs text-foreground-muted">
                   {effectiveDraft.followUpPolicy === "steer"
-                    ? gt("Follow-up messages steer into the current turn by default.")
-                    : gt("Follow-up messages queue until the current turn finishes.")}
+                    ? gt`Follow-up messages steer into the current turn by default.`
+                    : gt`Follow-up messages queue until the current turn finishes.`}
                 </Text>
               </View>
             </SettingsSection>
@@ -915,23 +913,18 @@ function BotEditorForm({
 
         {pendingAction === "move_impact" && existingBot && automationImpact ? (
           <SettingsSection
-            title={gt("Automation impact before moving")}
-            footer={gt(
-              "Bot automations must run in the bot's home project. Choose how to handle them before saving.",
-            )}
+            title={gt`Automation impact before moving`}
+            footer={gt`Bot automations must run in the bot's home project. Choose how to handle them before saving.`}
           >
             <View className="gap-3 px-4 py-3">
               <Text className="text-sm text-foreground">
-                {gt(
-                  'Moving "{name}" from {from} to {to} affects {count, plural, one {{count} automation} other {{count} automations}} ({active} active).',
+                {gt`Moving ${{ name: existingBot.name }} from ${{ from: previousProjectTitle }} to ${{ to: nextProjectTitle }} affects ${plural(
+                  { count: automationImpact.total },
                   {
-                    name: existingBot.name,
-                    from: previousProjectTitle,
-                    to: nextProjectTitle,
-                    count: automationImpact.total,
-                    active: automationImpact.active,
+                    one: part`${{ count: automationImpact.total }} automation`,
+                    other: part`${{ count: automationImpact.total }} automations`,
                   },
-                )}
+                )} (${{ active: automationImpact.active }} active).`}
               </Text>
               <Text className="text-xs text-foreground-muted">
                 {automationImpact.titles.join(" · ")}
@@ -939,8 +932,8 @@ function BotEditorForm({
               <SegmentedControl
                 variant="card"
                 options={[
-                  { value: "pause", label: gt("Pause unlinked automations") },
-                  { value: "keep_running", label: gt("Keep unlinked running") },
+                  { value: "pause", label: gt`Pause unlinked automations` },
+                  { value: "keep_running", label: gt`Keep unlinked running` },
                 ]}
                 selected={unlinkedAutomations}
                 onSelect={(value) => setUnlinkedAutomations(value as BotUnlinkedAutomationsMode)}
@@ -948,23 +941,21 @@ function BotEditorForm({
               <Button
                 tone="primary"
                 fullWidth
-                label={gt("Move automations to {project} (paused)", { project: nextProjectTitle })}
+                label={gt`Move automations to ${nextProjectTitle} (paused)`}
                 loading={busy}
                 disabled={busy}
                 onPress={() => void executeSave("move_paused")}
               />
               <Button
                 fullWidth
-                label={gt("Keep automations on {project} as standalone tasks", {
-                  project: previousProjectTitle,
-                })}
+                label={gt`Keep automations on ${previousProjectTitle} as standalone tasks`}
                 disabled={busy}
                 onPress={() => void executeSave("keep_on_previous_detached")}
               />
               <Button
                 tone="text"
                 fullWidth
-                label={gt("Cancel")}
+                label={gt`Cancel`}
                 disabled={busy}
                 onPress={() => setPendingAction(null)}
               />
@@ -974,21 +965,18 @@ function BotEditorForm({
 
         {pendingAction === "delete_impact" && existingBot && automationImpact ? (
           <SettingsSection
-            title={gt("Automation impact before deleting")}
-            footer={gt(
-              "Choose whether to keep this bot's automations as standalone paused tasks or delete them with the bot.",
-            )}
+            title={gt`Automation impact before deleting`}
+            footer={gt`Choose whether to keep this bot's automations as standalone paused tasks or delete them with the bot.`}
           >
             <View className="gap-3 px-4 py-3">
               <Text className="text-sm text-foreground">
-                {gt(
-                  '"{name}" owns {count, plural, one {{count} automation} other {{count} automations}} ({active} active).',
+                {gt`${{ name: existingBot.name }} owns ${plural(
+                  { count: automationImpact.total },
                   {
-                    name: existingBot.name,
-                    count: automationImpact.total,
-                    active: automationImpact.active,
+                    one: part`${{ count: automationImpact.total }} automation`,
+                    other: part`${{ count: automationImpact.total }} automations`,
                   },
-                )}
+                )} (${{ active: automationImpact.active }} active).`}
               </Text>
               <Text className="text-xs text-foreground-muted">
                 {automationImpact.titles.join(" · ")}
@@ -996,8 +984,8 @@ function BotEditorForm({
               <SegmentedControl
                 variant="card"
                 options={[
-                  { value: "pause", label: gt("Pause unlinked automations") },
-                  { value: "keep_running", label: gt("Keep unlinked running") },
+                  { value: "pause", label: gt`Pause unlinked automations` },
+                  { value: "keep_running", label: gt`Keep unlinked running` },
                 ]}
                 selected={unlinkedAutomations}
                 onSelect={(value) => setUnlinkedAutomations(value as BotUnlinkedAutomationsMode)}
@@ -1005,7 +993,7 @@ function BotEditorForm({
               <Button
                 tone="primary"
                 fullWidth
-                label={gt("Keep automations as standalone paused tasks")}
+                label={gt`Keep automations as standalone paused tasks`}
                 loading={busy}
                 disabled={busy}
                 onPress={() => void executeDelete("keep_detached_paused")}
@@ -1013,14 +1001,14 @@ function BotEditorForm({
               <Button
                 tone="danger"
                 fullWidth
-                label={gt("Delete automations with bot")}
+                label={gt`Delete automations with bot`}
                 disabled={busy}
                 onPress={() => void executeDelete("delete_with_bot")}
               />
               <Button
                 tone="text"
                 fullWidth
-                label={gt("Cancel")}
+                label={gt`Cancel`}
                 disabled={busy}
                 onPress={() => setPendingAction(null)}
               />
@@ -1034,7 +1022,7 @@ function BotEditorForm({
           <Button
             tone="primary"
             fullWidth
-            label={busy ? gt("Saving…") : existingBot ? gt("Save changes") : gt("Create bot")}
+            label={busy ? gt`Saving…` : existingBot ? gt`Save changes` : gt`Create bot`}
             loading={busy}
             disabled={!canSave}
             onPress={handlePressSave}
@@ -1043,7 +1031,7 @@ function BotEditorForm({
             <Button
               tone="danger"
               fullWidth
-              label={gt("Delete bot")}
+              label={gt`Delete bot`}
               disabled={busy || !canDelete}
               onPress={handlePressDelete}
             />

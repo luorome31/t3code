@@ -3,7 +3,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useBlocker, useNavigate } from "@tanstack/react-router";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { plural, part, useGT } from "gt-react";
 import { CircleHelpIcon, HighlighterIcon, MessageSquareIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -92,7 +92,7 @@ export function HighlightsModalPage({
   const target = returnRef ?? pinnedTarget ?? activeTarget;
   const targetKey = target ? scopedThreadKey(target) : null;
   const titleFor = (ref: ScopedThreadRef) =>
-    threadByKey.get(scopedThreadKey(ref))?.title ?? gt("Archived or offline thread");
+    threadByKey.get(scopedThreadKey(ref))?.title ?? gt`Archived or offline thread`;
   const canOpen = (ref: ScopedThreadRef) =>
     live.has(ref.environmentId) && threadByKey.get(scopedThreadKey(ref))?.archivedAt === null;
   const insert: WorkbenchInsert = (content, entries) => {
@@ -107,10 +107,10 @@ export function HighlightsModalPage({
     }));
     toastManager.add({
       type: "success",
-      title: gt("Added to chat draft"),
+      title: gt`Added to chat draft`,
       description: threadByKey.get(key)?.hasPendingUserInput
-        ? gt("Your answer is unchanged.")
-        : gt("Target thread: {title}", { title: titleFor(target) }),
+        ? gt`Your answer is unchanged.`
+        : gt`Target thread: ${titleFor(target)}`,
     });
     return true;
   };
@@ -134,14 +134,14 @@ export function HighlightsModalPage({
     }
   };
   const shortcuts = [
-    { keys: "J / K", label: gt("Move between highlights") },
-    { keys: "N", label: gt("Add note") },
-    { keys: "C", label: gt("Toggle context") },
-    { keys: "X", label: gt("Toggle selection") },
-    { keys: "/", label: gt("Search highlights and notes") },
-    { keys: "Enter ×2", label: gt("Save note, then add to chat draft") },
+    { keys: "J / K", label: gt`Move between highlights` },
+    { keys: "N", label: gt`Add note` },
+    { keys: "C", label: gt`Toggle context` },
+    { keys: "X", label: gt`Toggle selection` },
+    { keys: "/", label: gt`Search highlights and notes` },
+    { keys: "Enter ×2", label: gt`Save note, then add to chat draft` },
   ];
-  const title = gt("Highlights and notes");
+  const title = gt`Highlights and notes`;
   const selectedFromOneThread = workbench.selected.every(
     (item) => item.threadKey === workbench.selected[0]?.threadKey,
   );
@@ -164,12 +164,12 @@ export function HighlightsModalPage({
           <Popover open={helpOpen} onOpenChange={setHelpOpen}>
             <PopoverTrigger
               render={
-                <Button size="icon-sm" variant="ghost" aria-label={gt("Keyboard shortcuts")} />
+                <Button size="icon-sm" variant="ghost" aria-label={gt`Keyboard shortcuts`} />
               }
             >
               <CircleHelpIcon />
             </PopoverTrigger>
-            <PopoverPopup align="end" width="sm" aria-label={gt("Keyboard shortcuts")}>
+            <PopoverPopup align="end" width="sm" aria-label={gt`Keyboard shortcuts`}>
               <dl className="flex flex-col gap-2">
                 {shortcuts.map(({ keys, label }) => (
                   <div key={keys} className="flex items-center justify-between gap-3 text-xs">
@@ -189,7 +189,7 @@ export function HighlightsModalPage({
       </header>
       <div className="mx-auto flex min-h-0 w-full max-w-[72rem] flex-1 flex-col min-[860px]:flex-row min-[860px]:gap-4 min-[860px]:px-4">
         <div
-          {...workspaceAreaProps("highlights-filters", 0, gt("Filter highlights"))}
+          {...workspaceAreaProps("highlights-filters", 0, gt`Filter highlights`)}
           className="shrink-0 border-b px-3 py-2 min-[860px]:w-54 min-[860px]:overflow-y-auto min-[860px]:border-0 min-[860px]:px-0 min-[860px]:py-3"
         >
           <HighlightsFilterControls
@@ -224,22 +224,25 @@ export function HighlightsModalPage({
                   <MessageSquareIcon aria-hidden className="size-4 shrink-0" />
                   {target ? (
                     <span className="wrap-anywhere font-medium text-foreground">
-                      {gt("Target thread: {title}", { title: titleFor(target) })}
+                      {gt`Target thread: ${titleFor(target)}`}
                     </span>
                   ) : (
-                    gt("Choose a highlight to start a draft")
+                    gt`Choose a highlight to start a draft`
                   )}
                   {lastInsert && targetKey === scopedThreadKey(lastInsert.ref) && (
                     <span>
-                      {gt(
-                        "{count, plural, one {# item added to draft} other {# items added to draft}}",
+                      {gt`${plural(
                         { count: lastInsert.count },
-                      )}
+                        {
+                          one: part`${{ count: lastInsert.count }} item added to draft`,
+                          other: part`${{ count: lastInsert.count }} items added to draft`,
+                        },
+                      )}`}
                     </span>
                   )}
                   {!canInsertBatch && (
                     <span>
-                      {gt("Choose a target thread to merge highlights from different threads.")}
+                      {gt`Choose a target thread to merge highlights from different threads.`}
                     </span>
                   )}
                 </div>
@@ -247,17 +250,17 @@ export function HighlightsModalPage({
                   activeTarget &&
                   (pinnedTarget ? (
                     <Button size="xs" variant="ghost" onClick={() => setPinnedTarget(null)}>
-                      {gt("Use source thread")}
+                      {gt`Use source thread`}
                     </Button>
                   ) : (
                     <Button size="xs" variant="ghost" onClick={() => setPinnedTarget(activeTarget)}>
-                      {gt("Set as draft target")}
+                      {gt`Set as draft target`}
                     </Button>
                   ))}
                 <DialogPrimitive.Close render={<Button size="xs" variant="outline" />}>
                   {lastInsert && (returnRef || canOpen(lastInsert.ref))
-                    ? gt("Return to draft (Esc)")
-                    : gt("Close (Esc)")}
+                    ? gt`Return to draft (Esc)`
+                    : gt`Close (Esc)`}
                 </DialogPrimitive.Close>
               </footer>
             }

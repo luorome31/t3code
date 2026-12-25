@@ -17,11 +17,10 @@ import {
   type BotHomeFileRevision,
   type EnvironmentId,
 } from "@t3tools/contracts";
-import { msg, T, useGT, useLocale, useMessages } from "gt-react";
+import { msg, T, useGT, useLocale, useMessages, type Msg } from "gt-react";
 import { RotateCcwIcon } from "lucide-react";
 import { useState } from "react";
 
-import { m } from "../../i18n/messages";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope } from "../../state/session";
@@ -33,9 +32,9 @@ import { BotFormField as Field } from "./BotFormField";
 import { isBotRevisionConflictError } from "./botPanelHelpers";
 import { BOT_HOME_FILE_REVISION_SOURCE_LABELS } from "./botPanelLabels";
 
-const FILE_TITLES: Record<BotHomeFileKind, string> = {
-  soul: msg("Soul (soul.md)"),
-  memory: msg("Memory (memory.md)"),
+const FILE_TITLES: Record<BotHomeFileKind, string | Msg> = {
+  soul: msg`Soul (soul.md)`,
+  memory: msg`Memory (memory.md)`,
 };
 
 export function BotHomeFileEditor({
@@ -137,11 +136,9 @@ function BotHomeFileEditorBody({
   const describeFailure = (cause: unknown) => {
     if (isBotRevisionConflictError(cause)) {
       setConflict(true);
-      return gt("{file} changed since you loaded it. Reload the latest version before saving.", {
-        file: messages(FILE_TITLES[kind]),
-      });
+      return gt`${messages(FILE_TITLES[kind])} changed since you loaded it. Reload the latest version before saving.`;
     }
-    return cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : String(cause);
+    return cause instanceof Error ? (thrownErrorMessage(cause, messages) ?? cause.message) : String(cause);
   };
   const writeContent = async (content: string) => {
     if (busy || !canWrite || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
@@ -184,21 +181,19 @@ function BotHomeFileEditorBody({
           </Field>
           {overLimit ? (
             <p className="text-xs text-destructive" role="status">
-              {gt("This file is over its {limit}-character limit.", {
-                limit: numberFormat.format(limit),
-              })}
+              {gt`This file is over its ${numberFormat.format(limit)}-character limit.`}
             </p>
           ) : null}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">
-              {gt("Revision {revision}", { revision: file.revision })}
+              {gt`Revision ${file.revision}`}
             </span>
             <Button
               size="sm"
               disabled={busy || !canWrite || overLimit || draft === file.content}
               onClick={() => void writeContent(draft)}
             >
-              {busy ? gt("Saving…") : gt("Save")}
+              {busy ? gt`Saving…` : gt`Save`}
             </Button>
           </div>
         </>
@@ -251,7 +246,7 @@ function BotHomeFileEditorBody({
                   >
                     <div className="min-w-0">
                       <p className="flex items-center gap-2 text-sm font-medium">
-                        {gt("Revision {revision}", { revision: revision.revision })}
+                        {gt`Revision ${revision.revision}`}
                         {isCurrent ? (
                           <Badge variant="secondary" size="sm">
                             <T>Current</T>

@@ -23,7 +23,7 @@ export function ConversationNavigationSettings() {
         resetAction={
           mode !== DEFAULT_CLIENT_SETTINGS.conversationNavigation ? (
             <SettingResetButton
-              ariaLabel={gt("Reset conversation navigation")}
+              ariaLabel={gt`Reset conversation navigation`}
               onClick={() =>
                 updateClientSettings({
                   conversationNavigation: DEFAULT_CLIENT_SETTINGS.conversationNavigation,

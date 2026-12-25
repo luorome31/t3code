@@ -1,11 +1,12 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { isBotError } from "@t3tools/contracts";
 
-import { m } from "../../i18n/messages";
+import { mSource } from "gt-react";
+import type { MessageResolver } from "../../i18n/messages";
 
-export function botActionErrorText(cause: unknown): string {
+export function botActionErrorText(cause: unknown, resolve: MessageResolver = mSource): string {
   if (cause instanceof Error) {
-    return thrownErrorMessage(cause, m) ?? cause.message;
+    return thrownErrorMessage(cause, resolve) ?? cause.message;
   }
   return String(cause);
 }

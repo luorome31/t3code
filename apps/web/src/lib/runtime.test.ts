@@ -35,8 +35,20 @@ describe("web runtime relay telemetry policy", () => {
       exports: false,
     },
     {
+      surface: "desktop enabled while this device's level is still loading",
+      desktopBridge: { getRelayTelemetryEnabled: () => true },
+      tier: null,
+      exports: false,
+    },
+    {
+      surface: "desktop enabled with this device at Off",
+      desktopBridge: { getRelayTelemetryEnabled: () => true },
+      tier: "off" as const,
+      exports: false,
+    },
+    {
       surface: "desktop opt-out found in the login shell",
-      desktopBridge: { getRelayTelemetryEnabled: answers(null, false) },
+      desktopBridge: { getRelayTelemetryEnabled: answers(null, false, true) },
       exports: false,
     },
     {
@@ -71,6 +83,7 @@ describe("web runtime relay telemetry policy", () => {
     vi.stubEnv("VITE_RELAY_OTLP_TRACES_URL", "https://telemetry.example.test/v1/traces");
     vi.stubEnv("VITE_RELAY_OTLP_TRACES_DATASET", "relay-test");
     vi.stubEnv("VITE_RELAY_OTLP_TRACES_TOKEN", "test-token");
+    vi.stubEnv("VITE_HOSTED_APP_URL", "https://app.example.test");
     vi.stubGlobal("window", {
       desktopBridge,
       location: "location" in surface ? surface.location : undefined,
@@ -80,9 +93,10 @@ describe("web runtime relay telemetry policy", () => {
     // Re-import after setting runtime policy: static initialization creates the exporter layer.
     const { runtime: freshRuntime } = await import("./runtime");
     const { setDelegate } = await import("../observability/clientTracer");
-    if ("server" in surface) {
-      (await import("../cloud/publicConfig")).setServerRelayTelemetry(surface.server);
-    }
+    const publicConfig = await import("../cloud/publicConfig");
+    if ("server" in surface) publicConfig.setServerRelayTelemetry(surface.server);
+    // Relay traces also need this device's own telemetry level.
+    publicConfig.setClientTelemetryTier("tier" in surface ? surface.tier : "minimal");
     const userSpans: Array<string> = [];
 
     try {

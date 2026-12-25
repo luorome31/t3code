@@ -1,4 +1,4 @@
-import type { TurnTokenUsage } from "@t3tools/contracts";
+import type { TurnTokenUsage } from "@t3tools/contracts/providerRuntime";
 import type * as EffectCodexSchema from "effect-codex-app-server/schema";
 
 type CodexCumulativeTokenUsage = {
@@ -34,7 +34,7 @@ export interface CodexTurnTokenUsageState {
 }
 
 function codexTokenUsageBreakdown(
-  usage: EffectCodexSchema.V2ThreadTokenUsageUpdatedNotification__TokenUsageBreakdown,
+  usage: EffectCodexSchema.V2TokenUsageBreakdown,
 ): CodexCumulativeTokenUsage {
   return {
     inputTokens: usage.inputTokens,
@@ -76,19 +76,25 @@ export function getCodexTurnAccumulator(
   return created;
 }
 
+function codexCountersRegressed(
+  previous: CodexCumulativeTokenUsage,
+  current: CodexCumulativeTokenUsage,
+): boolean {
+  return (
+    current.inputTokens < previous.inputTokens ||
+    current.cachedInputTokens < previous.cachedInputTokens ||
+    current.outputTokens < previous.outputTokens ||
+    current.reasoningTokens < previous.reasoningTokens
+  );
+}
+
 /** total is thread-wide; last covers the newest model response. */
 function codexTurnTokenUsageDelta(
   previous: CodexCumulativeTokenUsage | undefined,
   current: CodexCumulativeTokenUsage,
   last: CodexCumulativeTokenUsage,
 ): CodexCumulativeTokenUsage {
-  if (
-    previous === undefined ||
-    current.inputTokens < previous.inputTokens ||
-    current.cachedInputTokens < previous.cachedInputTokens ||
-    current.outputTokens < previous.outputTokens ||
-    current.reasoningTokens < previous.reasoningTokens
-  ) {
+  if (previous === undefined || codexCountersRegressed(previous, current)) {
     return last;
   }
   return {
@@ -115,12 +121,18 @@ export function accumulateCodexTurnTokenUsage(
       ? state.completedTurn
       : undefined;
   const backwards =
-    state.baseline !== undefined &&
-    (current.inputTokens < state.baseline.inputTokens ||
-      current.cachedInputTokens < state.baseline.cachedInputTokens ||
-      current.outputTokens < state.baseline.outputTokens ||
-      current.reasoningTokens < state.baseline.reasoningTokens);
+    state.baseline !== undefined && codexCountersRegressed(state.baseline, current);
   if (state.activeTurnId !== turnId && completed === undefined) {
+    // A resumed thread can seed its baseline from a finished turn. Once the current turn has
+    // recorded usage, a lower total from another turn is stale, not a reset of the current turn.
+    if (
+      state.activeTurnId !== undefined &&
+      state.byTurnId.get(state.activeTurnId)?.observed &&
+      state.baseline !== undefined &&
+      codexCountersRegressed(state.baseline, current)
+    ) {
+      return;
+    }
     // Monotonic totals from other turns advance the baseline without charging their tokens here.
     if (!backwards) state.baseline = current;
     return;

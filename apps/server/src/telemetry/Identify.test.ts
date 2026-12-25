@@ -12,6 +12,7 @@ import * as PlatformError from "effect/PlatformError";
 import * as References from "effect/References";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as Identify from "./Identify.ts";
 
@@ -39,7 +40,10 @@ const findIdentityLog = (logs: ReadonlyArray<CapturedLog>, errorTag: string) =>
   logs.find((log) => log.annotations.errorTag === errorTag);
 
 const layerIdentity = (prefix: string, logs?: CapturedLog[]) =>
-  ServerConfig.layerTest(process.cwd(), { prefix }).pipe(
+  Layer.provideMerge(
+    ServerSecretStore.layer,
+    ServerConfig.layerTest(process.cwd(), { prefix }),
+  ).pipe(
     Layer.merge(
       logs === undefined
         ? Layer.empty

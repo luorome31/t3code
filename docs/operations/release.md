@@ -1,5 +1,7 @@
 # Release Checklist
 
+> **Note:** Upstream's current release runbook now lives in [03_release.md](./03_release.md). This document is retained for fork-specific operational notes (fork Linux downloads, locally built preview APKs) and legacy release details.
+
 > For maintainers. Using T3 Code? See [docs/user](../user/).
 
 This document covers the unified release workflow for stable and nightly desktop releases.

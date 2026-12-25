@@ -140,7 +140,7 @@ function OrderList(props: {
         resetAction={
           props.onReset ? (
             <SettingResetButton
-              ariaLabel={gt("Reset {setting}", { setting: props.title })}
+              ariaLabel={gt`Reset ${props.title}`}
               disabled={props.disabled || saving}
               onClick={() => {
                 if (props.onReset) void persist(props.onReset);

@@ -43,7 +43,7 @@ export function ThreadHighlightsPanel({
         <div className="flex flex-wrap items-center justify-between gap-1">
           <h2 className="flex items-center gap-1.5 text-sm font-semibold">
             <HighlighterIcon aria-hidden className="size-4" />
-            {gt("Highlights")}
+            {gt`Highlights`}
           </h2>
           <Button
             size="xs"
@@ -53,7 +53,7 @@ export function ThreadHighlightsPanel({
                 void navigate({ to: "/highlights", search: { ...filters, scope: "thread" } });
             }}
           >
-            {gt("Open overview")}
+            {gt`Open overview`}
             <ArrowUpRightIcon />
           </Button>
         </div>

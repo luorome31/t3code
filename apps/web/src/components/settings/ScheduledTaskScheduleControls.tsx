@@ -15,6 +15,7 @@ import { T, useGT, useLocale, useMessages } from "gt-react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 
 import { WEEKDAY_ORDER, WEEKDAY_SHORT } from "../bots/botPanelLabels";
+import { useClientSettings } from "../../hooks/useSettings";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
@@ -69,7 +70,7 @@ export function ScheduleModeToggleGroup({
   const gt = useGT();
   return (
     <ToggleGroup
-      aria-label={gt("Schedule type")}
+      aria-label={gt`Schedule type`}
       value={[mode]}
       onValueChange={(values) => {
         const next = values[0];
@@ -114,6 +115,7 @@ export function ScheduleDefinitionFields({
   const gt = useGT();
   const messages = useMessages();
   const locale = useLocale();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
 
   if (draft.scheduleMode === "webhook") return null;
 
@@ -146,6 +148,7 @@ export function ScheduleDefinitionFields({
                   expression,
                   ...(scheduleTimeZone.length > 0 ? { timeZone: scheduleTimeZone } : {}),
                 },
+            timestampFormat,
             timeZone,
             undefined,
             messages,
@@ -153,11 +156,11 @@ export function ScheduleDefinitionFields({
           );
     return (
       <div className="space-y-3">
-        <Field label={isCron ? gt("Cron expression") : gt("RRULE expression")} htmlFor={inputId}>
+        <Field label={isCron ? gt`Cron expression` : gt`RRULE expression`} htmlFor={inputId}>
           <Input
             id={inputId}
             value={isCron ? draft.cronExpression : draft.rruleExpression}
-            placeholder={isCron ? gt("0 9 * * 1-5") : gt("FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9")}
+            placeholder={isCron ? gt`0 9 * * 1-5` : gt`FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9`}
             aria-invalid={expressionInvalid}
             onChange={(event) =>
               onChange((current) => ({ ...current, [field]: event.target.value }))
@@ -190,14 +193,14 @@ export function ScheduleDefinitionFields({
           </p>
         )}
         <Field
-          label={gt("Time zone")}
-          hint={gt("IANA, optional")}
+          label={gt`Time zone`}
+          hint={gt`IANA, optional`}
           htmlFor="scheduled-task-schedule-time-zone"
         >
           <Input
             id="scheduled-task-schedule-time-zone"
             value={draft.scheduleTimeZone}
-            placeholder={timeZone ?? gt("Server time zone")}
+            placeholder={timeZone ?? gt`Server time zone`}
             aria-invalid={timeZoneInvalid}
             onChange={(event) =>
               onChange((current) => ({ ...current, scheduleTimeZone: event.target.value }))
@@ -269,7 +272,7 @@ export function ScheduleDefinitionFields({
           multiple
           variant="outline"
           size="sm"
-          aria-label={gt("Days to run")}
+          aria-label={gt`Days to run`}
           value={[...draft.weekdays].map(String)}
           onValueChange={(values) => {
             if (values.length === 0) return;
@@ -368,11 +371,11 @@ export function ScheduledTaskPrecheckFields({
       )}
       {supported && draft.precheckEnabled ? (
         <div className="space-y-3">
-          <Field label={gt("Command")} htmlFor="scheduled-task-precheck-command">
+          <Field label={gt`Command`} htmlFor="scheduled-task-precheck-command">
             <Input
               id="scheduled-task-precheck-command"
               value={draft.precheckCommand}
-              placeholder={gt("e.g. npm test")}
+              placeholder={gt`e.g. npm test`}
               onChange={(event) =>
                 onChange((current) => ({ ...current, precheckCommand: event.target.value }))
               }
@@ -386,8 +389,8 @@ export function ScheduledTaskPrecheckFields({
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field
-              label={gt("Timeout")}
-              hint={gt("ms, optional")}
+              label={gt`Timeout`}
+              hint={gt`ms, optional`}
               htmlFor="scheduled-task-precheck-timeout"
             >
               <Input
@@ -408,8 +411,8 @@ export function ScheduledTaskPrecheckFields({
               />
             </Field>
             <Field
-              label={gt("Max output")}
-              hint={gt("bytes, optional")}
+              label={gt`Max output`}
+              hint={gt`bytes, optional`}
               htmlFor="scheduled-task-precheck-output"
             >
               <Input
@@ -432,18 +435,12 @@ export function ScheduledTaskPrecheckFields({
           </div>
           {timeoutInvalid ? (
             <p className="text-xs text-destructive" role="alert">
-              {gt("Enter whole milliseconds from {min} to {max}.", {
-                min: SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS,
-                max: SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS,
-              })}
+              {gt`Enter whole milliseconds from ${SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS} to ${SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS}.`}
             </p>
           ) : null}
           {outputInvalid ? (
             <p className="text-xs text-destructive" role="alert">
-              {gt("Enter whole bytes from {min} to {max}.", {
-                min: SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES,
-                max: SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES,
-              })}
+              {gt`Enter whole bytes from ${SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES} to ${SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES}.`}
             </p>
           ) : null}
         </div>
@@ -461,7 +458,7 @@ export function ScheduledTaskPrecheckFields({
             <Textarea
               readOnly
               rows={3}
-              aria-label={gt("Last precheck output")}
+              aria-label={gt`Last precheck output`}
               value={lastPrecheck.output}
             />
           ) : null}

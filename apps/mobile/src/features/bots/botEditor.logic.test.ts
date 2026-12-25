@@ -52,6 +52,7 @@ function makeTask(overrides: Partial<ScheduledTask> = {}): ScheduledTask {
     botId,
     threadId: ThreadId.make("thread-old"),
     threadMode: "continue",
+    sendMode: "queue",
     workspaceStrategy: { type: "root" },
     modelSelection: selection,
     runtimeMode: "auto",

@@ -15,7 +15,7 @@ import {
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { T, useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
-import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { randomUUID } from "../../lib/utils";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
@@ -72,6 +72,7 @@ export function BotTemplateDialog({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const settingsScope = useOptionalSettingsScope();
   const { environments: allEnvironments } = useEnvironments();
   const connectedEnvironments =
@@ -182,15 +183,15 @@ export function BotTemplateDialog({
       return;
     }
     if (selectedTemplateId === null) {
-      setError(gt("Select a template."));
+      setError(gt`Select a template.`);
       return;
     }
     if (selectedProjectId.length === 0) {
-      setError(gt("Select a home project."));
+      setError(gt`Select a home project.`);
       return;
     }
     if (activeSelection === null) {
-      setError(gt("Select a model."));
+      setError(gt`Select a model.`);
       return;
     }
     const clientRequestId = requestId.current ?? randomUUID();
@@ -209,7 +210,7 @@ export function BotTemplateDialog({
       clientRequestId ?? undefined,
     );
     if (input === null) {
-      setError(gt("Check the template, name, project, and model."));
+      setError(gt`Check the template, name, project, and model.`);
       return;
     }
     setSaving(true);
@@ -250,7 +251,7 @@ export function BotTemplateDialog({
               </p>
             ) : null}
             <div className="grid gap-3 sm:grid-cols-2">
-              <BotFormField label={gt("Runs on")} htmlFor="bot-template-environment">
+              <BotFormField label={gt`Runs on`} htmlFor="bot-template-environment">
                 <Select
                   value={environmentId}
                   disabled={saving}
@@ -277,7 +278,7 @@ export function BotTemplateDialog({
                           kind={resolveEnvironmentMachineKind(environment?.serverConfig ?? null)}
                           className="size-4"
                         />
-                        {environment?.label ?? gt("Unavailable environment")}
+                        {environment?.label ?? gt`Unavailable environment`}
                       </span>
                     </SelectValue>
                   </SelectTrigger>
@@ -294,7 +295,7 @@ export function BotTemplateDialog({
                   </SelectPopup>
                 </Select>
               </BotFormField>
-              <BotFormField label={gt("Home project")} htmlFor="bot-template-project">
+              <BotFormField label={gt`Home project`} htmlFor="bot-template-project">
                 <Select
                   value={selectedProjectId}
                   disabled={saving}
@@ -304,7 +305,7 @@ export function BotTemplateDialog({
                   }}
                 >
                   <SelectTrigger size="sm" id="bot-template-project">
-                    <SelectValue placeholder={gt("Select a project")}>
+                    <SelectValue placeholder={gt`Select a project`}>
                       {selectedProject?.title}
                     </SelectValue>
                   </SelectTrigger>
@@ -319,14 +320,14 @@ export function BotTemplateDialog({
               </BotFormField>
             </div>
             <BotFormField
-              label={gt("Name (optional)")}
+              label={gt`Name (optional)`}
               htmlFor="bot-template-name"
-              hint={gt("Defaults to the template name")}
+              hint={gt`Defaults to the template name`}
             >
               <Input
                 id="bot-template-name"
                 value={name}
-                placeholder={preview?.template.name ?? gt("Template name")}
+                placeholder={preview?.template.name ?? gt`Template name`}
                 onChange={(event) => {
                   resetRequestId();
                   setName(event.target.value);
@@ -335,19 +336,19 @@ export function BotTemplateDialog({
             </BotFormField>
             <div className="grid gap-3 sm:grid-cols-2">
               <BotFormField
-                label={gt("Slug (optional)")}
+                label={gt`Slug (optional)`}
                 htmlFor="bot-template-slug"
                 hint={
                   slug.trim().length > 0
                     ? `@${normalizeBotSlug(slug) || "bot"}`
-                    : gt("Auto-generated")
+                    : gt`Auto-generated`
                 }
               >
                 <Input
                   id="bot-template-slug"
                   value={slug}
                   placeholder={
-                    normalizeBotSlug(name || preview?.template.name || "") || gt("e.g. env-doctor")
+                    normalizeBotSlug(name || preview?.template.name || "") || gt`e.g. env-doctor`
                   }
                   onChange={(event) => {
                     resetRequestId();
@@ -355,7 +356,7 @@ export function BotTemplateDialog({
                   }}
                 />
               </BotFormField>
-              <BotFormField label={gt("Avatar (optional)")}>
+              <BotFormField label={gt`Avatar (optional)`}>
                 <BotAvatarPickerButton
                   value={avatar || preview?.template.avatar || ""}
                   seed={{
@@ -372,7 +373,7 @@ export function BotTemplateDialog({
                 />
               </BotFormField>
             </div>
-            <BotFormField label={gt("Model")}>
+            <BotFormField label={gt`Model`}>
               <div>
                 <ProviderModelPicker
                   environmentId={environmentId}
@@ -430,7 +431,7 @@ export function BotTemplateDialog({
                               </Badge>
                             ) : null}
                             <Badge variant="outline" size="sm">
-                              {gt("v{version}", { version: template.version })}
+                              {gt`v${template.version}`}
                             </Badge>
                           </p>
                           <p className="text-xs text-muted-foreground">{template.description}</p>
@@ -439,10 +440,10 @@ export function BotTemplateDialog({
                         <Button
                           size="xs"
                           variant={selected ? "secondary" : "outline"}
-                          aria-label={gt("Preview {name}", { name: template.name })}
+                          aria-label={gt`Preview ${template.name}`}
                           onClick={() => chooseTemplate(template)}
                         >
-                          {selected ? gt("Selected") : gt("Preview")}
+                          {selected ? gt`Selected` : gt`Preview`}
                         </Button>
                       </article>
                     );
@@ -479,7 +480,7 @@ export function BotTemplateDialog({
                       <summary className="cursor-pointer">
                         {file.path}{" "}
                         <span className="text-muted-foreground">
-                          ({gt("{bytes} B", { bytes: file.bytes })})
+                          ({gt`${file.bytes} B`})
                         </span>
                       </summary>
                       {file.path.toLowerCase().endsWith(".md") ? (
@@ -523,7 +524,7 @@ export function BotTemplateDialog({
                               <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
                                 <span className="font-medium">{task.title}</span>
                                 <span className="flex items-center gap-1.5 text-muted-foreground">
-                                  {scheduleLabel(task.schedule, undefined, undefined, messages)}
+                                  {scheduleLabel(task.schedule, timestampFormat, undefined, undefined, messages)}
                                   <Badge variant="outline" size="sm">
                                     <T>Paused</T>
                                   </Badge>
@@ -566,7 +567,7 @@ export function BotTemplateDialog({
             }
             onClick={() => void submit()}
           >
-            {saving ? gt("Creating…") : gt("Create bot")}
+            {saving ? gt`Creating…` : gt`Create bot`}
           </Button>
         </DialogFooter>
       </DialogPopup>

@@ -123,7 +123,7 @@ export function HighlightNoteMarkers({
             size="micro"
             variant="glass"
             aria-haspopup="dialog"
-            aria-label={gt("Open highlight notes ({count, number})", { count })}
+            aria-label={gt`Open highlight notes (${{ count }})`}
             onClick={(event) => onOpen(id, event.currentTarget)}
           >
             <StickyNoteIcon aria-hidden />

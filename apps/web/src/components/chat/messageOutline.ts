@@ -1,5 +1,4 @@
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { mSource, msg } from "gt-react";
 
 export interface MessageOutlineHeading {
   /** Position among the message's rendered headings, used as the jump target. */
@@ -54,7 +53,7 @@ export function readMarkdownOutline(markdownRoot: HTMLElement): readonly Message
   return outlineHeadingElements(markdownRoot).map((heading, index) => ({
     index,
     level: Number.parseInt(heading.tagName.slice(1), 10),
-    text: headingText(heading) || m(msg("Untitled section")),
+    text: headingText(heading) || mSource(msg("Untitled section")),
   }));
 }
 

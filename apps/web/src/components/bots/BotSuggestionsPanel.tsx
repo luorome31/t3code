@@ -21,7 +21,7 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { msg, T, useGT, useLocale, useMessages } from "gt-react";
+import { msg, T, useGT, useLocale, useMessages, type Msg } from "gt-react";
 import {
   ArrowRightIcon,
   ExternalLinkIcon,
@@ -86,11 +86,11 @@ import {
 
 const FILTER_OPTIONS: ReadonlyArray<BotSuggestionFilter> = ["new", "dismissed", "converted", "all"];
 
-const FILTER_LABELS: Record<BotSuggestionFilter, string> = {
-  all: msg("All", { $context: "bot suggestion filter" }),
-  new: msg("New", { $context: "bot suggestion status" }),
-  dismissed: msg("Dismissed", { $context: "bot suggestion status" }),
-  converted: msg("Converted", { $context: "bot suggestion status" }),
+const FILTER_LABELS: Record<BotSuggestionFilter, string | Msg> = {
+  all: msg({ context: "bot suggestion filter" })`All`,
+  new: msg({ context: "bot suggestion status" })`New`,
+  dismissed: msg({ context: "bot suggestion status" })`Dismissed`,
+  converted: msg({ context: "bot suggestion status" })`Converted`,
 };
 
 function suggestionDraftIssueText(
@@ -99,34 +99,34 @@ function suggestionDraftIssueText(
 ): string {
   switch (issue) {
     case "title_required":
-      return gt("Add a title.");
+      return gt`Add a title.`;
     case "title_too_long":
-      return gt("The title is too long.");
+      return gt`The title is too long.`;
     case "summary_too_long":
-      return gt("The summary is too long.");
+      return gt`The summary is too long.`;
     case "action_required":
-      return gt("Add a suggested action.");
+      return gt`Add a suggested action.`;
     case "action_too_long":
-      return gt("The suggested action is too long.");
+      return gt`The suggested action is too long.`;
     case "evidence_too_many":
-      return gt("Add at most 20 evidence entries.");
+      return gt`Add at most 20 evidence entries.`;
     case "evidence_label_required":
-      return gt("Add a label to each evidence entry.");
+      return gt`Add a label to each evidence entry.`;
     case "evidence_label_too_long":
-      return gt("An evidence label is too long.");
+      return gt`An evidence label is too long.`;
     case "evidence_url_too_long":
-      return gt("An evidence URL is too long.");
+      return gt`An evidence URL is too long.`;
   }
 }
 
 function convertIssueText(issue: BotSuggestionConvertIssue, gt: ReturnType<typeof useGT>): string {
   switch (issue) {
     case "title_required":
-      return gt("Add a title.");
+      return gt`Add a title.`;
     case "title_too_long":
-      return gt("The title is too long.");
+      return gt`The title is too long.`;
     case "body_too_long":
-      return gt("The body is too long.");
+      return gt`The body is too long.`;
   }
 }
 
@@ -199,9 +199,7 @@ export function BotSuggestionsPanel({
     ) {
       return;
     }
-    const message = `${gt('Dismiss "{title}"?', { title: suggestion.title })}\n${gt(
-      "Dismissed suggestions stay in history but leave the new list.",
-    )}`;
+    const message = `${gt`Dismiss "${suggestion.title}"?`}\n${gt`Dismissed suggestions stay in history but leave the new list.`}`;
     const confirmed = (await requestConfirmDialog(message)) ?? window.confirm(message);
     if (!confirmed) return;
     setBusyId(suggestion.id);
@@ -218,7 +216,7 @@ export function BotSuggestionsPanel({
       }
       return;
     }
-    setNotice(gt("Suggestion dismissed."));
+    setNotice(gt`Suggestion dismissed.`);
     setConvertResult(null);
   };
 
@@ -248,10 +246,10 @@ export function BotSuggestionsPanel({
     const created = result.value.suggestionIds.length;
     setNotice(
       created === 0
-        ? gt("Look around finished with no new suggestions.")
+        ? gt`Look around finished with no new suggestions.`
         : created === 1
-          ? gt("1 suggestion created.")
-          : gt("{count} suggestions created.", { count: created }),
+          ? gt`1 suggestion created.`
+          : gt`${created} suggestions created.`,
     );
   };
 
@@ -282,7 +280,7 @@ export function BotSuggestionsPanel({
             onClick={() => void triggerLookAround()}
           >
             <PlayIcon className="size-3" />
-            {runningLookAround ? gt("Looking around…") : gt("Look around")}
+            {runningLookAround ? gt`Looking around…` : gt`Look around`}
           </Button>
           <Button
             size="xs"
@@ -301,7 +299,7 @@ export function BotSuggestionsPanel({
       {suggestions.length > 0 || filter !== "new" ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <ToggleGroup
-            aria-label={gt("Suggestion status filter")}
+            aria-label={gt`Suggestion status filter`}
             value={[filter]}
             onValueChange={(values) => {
               const next = values[0] as BotSuggestionFilter | undefined;
@@ -327,8 +325,8 @@ export function BotSuggestionsPanel({
       ) : filtered.length === 0 ? (
         <p className="text-xs text-muted-foreground">
           {suggestions.length === 0
-            ? gt("No suggestions yet. Run look around or add one.")
-            : gt("No suggestions in this status.")}
+            ? gt`No suggestions yet. Run look around or add one.`
+            : gt`No suggestions in this status.`}
         </p>
       ) : (
         <div className="space-y-2">
@@ -360,9 +358,7 @@ export function BotSuggestionsPanel({
                         </span>
                       ) : null}
                       <span className="text-xs text-muted-foreground">
-                        {gt("Created {time}", {
-                          time: dateFormat.format(new Date(suggestion.createdAt)),
-                        })}
+                        {gt`Created ${dateFormat.format(new Date(suggestion.createdAt))}`}
                       </span>
                     </div>
                   </div>
@@ -455,7 +451,7 @@ export function BotSuggestionsPanel({
                               href={safeUrl}
                               target="_blank"
                               rel="noreferrer"
-                              aria-label={gt("Open evidence link")}
+                              aria-label={gt`Open evidence link`}
                               className="inline-flex items-center text-muted-foreground hover:text-foreground"
                             >
                               <ExternalLinkIcon className="size-3" />
@@ -486,18 +482,14 @@ export function BotSuggestionsPanel({
                     ) : null}
                     {suggestion.convertedAt ? (
                       <span>
-                        {gt("Converted {time}", {
-                          time: dateFormat.format(new Date(suggestion.convertedAt)),
-                        })}
+                        {gt`Converted ${dateFormat.format(new Date(suggestion.convertedAt))}`}
                       </span>
                     ) : null}
                   </div>
                 ) : null}
                 {suggestion.status === "dismissed" && suggestion.dismissedAt ? (
                   <p className="text-xs text-muted-foreground">
-                    {gt("Dismissed {time}", {
-                      time: dateFormat.format(new Date(suggestion.dismissedAt)),
-                    })}
+                    {gt`Dismissed ${dateFormat.format(new Date(suggestion.dismissedAt))}`}
                   </p>
                 ) : null}
               </article>
@@ -512,7 +504,7 @@ export function BotSuggestionsPanel({
               <T>Suggestion converted</T>
             </Badge>
             {convertResult.item ? (
-              <span>{gt("Created item: {title}", { title: convertResult.item.title })}</span>
+              <span>{gt`Created item: ${convertResult.item.title}`}</span>
             ) : null}
             {convertResult.threadId ? (
               <span>
@@ -667,7 +659,7 @@ function BotSuggestionDialog({
       );
       if (input === null) {
         setSaving(false);
-        setError(gt("Check the suggestion fields."));
+        setError(gt`Check the suggestion fields.`);
         return;
       }
       const result = await createSuggestion({ environmentId, input });
@@ -678,13 +670,13 @@ function BotSuggestionDialog({
         }
         return;
       }
-      onSaved(gt("Suggestion created."));
+      onSaved(gt`Suggestion created.`);
       return;
     }
     const input = botSuggestionUpdateInputFromDraft(suggestion.id, draft);
     if (input === null) {
       setSaving(false);
-      setError(gt("Check the suggestion fields."));
+      setError(gt`Check the suggestion fields.`);
       return;
     }
     const result = await updateSuggestion({ environmentId, input });
@@ -695,7 +687,7 @@ function BotSuggestionDialog({
       }
       return;
     }
-    onSaved(gt("Suggestion updated."));
+    onSaved(gt`Suggestion updated.`);
   };
 
   return (
@@ -703,7 +695,7 @@ function BotSuggestionDialog({
       <DialogPopup className="max-w-xl">
         <DialogHeader>
           <DialogTitle>
-            {suggestion === null ? gt("New suggestion") : gt("Edit suggestion")}
+            {suggestion === null ? gt`New suggestion` : gt`Edit suggestion`}
           </DialogTitle>
           <DialogDescription>
             <T>Suggestions capture follow-up ideas for this bot.</T>
@@ -711,38 +703,38 @@ function BotSuggestionDialog({
         </DialogHeader>
         <DialogPanel>
           <fieldset disabled={saving} className="min-w-0 space-y-3">
-            <BotFormField label={gt("Title")} htmlFor="bot-suggestion-title">
+            <BotFormField label={gt`Title`} htmlFor="bot-suggestion-title">
               <Input
                 id="bot-suggestion-title"
                 value={draft.title}
-                placeholder={gt("e.g. Investigate failing checks")}
+                placeholder={gt`e.g. Investigate failing checks`}
                 onChange={(event) =>
                   setDraft((current) => ({ ...current, title: event.target.value }))
                 }
               />
             </BotFormField>
-            <BotFormField label={gt("Summary")} htmlFor="bot-suggestion-summary">
+            <BotFormField label={gt`Summary`} htmlFor="bot-suggestion-summary">
               <Textarea
                 id="bot-suggestion-summary"
                 rows={3}
                 value={draft.summary}
-                placeholder={gt("Why does this matter?")}
+                placeholder={gt`Why does this matter?`}
                 onChange={(event) =>
                   setDraft((current) => ({ ...current, summary: event.target.value }))
                 }
               />
             </BotFormField>
-            <BotFormField label={gt("Suggested action")} htmlFor="bot-suggestion-action">
+            <BotFormField label={gt`Suggested action`} htmlFor="bot-suggestion-action">
               <Input
                 id="bot-suggestion-action"
                 value={draft.suggestedAction}
-                placeholder={gt("What should happen next?")}
+                placeholder={gt`What should happen next?`}
                 onChange={(event) =>
                   setDraft((current) => ({ ...current, suggestedAction: event.target.value }))
                 }
               />
             </BotFormField>
-            <BotFormField label={gt("Action kind")} htmlFor="bot-suggestion-action-kind">
+            <BotFormField label={gt`Action kind`} htmlFor="bot-suggestion-action-kind">
               <Select
                 value={draft.suggestedActionKind}
                 onValueChange={(value) =>
@@ -815,7 +807,7 @@ function BotSuggestionDialog({
                               })
                             }
                           >
-                            <SelectTrigger size="sm" aria-label={gt("Evidence kind")}>
+                            <SelectTrigger size="sm" aria-label={gt`Evidence kind`}>
                               <SelectValue>
                                 {messages(BOT_SUGGESTION_EVIDENCE_KIND_LABELS[evidence.kind])}
                               </SelectValue>
@@ -830,8 +822,8 @@ function BotSuggestionDialog({
                           </Select>
                           <Input
                             value={evidence.label}
-                            aria-label={gt("Evidence label")}
-                            placeholder={gt("Label")}
+                            aria-label={gt`Evidence label`}
+                            placeholder={gt`Label`}
                             onChange={(event) =>
                               updateEvidence(index, (current) => ({
                                 ...current,
@@ -841,8 +833,8 @@ function BotSuggestionDialog({
                           />
                           <Input
                             value={evidence.url}
-                            aria-label={gt("Evidence URL")}
-                            placeholder={gt("URL (optional)")}
+                            aria-label={gt`Evidence URL`}
+                            placeholder={gt`URL (optional)`}
                             onChange={(event) =>
                               updateEvidence(index, (current) => ({
                                 ...current,
@@ -887,10 +879,10 @@ function BotSuggestionDialog({
           </DialogClose>
           <Button size="sm" disabled={saving || !canSave} onClick={() => void submit()}>
             {saving
-              ? gt("Saving…")
+              ? gt`Saving…`
               : suggestion === null
-                ? gt("Create suggestion")
-                : gt("Save suggestion")}
+                ? gt`Create suggestion`
+                : gt`Save suggestion`}
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -948,7 +940,7 @@ function BotSuggestionConvertDialog({
     requestId.current = clientRequestId;
     const input = botSuggestionConvertInputFromDraft(suggestion.id, draft, clientRequestId);
     if (input === null) {
-      setError(gt("Check the conversion fields."));
+      setError(gt`Check the conversion fields.`);
       return;
     }
     setSaving(true);
@@ -980,7 +972,7 @@ function BotSuggestionConvertDialog({
                 <T>Convert to</T>
               </p>
               <ToggleGroup
-                aria-label={gt("Convert target")}
+                aria-label={gt`Convert target`}
                 value={[draft.target]}
                 onValueChange={(values) => {
                   const target = values[0];
@@ -999,7 +991,7 @@ function BotSuggestionConvertDialog({
             </div>
             {draft.target === "item" ? (
               <>
-                <BotFormField label={gt("Title")} htmlFor="bot-suggestion-convert-title">
+                <BotFormField label={gt`Title`} htmlFor="bot-suggestion-convert-title">
                   <Input
                     id="bot-suggestion-convert-title"
                     value={draft.title}
@@ -1008,7 +1000,7 @@ function BotSuggestionConvertDialog({
                     }
                   />
                 </BotFormField>
-                <BotFormField label={gt("Body")} htmlFor="bot-suggestion-convert-body">
+                <BotFormField label={gt`Body`} htmlFor="bot-suggestion-convert-body">
                   <Textarea
                     id="bot-suggestion-convert-body"
                     rows={4}
@@ -1039,10 +1031,10 @@ function BotSuggestionConvertDialog({
           </DialogClose>
           <Button size="sm" disabled={saving || !canConvert} onClick={() => void submit()}>
             {saving
-              ? gt("Converting…")
+              ? gt`Converting…`
               : draft.target === "item"
-                ? gt("Convert to item")
-                : gt("Convert to thread")}
+                ? gt`Convert to item`
+                : gt`Convert to thread`}
           </Button>
         </DialogFooter>
       </DialogPopup>

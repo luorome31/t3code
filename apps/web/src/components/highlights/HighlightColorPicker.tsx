@@ -31,7 +31,7 @@ export function HighlightColorPicker({
     <div
       className={cn("flex items-center gap-1.5", wrap && "flex-wrap")}
       role="group"
-      aria-label={ariaLabel ?? gt("Highlight color")}
+      aria-label={ariaLabel ?? gt`Highlight color`}
     >
       {HIGHLIGHT_COLORS.map((color) => {
         const label = m(color.label);

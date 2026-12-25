@@ -2,28 +2,75 @@ import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContext
 import type { OrchestrationV2Question } from "@t3tools/contracts";
 import type { ChatMessage } from "../../types";
 import * as DateTime from "effect/DateTime";
-import type { Nodes } from "mdast";
-import { unified } from "unified";
-import remarkParse from "remark-parse";
-import remarkGfm from "remark-gfm";
+function stripHtml(text: string): string {
+  return text
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<[^>]+>/g, "");
+}
 
-const parser = unified().use(remarkParse).use(remarkGfm).freeze();
+function stripInlineMarkdown(text: string): string {
+  return text
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/(\*\*|__)(.*?)\1/g, "$2")
+    .replace(/(\*|_)(.*?)\1/g, "$2")
+    .replace(/~~(.*?)~~/g, "$1")
+    .replace(/\\([\\`*_{}\[\]()#+\-.!>])/g, "$1");
+}
 
-function previewText(node: Nodes): string {
-  if (node.type === "html") return "";
-  if (node.type === "break") return "\n";
-  if ("value" in node) return node.value;
-  if (node.type === "image" || node.type === "imageReference") return node.alt ?? "";
-  if (!("children" in node)) return "";
-  return node.children
-    .map(previewText)
-    .join(node.type === "root" || node.type === "list" || node.type === "listItem" ? "\n" : "");
+/** Plain preview text of a Markdown question, without its HTML or formatting markers. */
+function previewText(markdown: string): string {
+  const blocks: string[] = [];
+  let paragraph: string[] = [];
+  let fence: string | null = null;
+  const flush = () => {
+    if (paragraph.length > 0) {
+      blocks.push(paragraph.join("\n"));
+      paragraph = [];
+    }
+  };
+  for (const rawLine of stripHtml(markdown).replace(/\r\n?/g, "\n").split("\n")) {
+    const line = rawLine.trim();
+    if (fence !== null) {
+      if (line.startsWith(fence)) {
+        fence = null;
+        flush();
+      } else {
+        paragraph.push(rawLine);
+      }
+      continue;
+    }
+    if (line.length === 0) {
+      flush();
+      continue;
+    }
+    const fenceMatch = /^(```+|~~~+)/.exec(line);
+    if (fenceMatch !== null) {
+      flush();
+      fence = fenceMatch[1]!;
+      continue;
+    }
+    if (/^([-*_])\1{2,}$/.test(line)) continue;
+    const cleaned = stripInlineMarkdown(
+      line
+        .replace(/^#{1,6}\s+/, "")
+        .replace(/^>\s?/, "")
+        .replace(/^([-*+]|\d+[.)])\s+/, "")
+        .replace(/^\|/, "")
+        .replace(/\|$/, ""),
+    ).trim();
+    if (cleaned.length > 0) paragraph.push(cleaned);
+  }
+  flush();
+  return blocks.join("\n").trim();
 }
 
 export function questionPreview(question: Pick<OrchestrationV2Question, "text" | "attachments">) {
   const text = isAttachmentOnlyBootstrapPrompt(question.text)
     ? ""
-    : previewText(parser.parse(question.text)).trim();
+    : previewText(question.text);
   return (
     text || question.attachments.map((attachment) => attachment.name).join(", ") || "User input"
   );

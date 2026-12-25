@@ -6,7 +6,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import type { OtlpEndpointSource } from "@t3tools/contracts";
+import type { OtlpEndpointSource, ServerTelemetryStatus } from "@t3tools/contracts/server";
+import {
+  DEFAULT_TELEMETRY_TIER,
+  isTelemetryTier,
+  type TelemetryTier,
+} from "@t3tools/contracts/settings";
 
 import { OtlpHeadersFromString, OtlpProtocol, type SignalExport } from "./observability.ts";
 
@@ -91,6 +96,7 @@ const resourceAttributes = Config.Record(
   Schema.StringFromUriComponent,
   Schema.StringFromUriComponent,
   RESOURCE_ATTRIBUTES,
+  { trim: true },
 ).pipe(
   Config.map((value): ResourceAttributes => ({ value })),
   Config.orElse(() =>
@@ -318,13 +324,97 @@ export const load: Effect.Effect<OtelEnvironment> = Config.all({
   Effect.orDie,
 );
 
-export const isProductTelemetryEnabled = (env: Readonly<Record<string, string | undefined>>) =>
-  env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING !== "1" &&
-  T3CODE_TRUE.includes(env.T3CODE_TELEMETRY_ENABLED?.trim().toLowerCase() ?? "") &&
-  !T3CODE_TRUE.includes(env.DO_NOT_TRACK?.trim().toLowerCase() ?? "");
+// Variables CI services set on their runners. `CI=false` or `CI=0` means not CI.
+const CI_VARIABLES = [
+  "CI",
+  "GITHUB_ACTIONS",
+  "GITLAB_CI",
+  "CIRCLECI",
+  "TRAVIS",
+  "BUILDKITE",
+  "JENKINS_URL",
+  "TEAMCITY_VERSION",
+  "TF_BUILD",
+  "BITBUCKET_BUILD_NUMBER",
+  "CODEBUILD_BUILD_ID",
+  "DRONE",
+  "APPVEYOR",
+] as const;
 
-export const isRelayTracingEnabled = (env: Readonly<Record<string, string | undefined>>) =>
-  isProductTelemetryEnabled(env) &&
+/** CI runs are not installs, so telemetry is off there unless a T3 Code variable says otherwise. */
+const isCiEnvironment = (env: Readonly<Record<string, string | undefined>>) =>
+  CI_VARIABLES.some((name) => {
+    const value = env[name]?.trim().toLowerCase();
+    return value !== undefined && value !== "" && value !== "false" && value !== "0";
+  });
+
+/**
+ * The tier a host runs at and what locks it. Precedence: managed policy, `DO_NOT_TRACK`,
+ * `T3CODE_TELEMETRY_ENABLED=false`, `T3CODE_TELEMETRY_TIER`, `T3CODE_TELEMETRY_ENABLED=true`,
+ * CI detection, then the saved choice. An opt-out always wins over an opt-in.
+ */
+export function resolveTelemetryStatus(input: {
+  readonly env: Readonly<Record<string, string | undefined>>;
+  /** The saved choice. Pass `off` when it exists but cannot be read. */
+  readonly configuredTier?: TelemetryTier | undefined;
+  /** Set when a managed policy denies telemetry; the organization's name, which can be empty. */
+  readonly deniedByPolicy?: string | undefined;
+}): ServerTelemetryStatus {
+  const configuredTier = input.configuredTier ?? DEFAULT_TELEMETRY_TIER;
+  const read = (name: string) => input.env[name]?.trim().toLowerCase() ?? "";
+  const locked = (
+    effectiveTier: TelemetryTier,
+    lockDetail: string,
+    lockedBy: ServerTelemetryStatus["lockedBy"] = "environment",
+  ): ServerTelemetryStatus => ({
+    effectiveTier,
+    configuredTier,
+    lockedBy,
+    ...(lockDetail === "" ? {} : { lockDetail }),
+  });
+
+  if (input.deniedByPolicy !== undefined) {
+    return locked("off", input.deniedByPolicy.trim(), "managed_policy");
+  }
+  if (T3CODE_TRUE.includes(read("DO_NOT_TRACK"))) return locked("off", "DO_NOT_TRACK");
+  const enabled = read("T3CODE_TELEMETRY_ENABLED");
+  if (T3CODE_FALSE.includes(enabled)) return locked("off", "T3CODE_TELEMETRY_ENABLED");
+  const tier = read("T3CODE_TELEMETRY_TIER");
+  // A value we cannot read may be an opt-out, so it never turns telemetry on.
+  if (tier !== "") return locked(isTelemetryTier(tier) ? tier : "off", "T3CODE_TELEMETRY_TIER");
+  if (T3CODE_TRUE.includes(enabled)) {
+    return locked(
+      configuredTier === "off" ? "minimal" : configuredTier,
+      "T3CODE_TELEMETRY_ENABLED",
+    );
+  }
+  if (isCiEnvironment(input.env)) return locked("off", "CI");
+  return { effectiveTier: configuredTier, configuredTier };
+}
+
+/** Product telemetry is opt-in: it requires an explicit T3 Code telemetry opt-in. */
+export const isProductTelemetryEnabled = (
+  env: Readonly<Record<string, string | undefined>>,
+  telemetry?: Omit<Parameters<typeof resolveTelemetryStatus>[0], "env">,
+): boolean => {
+  if (env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING === "1") return false;
+  const enabled = env.T3CODE_TELEMETRY_ENABLED?.trim().toLowerCase() ?? "";
+  if (!T3CODE_TRUE.includes(enabled)) return false;
+  return (
+    resolveTelemetryStatus({
+      env,
+      ...telemetry,
+      configuredTier: telemetry?.configuredTier ?? "off",
+    }).effectiveTier !== "off"
+  );
+};
+
+/** Relay traces follow explicit telemetry consent, and the OTel SDK kill switches also stop them. */
+export const isRelayTracingEnabled = (
+  env: Readonly<Record<string, string | undefined>>,
+  telemetry?: Omit<Parameters<typeof resolveTelemetryStatus>[0], "env">,
+) =>
+  isProductTelemetryEnabled(env, telemetry) &&
   Config.all(sdkFlags).pipe(
     Effect.map(({ t3, spec }) => !(t3.value ?? spec.value ?? false)),
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))),
@@ -374,7 +464,9 @@ export const resolveSignalEndpoint = (
       // the desktop's own.
       const url = blankAsUnset(fallback.bootstrapUrl) ?? settingsUrl;
       if (url === undefined) return undefined;
-      return { url, export: t3.export, source: url === settingsUrl ? "settings" : "bootstrap" };
+      if (url !== settingsUrl) return { url, export: t3.export, source: "bootstrap" };
+      // A saved endpoint is not the operator's, so it does not get their T3CODE_OTLP_HEADERS.
+      return { url, export: { ...t3.export, headers: undefined }, source: "settings" };
     },
   });
 };

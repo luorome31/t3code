@@ -51,7 +51,7 @@ import {
   type ScheduledTask,
   type ThreadId,
 } from "@t3tools/contracts";
-import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
+import { msg, T, useGT, useLocale, useMessages, type Msg } from "gt-react-native";
 import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -71,56 +71,56 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 import { SettingsSection } from "./components/SettingsSection";
 import { precheckConfigSummary, precheckResultLabel } from "./scheduledTaskPresentation";
 
-const ITEM_STATUS_LABELS: Record<BotItemStatus, string> = {
-  open: msg("Planned", { $context: "bot item status" }),
-  in_progress: msg("In progress", { $context: "bot item status" }),
-  waiting: msg("Waiting", { $context: "bot item status" }),
-  needs_you: msg("Needs you", { $context: "bot item status" }),
-  done: msg("Done", { $context: "bot item status" }),
-  closed: msg("Closed", { $context: "bot item status" }),
+const ITEM_STATUS_LABELS: Record<BotItemStatus, string | Msg> = {
+  open: msg({ context: "bot item status" })`Planned`,
+  in_progress: msg({ context: "bot item status" })`In progress`,
+  waiting: msg({ context: "bot item status" })`Waiting`,
+  needs_you: msg({ context: "bot item status" })`Needs you`,
+  done: msg({ context: "bot item status" })`Done`,
+  closed: msg({ context: "bot item status" })`Closed`,
 };
 
-const ITEM_ASSIGNEE_LABELS: Record<BotItem["assignee"], string> = {
-  bot: msg("Bot", { $context: "bot item assignee" }),
-  user: msg("You", { $context: "bot item assignee" }),
+const ITEM_ASSIGNEE_LABELS: Record<BotItem["assignee"], string | Msg> = {
+  bot: msg({ context: "bot item assignee" })`Bot`,
+  user: msg({ context: "bot item assignee" })`You`,
 };
 
-const RUN_SOURCE_LABELS: Record<BotRunSourceKind, string> = {
-  manual: msg("Manual", { $context: "bot run source" }),
-  automation: msg("Automation", { $context: "bot run source" }),
-  mention: msg("Mention", { $context: "bot run source" }),
-  handoff: msg("Handoff", { $context: "bot run source" }),
+const RUN_SOURCE_LABELS: Record<BotRunSourceKind, string | Msg> = {
+  manual: msg({ context: "bot run source" })`Manual`,
+  automation: msg({ context: "bot run source" })`Automation`,
+  mention: msg({ context: "bot run source" })`Mention`,
+  handoff: msg({ context: "bot run source" })`Handoff`,
 };
 
-const RUN_STATUS_LABELS: Record<BotRunStatus, string> = {
-  queued: msg("Queued", { $context: "bot run status" }),
-  running: msg("Running", { $context: "bot run status" }),
-  needs_you: msg("Needs you", { $context: "bot run status" }),
-  waiting: msg("Waiting", { $context: "bot run status" }),
-  succeeded: msg("Succeeded", { $context: "bot run status" }),
-  failed: msg("Failed", { $context: "bot run status" }),
-  skipped: msg("Skipped", { $context: "bot run status" }),
-  cancelled: msg("Cancelled", { $context: "bot run status" }),
+const RUN_STATUS_LABELS: Record<BotRunStatus, string | Msg> = {
+  queued: msg({ context: "bot run status" })`Queued`,
+  running: msg({ context: "bot run status" })`Running`,
+  needs_you: msg({ context: "bot run status" })`Needs you`,
+  waiting: msg({ context: "bot run status" })`Waiting`,
+  succeeded: msg({ context: "bot run status" })`Succeeded`,
+  failed: msg({ context: "bot run status" })`Failed`,
+  skipped: msg({ context: "bot run status" })`Skipped`,
+  cancelled: msg({ context: "bot run status" })`Cancelled`,
 };
 
-const TASK_STATUS_LABELS: Record<ScheduledTask["lastRunStatus"], string> = {
-  never: msg("Never run", { $context: "bot automation status" }),
-  running: msg("Running", { $context: "bot automation status" }),
-  succeeded: msg("Succeeded", { $context: "bot automation status" }),
-  failed: msg("Failed", { $context: "bot automation status" }),
-  skipped: msg("Skipped", { $context: "bot automation status" }),
+const TASK_STATUS_LABELS: Record<ScheduledTask["lastRunStatus"], string | Msg> = {
+  never: msg({ context: "bot automation status" })`Never run`,
+  running: msg({ context: "bot automation status" })`Running`,
+  succeeded: msg({ context: "bot automation status" })`Succeeded`,
+  failed: msg({ context: "bot automation status" })`Failed`,
+  skipped: msg({ context: "bot automation status" })`Skipped`,
 };
 
-const RUN_AUTOMATION_KIND_LABELS: Record<BotRunAutomationKind, string> = {
-  look_around: msg("Look around", { $context: "bot automation kind" }),
-  memory_upkeep: msg("Memory upkeep", { $context: "bot automation kind" }),
+const RUN_AUTOMATION_KIND_LABELS: Record<BotRunAutomationKind, string | Msg> = {
+  look_around: msg({ context: "bot automation kind" })`Look around`,
+  memory_upkeep: msg({ context: "bot automation kind" })`Memory upkeep`,
 };
 
-const ACTIVE_LABEL = msg("Active", { $context: "bot run state" });
+const ACTIVE_LABEL = msg({ context: "bot run state" })`Active`;
 
-const FOLLOW_UP_LABELS: Record<BotFollowUpPolicy, string> = {
-  queue: msg("Queue", { $context: "bot busy follow-up policy" }),
-  steer: msg("Steer", { $context: "bot busy follow-up policy" }),
+const FOLLOW_UP_LABELS: Record<BotFollowUpPolicy, string | Msg> = {
+  queue: msg({ context: "bot busy follow-up policy" })`Queue`,
+  steer: msg({ context: "bot busy follow-up policy" })`Steer`,
 };
 
 const CREATE_STATUS_OPTIONS: ReadonlyArray<BotItemStatus> = [
@@ -134,10 +134,10 @@ type BotItemFilter = "active" | "planned" | "closed";
 
 const ITEM_FILTERS: ReadonlyArray<BotItemFilter> = ["active", "planned", "closed"];
 
-const ITEM_FILTER_LABELS: Record<BotItemFilter, string> = {
-  active: msg("Active", { $context: "bot items filter" }),
-  planned: msg("Planned", { $context: "bot items filter" }),
-  closed: msg("Closed", { $context: "bot items filter" }),
+const ITEM_FILTER_LABELS: Record<BotItemFilter, string | Msg> = {
+  active: msg({ context: "bot items filter" })`Active`,
+  planned: msg({ context: "bot items filter" })`Planned`,
+  closed: msg({ context: "bot items filter" })`Closed`,
 };
 
 type BotTimelineFilter = "all" | "decisions" | "files" | "handoffs";
@@ -149,26 +149,26 @@ const TIMELINE_FILTERS: ReadonlyArray<BotTimelineFilter> = [
   "handoffs",
 ];
 
-const TIMELINE_FILTER_LABELS: Record<BotTimelineFilter, string> = {
-  all: msg("All", { $context: "bot decision timeline filter" }),
-  decisions: msg("Decisions", { $context: "bot decision timeline filter" }),
-  files: msg("Memory & soul", { $context: "bot decision timeline filter" }),
-  handoffs: msg("Handoffs", { $context: "bot decision timeline filter" }),
+const TIMELINE_FILTER_LABELS: Record<BotTimelineFilter, string | Msg> = {
+  all: msg({ context: "bot decision timeline filter" })`All`,
+  decisions: msg({ context: "bot decision timeline filter" })`Decisions`,
+  files: msg({ context: "bot decision timeline filter" })`Memory & soul`,
+  handoffs: msg({ context: "bot decision timeline filter" })`Handoffs`,
 };
 
-const TIMELINE_REVISION_SOURCE_LABELS: Record<string, string> = {
-  agent: msg("Bot", { $context: "bot revision source" }),
-  bot: msg("Bot", { $context: "bot revision source" }),
-  upkeep: msg("Upkeep", { $context: "bot revision source" }),
-  user: msg("You", { $context: "bot revision source" }),
-  import: msg("Import", { $context: "bot revision source" }),
-  template: msg("Template", { $context: "bot revision source" }),
+const TIMELINE_REVISION_SOURCE_LABELS: Record<string, string | Msg> = {
+  agent: msg({ context: "bot revision source" })`Bot`,
+  bot: msg({ context: "bot revision source" })`Bot`,
+  upkeep: msg({ context: "bot revision source" })`Upkeep`,
+  user: msg({ context: "bot revision source" })`You`,
+  import: msg({ context: "bot revision source" })`Import`,
+  template: msg({ context: "bot revision source" })`Template`,
 };
 
-const TIMELINE_HANDOFF_STATUS_LABELS: Record<string, string> = {
-  delivered: msg("Delivered", { $context: "bot handoff status" }),
-  queued: msg("Queued", { $context: "bot handoff status" }),
-  failed: msg("Failed", { $context: "bot handoff status" }),
+const TIMELINE_HANDOFF_STATUS_LABELS: Record<string, string | Msg> = {
+  delivered: msg({ context: "bot handoff status" })`Delivered`,
+  queued: msg({ context: "bot handoff status" })`Queued`,
+  failed: msg({ context: "bot handoff status" })`Failed`,
 };
 
 function matchesTimelineFilter(
@@ -304,7 +304,7 @@ export function BotItemsSection({
   const changeStatus = (item: BotItem, status: BotItemStatus) => {
     const input = botItemStatusChangeInput(item, status);
     if (input === null) {
-      setError(gt("Explain what this item is waiting for."));
+      setError(gt`Explain what this item is waiting for.`);
       return;
     }
     void upsert({ ...input, clientRequestId: uuidv4() }, `item:${item.id}`);
@@ -314,11 +314,11 @@ export function BotItemsSection({
     const trimmedTitle = title.trim();
     const reason = waitingReason.trim();
     if (trimmedTitle.length === 0) {
-      setError(gt("Add a title."));
+      setError(gt`Add a title.`);
       return;
     }
     if (isWaitingStatus(createStatus) && reason.length === 0) {
-      setError(gt("Explain what this item is waiting for."));
+      setError(gt`Explain what this item is waiting for.`);
       return;
     }
     if (requestRef.current === null) {
@@ -416,7 +416,7 @@ export function BotItemsSection({
     for (const question of questions) {
       const value = (draftAnswers[question.id] ?? "").trim();
       if (value.length === 0) {
-        setError(gt("Answer all required questions before submitting."));
+        setError(gt`Answer all required questions before submitting.`);
         return;
       }
       answers[question.id] = value;
@@ -491,9 +491,9 @@ export function BotItemsSection({
   const removeItem = (item: BotItem) => {
     if (!guard()) return;
     Dialog.confirm({
-      title: gt('Delete "{title}"?', { title: item.title }),
-      message: gt("This cannot be undone."),
-      confirmText: gt("Delete"),
+      title: gt`Delete "${item.title}"?`,
+      message: gt`This cannot be undone.`,
+      confirmText: gt`Delete`,
       destructive: true,
       onConfirm: () => {
         void (async () => {
@@ -518,7 +518,7 @@ export function BotItemsSection({
 
   if (selectedItemId !== null) {
     const selectedItem = items.find((entry) => entry.id === selectedItemId) ?? null;
-    const backLabel = `← ${gt("Home · {name}", { name: bot?.name ?? gt("Bot") })}`;
+    const backLabel = `← ${gt`Home · ${bot?.name ?? m(msg("Bot"))}`}`;
 
     if (!selectedItem) {
       return (
@@ -529,10 +529,10 @@ export function BotItemsSection({
             </View>
             <Text className="text-sm text-foreground-muted">
               {itemsQuery.data !== null
-                ? gt("This item is no longer available.")
-                : gt("Loading item…")}
+                ? gt`This item is no longer available.`
+                : gt`Loading item…`}
             </Text>
-            <Button size="compact" label={gt("Back to Home")} onPress={onCloseItem} />
+            <Button size="compact" label={gt`Back to Home`} onPress={onCloseItem} />
           </View>
         </SettingsSection>
       );
@@ -549,8 +549,8 @@ export function BotItemsSection({
       !canReply || hasLiveRequest || hasStaleRequest ? [] : botItemSuggestedReplies(selectedItem);
     const replyPlaceholder =
       selectedItem.status === "needs_you" || selectedItem.status === "waiting"
-        ? gt("Reply in your own words…")
-        : gt("Send a follow-up to this item…");
+        ? gt`Reply in your own words…`
+        : gt`Send a follow-up to this item…`;
     const handoffTargets = hasLiveRequest ? [] : botItemHandoffTargets(selectedItem);
     const effectiveProjectId =
       (selectedItem.sourceThreadId
@@ -601,7 +601,7 @@ export function BotItemsSection({
               {queuedTargetBot ? (
                 <View className="rounded-full bg-subtle px-2.5 py-1">
                   <Text className="text-xs text-foreground-secondary">
-                    {gt("Queued → {target}", { target: queuedTargetBot })}
+                    {gt`Queued → ${queuedTargetBot}`}
                   </Text>
                 </View>
               ) : null}
@@ -611,16 +611,14 @@ export function BotItemsSection({
             ) : null}
             {queuedTargetBot ? (
               <Notice
-                message={gt("Handoff queued for {name} once the active run finishes.", {
-                  name: queuedTargetBot,
-                })}
+                message={gt`Handoff queued for ${queuedTargetBot} once the active run finishes.`}
               />
             ) : null}
             <View className="flex-row flex-wrap gap-2">
               {selectedItem.workerThreadId ? (
                 <Button
                   size="compact"
-                  label={gt("Worker · Diff")}
+                  label={gt`Worker · Diff`}
                   disabled={busy || busyKey !== null}
                   onPress={() => openThread(selectedItem.workerThreadId!)}
                 />
@@ -629,7 +627,7 @@ export function BotItemsSection({
               selectedItem.sourceThreadId !== selectedItem.workerThreadId ? (
                 <Button
                   size="compact"
-                  label={gt("Source thread")}
+                  label={gt`Source thread`}
                   disabled={busy || busyKey !== null}
                   onPress={() => openThread(selectedItem.sourceThreadId!)}
                 />
@@ -637,7 +635,7 @@ export function BotItemsSection({
               {!selectedItem.workerThreadId && !selectedItem.sourceThreadId && targetThreadId ? (
                 <Button
                   size="compact"
-                  label={gt("View thread")}
+                  label={gt`View thread`}
                   disabled={busy || busyKey !== null}
                   onPress={() => openThread(targetThreadId)}
                 />
@@ -645,7 +643,7 @@ export function BotItemsSection({
               {terminal ? (
                 <Button
                   size="compact"
-                  label={gt("Reopen")}
+                  label={gt`Reopen`}
                   disabled={!canOperate || busy || busyKey !== null}
                   onPress={() => changeStatus(selectedItem, "open")}
                 />
@@ -654,14 +652,14 @@ export function BotItemsSection({
                   {selectedItem.status === "open" && !hasLiveRequest ? (
                     <Button
                       size="compact"
-                      label={gt("Start")}
+                      label={gt`Start`}
                       disabled={!canOperate || busy || busyKey !== null}
                       onPress={() => changeStatus(selectedItem, "in_progress")}
                     />
                   ) : null}
                   <Button
                     size="compact"
-                    label={gt("Close item")}
+                    label={gt`Close item`}
                     disabled={!canOperate || busy || busyKey !== null}
                     onPress={() => changeStatus(selectedItem, "closed")}
                   />
@@ -669,7 +667,7 @@ export function BotItemsSection({
                     <Button
                       key={to}
                       size="compact"
-                      label={to === "user" ? gt("Hand off to user") : gt("Hand off to bot")}
+                      label={to === "user" ? gt`Hand off to user` : gt`Hand off to bot`}
                       disabled={!canOperate || busy || busyKey !== null}
                       onPress={() => void handoff(selectedItem, to)}
                     />
@@ -678,7 +676,7 @@ export function BotItemsSection({
                     <Button
                       key={`bot:${targetBot.id}`}
                       size="compact"
-                      label={gt("Hand off to {name}", { name: targetBot.name })}
+                      label={gt`Hand off to ${targetBot.name}`}
                       disabled={!canOperate || busy || busyKey !== null}
                       onPress={() => void handoff(selectedItem, "bot", targetBot.id)}
                     />
@@ -688,7 +686,7 @@ export function BotItemsSection({
               <Button
                 size="compact"
                 tone="danger"
-                label={gt("Delete")}
+                label={gt`Delete`}
                 disabled={!canOperate || busy || busyKey !== null}
                 onPress={() => removeItem(selectedItem)}
               />
@@ -696,7 +694,7 @@ export function BotItemsSection({
           </View>
         </SettingsSection>
 
-        <SettingsSection title={gt("Activity & decisions")}>
+        <SettingsSection title={gt`Activity & decisions`}>
           {timeline.map((entry, index) => {
             const parsedDate = new Date(entry.timestamp);
             const timestamp = Number.isNaN(parsedDate.getTime())
@@ -724,7 +722,7 @@ export function BotItemsSection({
                   <View className="self-start pt-0.5">
                     <Button
                       size="compact"
-                      label={gt("View thread")}
+                      label={gt`View thread`}
                       disabled={busy || busyKey !== null}
                       onPress={() => openThread(entry.threadId!)}
                     />
@@ -736,7 +734,7 @@ export function BotItemsSection({
         </SettingsSection>
 
         {hasLiveRequest ? (
-          <SettingsSection title={gt("Needs your response")}>
+          <SettingsSection title={gt`Needs your response`}>
             <View className="gap-2.5 px-4 py-3">
               {selectedItem.requestPrompt ? (
                 <Text className="text-sm text-foreground">{selectedItem.requestPrompt}</Text>
@@ -747,12 +745,10 @@ export function BotItemsSection({
                 <>
                   {selectedItem.approvalSupportsFeedback === true ? (
                     <AppTextInput
-                      accessibilityLabel={gt("Decline feedback for {title}", {
-                        title: selectedItem.title,
-                      })}
+                      accessibilityLabel={gt`Decline feedback for ${selectedItem.title}`}
                       value={itemDeclineFeedback}
                       editable={canOperate && !busy && busyKey === null}
-                      placeholder={gt("Optional feedback if declining…")}
+                      placeholder={gt`Optional feedback if declining…`}
                       onChangeText={(value) =>
                         setDeclineFeedback((current) => ({ ...current, [selectedItem.id]: value }))
                       }
@@ -808,12 +804,10 @@ export function BotItemsSection({
                           </View>
                         ) : null}
                         <AppTextInput
-                          accessibilityLabel={gt("Answer for {question}", {
-                            question: question.header || question.question,
-                          })}
+                          accessibilityLabel={gt`Answer for ${question.header || question.question}`}
                           value={value}
                           editable={canOperate && !busy && busyKey === null}
-                          placeholder={gt("Enter your answer…")}
+                          placeholder={gt`Enter your answer…`}
                           onChangeText={(next) =>
                             setUserInputDrafts((current) => ({
                               ...current,
@@ -830,7 +824,7 @@ export function BotItemsSection({
                   <Button
                     size="compact"
                     tone="primary"
-                    label={gt("Submit answers")}
+                    label={gt`Submit answers`}
                     disabled={!canOperate || busy || busyKey !== null}
                     onPress={() => void replyUserInput(selectedItem)}
                   />
@@ -842,14 +836,12 @@ export function BotItemsSection({
 
         {hasStaleRequest ? (
           <Notice
-            message={gt(
-              "This runtime request is no longer active. Open the thread or resume to continue.",
-            )}
+            message={gt`This runtime request is no longer active. Open the thread or resume to continue.`}
           />
         ) : null}
 
         {suggestedReplies.length > 0 ? (
-          <SettingsSection title={gt("Suggested replies")}>
+          <SettingsSection title={gt`Suggested replies`}>
             <View className="flex-row flex-wrap gap-2 px-4 py-3">
               {suggestedReplies.map((replyText) => (
                 <Button
@@ -865,10 +857,10 @@ export function BotItemsSection({
         ) : null}
 
         {canReply && !hasLiveRequest ? (
-          <SettingsSection title={gt("Reply")}>
+          <SettingsSection title={gt`Reply`}>
             <View className="gap-2.5 px-4 py-3">
               <AppTextInput
-                accessibilityLabel={gt("Reply to item")}
+                accessibilityLabel={gt`Reply to item`}
                 value={itemReplyDraft}
                 editable={canOperate && !busy && busyKey === null}
                 placeholder={replyPlaceholder}
@@ -881,7 +873,7 @@ export function BotItemsSection({
               (selectedItem.status === "waiting" || selectedItem.status === "needs_you") ? (
                 <Button
                   size="compact"
-                  label={gt("Resume")}
+                  label={gt`Resume`}
                   disabled={!canOperate || busy || busyKey !== null}
                   onPress={() => void resume(selectedItem)}
                 />
@@ -889,7 +881,7 @@ export function BotItemsSection({
                 <Button
                   size="compact"
                   tone="primary"
-                  label={gt("Send")}
+                  label={gt`Send`}
                   disabled={
                     !canOperate || busy || busyKey !== null || itemReplyDraft.trim().length === 0
                   }
@@ -910,7 +902,7 @@ export function BotItemsSection({
     const updatedLabel = Number.isNaN(parsedDate.getTime())
       ? item.updatedAt
       : dateFormat.format(parsedDate);
-    const subtitle = `${item.workerThreadId ? gt("Worker") : m(ITEM_ASSIGNEE_LABELS[item.assignee])} · ${updatedLabel}`;
+    const subtitle = `${item.workerThreadId ? gt`Worker` : m(ITEM_ASSIGNEE_LABELS[item.assignee])} · ${updatedLabel}`;
     return (
       <View key={item.id} className={index === 0 ? undefined : "border-t border-border-subtle"}>
         <ListRow
@@ -931,9 +923,9 @@ export function BotItemsSection({
     readonly title: string;
     readonly items: ReadonlyArray<BotItem>;
   }> = [
-    { key: "needs_you", title: gt("Needs you"), items: sections.needsYou },
-    { key: "in_progress", title: gt("In progress"), items: sections.inProgress },
-    { key: "waiting", title: gt("Waiting"), items: sections.waiting },
+    { key: "needs_you", title: gt`Needs you`, items: sections.needsYou },
+    { key: "in_progress", title: gt`In progress`, items: sections.inProgress },
+    { key: "waiting", title: gt`Waiting`, items: sections.waiting },
   ].filter((bucket) => bucket.items.length > 0);
 
   const visibleBuckets: ReadonlyArray<{
@@ -945,10 +937,10 @@ export function BotItemsSection({
       ? activeBuckets
       : itemFilter === "planned"
         ? sections.planned.length > 0
-          ? [{ key: "planned", title: gt("Planned"), items: sections.planned }]
+          ? [{ key: "planned", title: gt`Planned`, items: sections.planned }]
           : []
         : sections.closed.length > 0
-          ? [{ key: "closed", title: gt("Closed"), items: sections.closed }]
+          ? [{ key: "closed", title: gt`Closed`, items: sections.closed }]
           : [];
 
   const filterCount = (filter: BotItemFilter) =>
@@ -960,14 +952,14 @@ export function BotItemsSection({
 
   const emptyMessage =
     itemFilter === "active"
-      ? gt("No active items right now.")
+      ? gt`No active items right now.`
       : itemFilter === "planned"
-        ? gt("No planned items.")
-        : gt("No closed items.");
+        ? gt`No planned items.`
+        : gt`No closed items.`;
 
   return (
     <>
-      <SettingsSection title={gt("Items")}>
+      <SettingsSection title={gt`Items`}>
         <View className="px-4 py-3">
           <SegmentedControl
             variant="card"
@@ -1001,26 +993,26 @@ export function BotItemsSection({
             </SettingsSection>
           ))
         : null}
-      <SettingsSection title={gt("New item")}>
+      <SettingsSection title={gt`New item`}>
         <View className="gap-2 px-4 py-3">
           <Text className="text-sm text-foreground-muted">
             <T>Title</T>
           </Text>
           <AppTextInput
-            accessibilityLabel={gt("Item title")}
+            accessibilityLabel={gt`Item title`}
             value={title}
             editable={canOperate && busyKey === null}
             onChangeText={(value) => {
               requestRef.current = null;
               setTitle(value);
             }}
-            placeholder={gt("e.g. Review failing CI")}
+            placeholder={gt`e.g. Review failing CI`}
           />
           <Text className="text-sm text-foreground-muted">
             <T>Notes</T>
           </Text>
           <AppTextInput
-            accessibilityLabel={gt("Item notes")}
+            accessibilityLabel={gt`Item notes`}
             value={body}
             editable={canOperate && busyKey === null}
             onChangeText={(value) => {
@@ -1052,14 +1044,14 @@ export function BotItemsSection({
                 <T>Waiting reason</T>
               </Text>
               <AppTextInput
-                accessibilityLabel={gt("Waiting reason")}
+                accessibilityLabel={gt`Waiting reason`}
                 value={waitingReason}
                 editable={canOperate && busyKey === null}
                 onChangeText={(value) => {
                   requestRef.current = null;
                   setWaitingReason(value);
                 }}
-                placeholder={gt("What is blocking this item?")}
+                placeholder={gt`What is blocking this item?`}
               />
             </>
           ) : null}
@@ -1068,7 +1060,7 @@ export function BotItemsSection({
           <Button
             tone="primary"
             fullWidth
-            label={busyKey === "new-item" ? gt("Adding…") : gt("Add item")}
+            label={busyKey === "new-item" ? gt`Adding…` : gt`Add item`}
             loading={busyKey === "new-item"}
             disabled={!canOperate || busyKey !== null || title.trim().length === 0}
             onPress={() => void createItem()}
@@ -1149,7 +1141,7 @@ export function BotAgentSection({
 
   return (
     <>
-      <SettingsSection title={gt("Agent")}>
+      <SettingsSection title={gt`Agent`}>
         <View className="gap-2 px-4 py-3">
           <Text className="text-base text-foreground">{bot.name}</Text>
           <Text className="text-sm text-foreground-muted">
@@ -1159,7 +1151,7 @@ export function BotAgentSection({
           </Text>
           <Button
             size="compact"
-            label={expanded ? gt("Hide agents") : gt("Change agent")}
+            label={expanded ? gt`Hide agents` : gt`Change agent`}
             disabled={!canSwitch || busy}
             onPress={() => setExpanded((value) => !value)}
           />
@@ -1233,10 +1225,8 @@ export function BotFollowUpSection({
   return (
     <>
       <SettingsSection
-        title={gt("While busy")}
-        footer={gt(
-          "New messages wait for the current turn to finish, or steer into the running turn.",
-        )}
+        title={gt`While busy`}
+        footer={gt`New messages wait for the current turn to finish, or steer into the running turn.`}
       >
         <View className="px-4 py-3">
           <SegmentedControl
@@ -1326,10 +1316,10 @@ export function BotAutomationsSection({
   return (
     <>
       <SettingsSection
-        title={gt("Automations")}
+        title={gt`Automations`}
         footer={
           tasksQuery.data !== null && tasks.length === 0
-            ? gt("No scheduled tasks belong to this bot yet.")
+            ? gt`No scheduled tasks belong to this bot yet.`
             : undefined
         }
       >
@@ -1344,25 +1334,25 @@ export function BotAutomationsSection({
             <View key={task.id} className="gap-2 border-t border-border-subtle px-4 py-3">
               <Text className="text-base text-foreground">{task.title}</Text>
               <Text className="text-sm text-foreground-muted">
-                {`${task.enabled ? gt("Active") : gt("Paused")} · ${m(TASK_STATUS_LABELS[task.lastRunStatus])}`}
+                {`${task.enabled ? gt`Active` : gt`Paused`} · ${m(TASK_STATUS_LABELS[task.lastRunStatus])}`}
                 {task.lastPrecheck ? ` · ${precheckResultLabel(task.lastPrecheck, m)}` : ""}
                 {task.precheck ? ` · ${precheckConfigSummary(task.precheck, m)}` : ""}
                 {task.missedRunGraceMinutes !== undefined
-                  ? ` · ${gt("Grace: {minutes}m", { minutes: task.missedRunGraceMinutes })}`
+                  ? ` · ${gt`Grace: ${task.missedRunGraceMinutes}m`}`
                   : ""}
                 {task.lastRunError ? ` · ${task.lastRunError}` : ""}
               </Text>
               <View className="flex-row flex-wrap gap-2">
                 <Button
                   size="compact"
-                  label={task.enabled ? gt("Pause") : gt("Resume")}
+                  label={task.enabled ? gt`Pause` : gt`Resume`}
                   disabled={!canOperate || busyTaskId !== null}
                   onPress={() => void toggle(task, !task.enabled)}
                 />
                 {task.schedule.type !== "webhook" ? (
                   <Button
                     size="compact"
-                    label={gt("Run now")}
+                    label={gt`Run now`}
                     disabled={!canOperate || busyTaskId !== null}
                     onPress={() => void runNow(task)}
                   />
@@ -1372,7 +1362,7 @@ export function BotAutomationsSection({
                 task.schedule.type !== "webhook" ? (
                   <Button
                     size="compact"
-                    label={gt("Run (skip precheck)")}
+                    label={gt`Run (skip precheck)`}
                     disabled={!canOperate || busyTaskId !== null}
                     onPress={() => void runNow(task, true)}
                   />
@@ -1407,7 +1397,7 @@ export function BotRunHistorySection({
   });
   const runs = orderBotRuns(runsQuery.data?.runs ?? []).slice(0, 10);
   return (
-    <SettingsSection title={gt("Run history")}>
+    <SettingsSection title={gt`Run history`}>
       {runsQuery.error ? (
         <Text className="p-4 text-base text-danger-foreground">{runsQuery.error}</Text>
       ) : runsQuery.data === null ? (
@@ -1436,7 +1426,7 @@ export function BotRunHistorySection({
             {run.threadId ? (
               <Button
                 size="compact"
-                label={gt("Open thread")}
+                label={gt`Open thread`}
                 onPress={() =>
                   selectDetail({
                     name: "Thread",
@@ -1499,34 +1489,34 @@ export function BotActiveDispatchStrip({
     .slice(0, Math.max(0, MAX_DISPATCH_CHIPS - visibleItems.length));
 
   return (
-    <SettingsSection title={gt("Active work")}>
+    <SettingsSection title={gt`Active work`}>
       <View className="gap-2.5 px-4 py-3">
         <View className="flex-row flex-wrap gap-1.5">
           {grouped.needsYou.length > 0 ? (
             <View className="rounded-full bg-warning/20 px-2.5 py-0.5">
               <Text className="text-xs font-t3-semibold text-warning-foreground">
-                {gt("{count} needs you", { count: grouped.needsYou.length })}
+                {gt`${grouped.needsYou.length} needs you`}
               </Text>
             </View>
           ) : null}
           {grouped.inProgress.length > 0 ? (
             <View className="rounded-full bg-primary/15 px-2.5 py-0.5">
               <Text className="text-xs font-t3-medium text-primary">
-                {gt("{count} in progress", { count: grouped.inProgress.length })}
+                {gt`${grouped.inProgress.length} in progress`}
               </Text>
             </View>
           ) : null}
           {grouped.waiting.length > 0 ? (
             <View className="rounded-full bg-subtle px-2.5 py-0.5">
               <Text className="text-xs font-t3-medium text-foreground-secondary">
-                {gt("{count} waiting", { count: grouped.waiting.length })}
+                {gt`${grouped.waiting.length} waiting`}
               </Text>
             </View>
           ) : null}
           {runningWorkers.length > 0 && grouped.inProgress.length === 0 ? (
             <View className="rounded-full bg-primary/15 px-2.5 py-0.5">
               <Text className="text-xs font-t3-medium text-primary">
-                {gt("{count} running", { count: runningWorkers.length })}
+                {gt`${runningWorkers.length} running`}
               </Text>
             </View>
           ) : null}
@@ -1553,7 +1543,7 @@ export function BotActiveDispatchStrip({
               className="rounded-full border border-border-subtle bg-subtle px-3 py-1.5 active:opacity-70"
             >
               <Text className="text-xs font-t3-medium text-foreground" numberOfLines={1}>
-                {entry.thread?.title.trim() || gt("Worker thread")}
+                {entry.thread?.title.trim() || gt`Worker thread`}
               </Text>
             </Pressable>
           ))}
@@ -1613,15 +1603,15 @@ export function BotDecisionTimelineSection({
   });
 
   const formatParticipant = (label: string) => {
-    if (label === "user") return gt("You");
-    if (label === "bot") return gt("Bot");
+    if (label === "user") return gt`You`;
+    if (label === "bot") return gt`Bot`;
     return label;
   };
 
   return (
     <SettingsSection
-      title={gt("Decisions & memory log")}
-      footer={gt("Timeline of approvals, replies, memory and soul updates, and handoffs.")}
+      title={gt`Decisions & memory log`}
+      footer={gt`Timeline of approvals, replies, memory and soul updates, and handoffs.`}
     >
       <View className="px-4 py-3">
         <SegmentedControl
@@ -1664,11 +1654,11 @@ export function BotDecisionTimelineSection({
                   <Text className="text-xs text-foreground-muted">{timestamp}</Text>
                 </View>
                 <Text className="text-xs text-foreground-muted">
-                  {entry.answeredRuntimeRequest ? gt("Approved / Answered") : gt("Reply")}
+                  {entry.answeredRuntimeRequest ? gt`Approved / Answered` : gt`Reply`}
                 </Text>
                 {entry.prompt ? (
                   <Text className="text-xs text-foreground-muted">
-                    {gt("Prompt: {prompt}", { prompt: entry.prompt })}
+                    {gt`Prompt: ${entry.prompt}`}
                   </Text>
                 ) : null}
                 <Text className="text-sm text-foreground">{entry.replyText}</Text>
@@ -1676,7 +1666,7 @@ export function BotDecisionTimelineSection({
                   <View className="pt-1">
                     <Button
                       size="compact"
-                      label={gt("View thread")}
+                      label={gt`View thread`}
                       onPress={() => onOpenThread(entry.threadId!)}
                     />
                   </View>
@@ -1692,8 +1682,8 @@ export function BotDecisionTimelineSection({
                 <View className="flex-row items-center justify-between gap-2">
                   <Text className="min-w-0 flex-1 text-sm font-t3-medium text-foreground">
                     {entry.kind === "memory"
-                      ? gt("MEMORY.md · Revision #{revision}", { revision: entry.revision })
-                      : gt("SOUL.md · Revision #{revision}", { revision: entry.revision })}
+                      ? gt`MEMORY.md · Revision #${entry.revision}`
+                      : gt`SOUL.md · Revision #${entry.revision}`}
                   </Text>
                   <Text className="text-xs text-foreground-muted">{timestamp}</Text>
                 </View>
@@ -1704,7 +1694,7 @@ export function BotDecisionTimelineSection({
                   <View className="pt-1">
                     <Button
                       size="compact"
-                      label={gt("View thread")}
+                      label={gt`View thread`}
                       onPress={() => onOpenThread(entry.threadId!)}
                     />
                   </View>
@@ -1723,10 +1713,7 @@ export function BotDecisionTimelineSection({
                 <Text className="text-xs text-foreground-muted">{timestamp}</Text>
               </View>
               <Text className="text-xs text-foreground-muted">
-                {gt("{from} → {to}", {
-                  from: formatParticipant(entry.fromLabel),
-                  to: formatParticipant(entry.toLabel),
-                })}
+                {gt`${formatParticipant(entry.fromLabel)} → ${formatParticipant(entry.toLabel)}`}
                 {entry.status ? ` · ${statusLabel ? m(statusLabel) : entry.status}` : ""}
               </Text>
               {entry.note ? (
@@ -1736,7 +1723,7 @@ export function BotDecisionTimelineSection({
                 <View className="pt-1">
                   <Button
                     size="compact"
-                    label={gt("View thread")}
+                    label={gt`View thread`}
                     onPress={() => onOpenThread(entry.targetThreadId!)}
                   />
                 </View>

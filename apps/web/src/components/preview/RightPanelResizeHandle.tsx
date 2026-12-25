@@ -27,7 +27,7 @@ export function RightPanelResizeHandle({
       aria-orientation="vertical"
       {...separatorProps}
       className={cn(
-        "group absolute inset-y-0 z-40 w-1 cursor-col-resize touch-none select-none any-pointer-coarse:w-4",
+        "group absolute inset-y-0 z-40 w-2 cursor-col-resize touch-none select-none any-pointer-coarse:w-4",
         isRight ? "right-0 any-pointer-coarse:-right-2" : "left-0 any-pointer-coarse:-left-2",
         className,
       )}

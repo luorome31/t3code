@@ -25,7 +25,7 @@ import {
   type ScheduledTaskUpsertInput,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { T, useGT, useLocale, useMessages } from "gt-react";
+import { T, mSource, useGT, useLocale, useMessages } from "gt-react";
 import {
   CalendarClockIcon,
   PauseIcon,
@@ -36,7 +36,8 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { requestConfirmDialog } from "../../confirmDialog";
-import { m } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useEnvironment } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope } from "../../state/session";
@@ -61,7 +62,7 @@ import {
   type DraftState,
 } from "../settings/scheduledTasksSettings.logic";
 import { WHOLE_GROUP_ROOM_VALUE } from "./botGroups.logic";
-import { ScheduledRelativeLabel } from "../settings/ScheduledTasksSettings";
+import { ScheduledRelativeLabel } from "../settings/ScheduledRelativeLabel";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -84,8 +85,8 @@ import {
   botAutomationTaskStatusVariant as statusVariant,
 } from "./botPanelLabels";
 
-function errorText(cause: unknown) {
-  return cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : String(cause);
+function errorText(cause: unknown, resolve: MessageResolver = mSource) {
+  return cause instanceof Error ? (thrownErrorMessage(cause, resolve) ?? cause.message) : String(cause);
 }
 
 export function BotGroupAutomationsPanel({
@@ -103,6 +104,7 @@ export function BotGroupAutomationsPanel({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const locale = useLocale();
   const environment = useEnvironment(environmentId);
   const offersSkipPrecheck = scheduledTaskSkipPrecheckSupported(
@@ -145,7 +147,7 @@ export function BotGroupAutomationsPanel({
   >(null);
   const roomName = (roomId: BotGroupRoomId | undefined): string =>
     roomId === undefined
-      ? gt("Whole group")
+      ? gt`Whole group`
       : (rooms.find((room) => room.id === roomId)?.name ?? roomId);
   const memberName = (botId: BotId | null | undefined): string =>
     botId == null ? "" : `@${members.find((member) => member.botId === botId)?.name ?? botId}`;
@@ -189,7 +191,7 @@ export function BotGroupAutomationsPanel({
 
   const remove = async (task: ScheduledTask) => {
     if (!guard(canDelete)) return;
-    const message = `${gt('Delete "{title}"?', { title: task.title })}\n${gt("This cannot be undone.")}`;
+    const message = `${gt`Delete "${task.title}"?`}\n${gt`This cannot be undone.`}`;
     const confirmed =
       (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message);
     if (!confirmed) return;
@@ -285,6 +287,7 @@ export function BotGroupAutomationsPanel({
                   <p className="text-xs text-muted-foreground">
                     {scheduleLabel(
                       task.schedule,
+                      timestampFormat,
                       tasksQuery.data?.timeZone,
                       task.nextRunAt,
                       messages,
@@ -312,7 +315,7 @@ export function BotGroupAutomationsPanel({
                     onClick={() => void toggle(task, !task.enabled)}
                   >
                     {task.enabled ? <PauseIcon /> : <PlayIcon />}
-                    {task.enabled ? gt("Pause") : gt("Resume")}
+                    {task.enabled ? gt`Pause` : gt`Resume`}
                   </Button>
                   {task.schedule.type !== "webhook" ? (
                     <>
@@ -341,7 +344,7 @@ export function BotGroupAutomationsPanel({
                       size="icon-xs"
                       variant="ghost"
                       disabled={!canEdit || busy || busyTaskId !== null}
-                      aria-label={gt("Edit {title}", { title: task.title })}
+                      aria-label={gt`Edit ${task.title}`}
                       render={
                         <Link
                           to="/settings/scheduled-tasks"
@@ -356,7 +359,7 @@ export function BotGroupAutomationsPanel({
                       size="icon-xs"
                       variant="ghost"
                       disabled={!canEdit || busy || busyTaskId !== null}
-                      aria-label={gt("Edit {title}", { title: task.title })}
+                      aria-label={gt`Edit ${task.title}`}
                       onClick={() => setDialog({ kind: "edit", task })}
                     >
                       <PencilIcon className="size-3.5" />
@@ -366,7 +369,7 @@ export function BotGroupAutomationsPanel({
                     size="icon-xs"
                     variant="ghost"
                     disabled={!canDelete || busy || busyTaskId !== null}
-                    aria-label={gt("Delete {title}", { title: task.title })}
+                    aria-label={gt`Delete ${task.title}`}
                     onClick={() => void remove(task)}
                   >
                     <Trash2Icon className="size-3.5" />
@@ -472,25 +475,25 @@ function BotGroupAutomationDialog({
     const title = draft.title.trim();
     const prompt = draft.prompt.trim();
     if (title.length === 0 || prompt.length === 0) {
-      setError(gt("Add a title and prompt."));
+      setError(gt`Add a title and prompt.`);
       return;
     }
     if (!members.some((member) => member.botId === memberBotId)) {
-      setError(gt("Pick a member bot."));
+      setError(gt`Pick a member bot.`);
       return;
     }
     const schedule = scheduleFromDraft(draft);
     if (schedule === null) {
-      setError(scheduleDraftErrors(draft)[0]?.description ?? gt("Pick a valid schedule."));
+      setError(scheduleDraftErrors(draft)[0]?.description ?? gt`Pick a valid schedule.`);
       return;
     }
     if (draft.precheckEnabled && !offersPrecheck) {
-      setError(gt("This environment runs an older T3 Code. Update it to run precheck commands."));
+      setError(gt`This environment runs an older T3 Code. Update it to run precheck commands.`);
       return;
     }
     const precheckPatch = precheckInputPatch(draft);
     if (precheckPatch === null) {
-      setError(precheckDraftErrors(draft)[0]?.description ?? gt("Precheck is incomplete"));
+      setError(precheckDraftErrors(draft)[0]?.description ?? gt`Precheck is incomplete`);
       return;
     }
     let missedRunGraceMinutes: number | null | undefined;
@@ -504,10 +507,7 @@ function BotGroupAutomationDialog({
           parsed > SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES
         ) {
           setError(
-            gt("Missed-run grace must be a whole number between {min} and {max} minutes.", {
-              min: SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES,
-              max: SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES,
-            }),
+            gt`Missed-run grace must be a whole number between ${SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES} and ${SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES} minutes.`,
           );
           return;
         }
@@ -548,7 +548,7 @@ function BotGroupAutomationDialog({
       <DialogPopup className="max-w-xl">
         <DialogHeader>
           <DialogTitle>
-            {task === null ? gt("New group automation") : gt("Edit group automation")}
+            {task === null ? gt`New group automation` : gt`Edit group automation`}
           </DialogTitle>
           <DialogDescription>
             <T>Group runs use the member bot's home project, model, and workspace.</T>
@@ -563,7 +563,7 @@ function BotGroupAutomationDialog({
               <Input
                 id="bot-group-automation-title"
                 value={draft.title}
-                placeholder={gt("e.g. Daily room stand-up")}
+                placeholder={gt`e.g. Daily room stand-up`}
                 onChange={(event) =>
                   setDraft((current) => ({ ...current, title: event.target.value }))
                 }
@@ -577,7 +577,7 @@ function BotGroupAutomationDialog({
                 id="bot-group-automation-prompt"
                 rows={4}
                 value={draft.prompt}
-                placeholder={gt("What should the bot do each time?")}
+                placeholder={gt`What should the bot do each time?`}
                 onChange={(event) =>
                   setDraft((current) => ({ ...current, prompt: event.target.value }))
                 }
@@ -590,7 +590,7 @@ function BotGroupAutomationDialog({
                 </Label>
                 <Select value={memberBotId} onValueChange={(value) => setMemberBotId(value ?? "")}>
                   <SelectTrigger size="sm" id="bot-group-automation-bot">
-                    <SelectValue placeholder={gt("Select a member")}>
+                    <SelectValue placeholder={gt`Select a member`}>
                       {members.find((member) => member.botId === memberBotId)?.name}
                     </SelectValue>
                   </SelectTrigger>
@@ -616,12 +616,12 @@ function BotGroupAutomationDialog({
                   <SelectTrigger size="sm" id="bot-group-automation-room">
                     <SelectValue>
                       {roomId.length === 0
-                        ? gt("Whole group")
+                        ? gt`Whole group`
                         : (rooms.find((room) => room.id === roomId)?.name ?? roomId)}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
-                    <SelectItem value={WHOLE_GROUP_ROOM_VALUE}>{gt("Whole group")}</SelectItem>
+                    <SelectItem value={WHOLE_GROUP_ROOM_VALUE}>{gt`Whole group`}</SelectItem>
                     {rooms.map((room) => (
                       <SelectItem key={room.id} value={room.id} label={room.name}>
                         {room.name}
@@ -688,10 +688,10 @@ function BotGroupAutomationDialog({
           </DialogClose>
           <Button size="sm" disabled={saving || !canEdit} onClick={() => void submit()}>
             {saving
-              ? gt("Saving…")
+              ? gt`Saving…`
               : task === null
-                ? gt("Create automation")
-                : gt("Save automation")}
+                ? gt`Create automation`
+                : gt`Save automation`}
           </Button>
         </DialogFooter>
       </DialogPopup>

@@ -267,10 +267,8 @@ export function SidebarBotsSection({
     toastManager.add(
       stackedThreadToast({
         type: "info",
-        title: gt("Bots hidden from sidebar"),
-        description: gt(
-          "You can show Bots again anytime in Settings → Bots or from the Command Palette.",
-        ),
+        title: gt`Bots hidden from sidebar`,
+        description: gt`You can show Bots again anytime in Settings → Bots or from the Command Palette.`,
       }),
     );
   };
@@ -324,7 +322,7 @@ export function SidebarBotsSection({
           />
           {totalNeedsYou > 0 ? (
             <span className="ml-0.5 shrink-0 rounded-full bg-warning/15 px-1.5 py-0.5 text-3xs font-semibold tabular-nums text-warning">
-              {gt("{count} needs you", { count: totalNeedsYou })}
+              {gt`${totalNeedsYou} needs you`}
             </span>
           ) : null}
         </button>
@@ -335,7 +333,7 @@ export function SidebarBotsSection({
               render={
                 <button
                   type="button"
-                  aria-label={gt("Bots section options")}
+                  aria-label={gt`Bots section options`}
                   className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground opacity-55 transition-[opacity,color,background-color] hover:bg-sidebar-row-hover hover:text-sidebar-foreground hover:opacity-100 group-hover/bots-header:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[popup-open]:opacity-100 pointer-coarse:opacity-100"
                 />
               }
@@ -377,7 +375,7 @@ export function SidebarBotsSection({
           {defaultEnvironmentId !== null ? (
             <button
               type="button"
-              aria-label={gt("New bot")}
+              aria-label={gt`New bot`}
               onClick={() => setCreateDialogEnvId(defaultEnvironmentId)}
               className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
@@ -432,7 +430,7 @@ export function SidebarBotsSection({
                 const purpose = entry.bot.purpose.trim();
                 const subtitle =
                   entry.needsYouTitle ??
-                  (entry.isRunning ? gt("Working") : purpose.length > 0 ? purpose : null);
+                  (entry.isRunning ? gt`Working` : purpose.length > 0 ? purpose : null);
 
                 return (
                   <li key={botKey}>
@@ -469,17 +467,17 @@ export function SidebarBotsSection({
                             </span>
                           ) : additionalProjectCount > 0 ? (
                             <span className="shrink-0 rounded-md bg-sidebar-row-hover/80 px-1.5 py-0.5 text-3xs font-medium text-sidebar-muted-foreground">
-                              {gt("+{count} projects", { count: additionalProjectCount })}
+                              {gt`+${additionalProjectCount} projects`}
                             </span>
                           ) : null}
                           {entry.needsYouCount > 0 ? (
                             <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.5 text-3xs font-semibold tabular-nums text-warning">
-                              {gt("{count} needs you", { count: entry.needsYouCount })}
+                              {gt`${entry.needsYouCount} needs you`}
                             </span>
                           ) : entry.isRunning ? (
                             <span
                               className="size-2 shrink-0 animate-pulse rounded-full bg-info"
-                              aria-label={gt("Running")}
+                              aria-label={gt`Running`}
                             />
                           ) : null}
                         </div>
@@ -569,9 +567,9 @@ function SidebarBotGroupRow({
   const subtitle =
     entry.needsYouTitle ??
     (entry.isRunning
-      ? gt("Working")
+      ? gt`Working`
       : entry.group.memberBotIds.length > 0
-        ? gt("{count} members", { count: entry.group.memberBotIds.length })
+        ? gt`${entry.group.memberBotIds.length} members`
         : null);
 
   const handleRemoveMember = async (bot: Bot) => {
@@ -582,7 +580,7 @@ function SidebarBotGroupRow({
     ) {
       return;
     }
-    const message = `${gt('Remove "{name}" from "{group}"?', { name: bot.name, group: entry.group.name })}\n${gt("Their active runs in this group are interrupted, items assigned to them move to you, and their group automations are paused.")}`;
+    const message = `${gt`Remove "${bot.name}" from "${entry.group.name}"?`}\n${gt`Their active runs in this group are interrupted, items assigned to them move to you, and their group automations are paused.`}`;
     const confirmed =
       (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message);
     if (!confirmed) return;
@@ -596,7 +594,7 @@ function SidebarBotGroupRow({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not remove member"),
+          title: gt`Could not remove member`,
           description: botActionErrorText(squashAtomCommandFailure(result)),
         }),
       );
@@ -636,12 +634,12 @@ function SidebarBotGroupRow({
               </span>
               {entry.needsYouCount > 0 ? (
                 <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.5 text-3xs font-semibold tabular-nums text-warning">
-                  {gt("{count} needs you", { count: entry.needsYouCount })}
+                  {gt`${entry.needsYouCount} needs you`}
                 </span>
               ) : entry.isRunning ? (
                 <span
                   className="size-2 shrink-0 animate-pulse rounded-full bg-info"
-                  aria-label={gt("Running")}
+                  aria-label={gt`Running`}
                 />
               ) : null}
             </div>
@@ -665,8 +663,8 @@ function SidebarBotGroupRow({
             type="button"
             aria-label={
               isExpanded
-                ? gt("Collapse members for {name}", { name: entry.group.name })
-                : gt("Expand members for {name}", { name: entry.group.name })
+                ? gt`Collapse members for ${entry.group.name}`
+                : gt`Expand members for ${entry.group.name}`
             }
             aria-expanded={isExpanded}
             onClick={onToggleExpanded}
@@ -714,10 +712,7 @@ function SidebarBotGroupRow({
                     <button
                       type="button"
                       disabled={removingBotId === bot.id}
-                      aria-label={gt("Actions for {name} in {group}", {
-                        name: bot.name,
-                        group: entry.group.name,
-                      })}
+                      aria-label={gt`Actions for ${bot.name} in ${entry.group.name}`}
                       className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-sidebar-muted-foreground opacity-0 transition-opacity hover:text-sidebar-foreground group-hover/member-row:opacity-100 focus-visible:opacity-100"
                     />
                   }

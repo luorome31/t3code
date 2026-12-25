@@ -77,7 +77,7 @@ export function HighlightNotes({
       return id;
     });
     if (!savedNoteId) {
-      toastManager.add({ type: "warning", title: gt("Could not save this note") });
+      toastManager.add({ type: "warning", title: gt`Could not save this note` });
       return;
     }
     const insertButton = insertButtons.current.get(savedNoteId);
@@ -90,8 +90,8 @@ export function HighlightNotes({
       <div className="flex flex-col gap-1.5">
         <textarea
           autoFocus
-          aria-label={editor.original ? gt("Edit note") : gt("Add note")}
-          placeholder={gt("Add a note for this highlight...")}
+          aria-label={editor.original ? gt`Edit note` : gt`Add note`}
+          placeholder={gt`Add a note for this highlight...`}
           rows={2}
           className="field-sizing-content max-h-40 min-h-14 w-full resize-none rounded-md border border-border bg-background/60 px-2.5 py-2 text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring sm:text-sm"
           value={editor.draft}
@@ -118,17 +118,15 @@ export function HighlightNotes({
         />
         {noteTooLong ? (
           <p role="status" className="text-xs text-destructive">
-            {gt("Notes can contain up to {count, number} characters.", {
-              count: MAX_HIGHLIGHT_NOTE_LENGTH,
-            })}
+            {gt`Notes can contain up to ${{ count: MAX_HIGHLIGHT_NOTE_LENGTH }} characters.`}
           </p>
         ) : null}
         <div className="flex justify-end gap-1.5">
           <Button size="sm" variant="ghost" onClick={cancel}>
-            {gt("Cancel")}
+            {gt`Cancel`}
           </Button>
           <Button size="sm" onClick={save} disabled={noteTooLong || !editor.draft.trim()}>
-            {gt("Save note")}
+            {gt`Save note`}
           </Button>
         </div>
       </div>
@@ -176,7 +174,7 @@ export function HighlightNotes({
                         onClick={() => onInsert(note)}
                       >
                         <QuoteIcon aria-hidden />
-                        {gt("Add to chat draft")}
+                        {gt`Add to chat draft`}
                         {inlineEditor && (
                           <kbd
                             aria-hidden
@@ -195,7 +193,7 @@ export function HighlightNotes({
                           <Button
                             size="icon-sm"
                             variant="ghost"
-                            aria-label={gt("Note actions")}
+                            aria-label={gt`Note actions`}
                             data-note-actions={note.id}
                             disabled={editor !== null}
                           />
@@ -204,10 +202,10 @@ export function HighlightNotes({
                         <EllipsisIcon aria-hidden />
                       </MenuTrigger>
                       <MenuPopup align="end">
-                        <MenuItem onClick={() => openEditor(note)}>{gt("Edit note")}</MenuItem>
+                        <MenuItem onClick={() => openEditor(note)}>{gt`Edit note`}</MenuItem>
                         {onExplain ? (
                           <MenuItem disabled={explainBusy} onClick={() => onExplain(note)}>
-                            {gt("Explain note in plain language")}
+                            {gt`Explain note in plain language`}
                           </MenuItem>
                         ) : null}
                         <MenuItem
@@ -222,14 +220,14 @@ export function HighlightNotes({
                             ) {
                               toastManager.add({
                                 type: "warning",
-                                title: gt("Could not delete this note"),
+                                title: gt`Could not delete this note`,
                               });
                               return;
                             }
                             addButton.current?.focus({ preventScroll: true });
                           }}
                         >
-                          {gt("Delete note")}
+                          {gt`Delete note`}
                         </MenuItem>
                       </MenuPopup>
                     </Menu>
@@ -249,13 +247,13 @@ export function HighlightNotes({
           data-highlight-add-note=""
           aria-label={
             inlineEditor
-              ? gt("Add note for highlight {position}", { position: inlineEditor.position })
+              ? gt`Add note for highlight ${inlineEditor.position}`
               : undefined
           }
           onClick={() => openEditor()}
         >
           <PlusIcon aria-hidden />
-          {inlineEditor && notes.length > 0 ? gt("Add another note") : gt("Add note")}
+          {inlineEditor && notes.length > 0 ? gt`Add another note` : gt`Add note`}
         </Button>
       </div>
     </div>

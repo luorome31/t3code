@@ -93,9 +93,8 @@ import {
   type BotRightPanelTab,
 } from "../../botRightPanelStore";
 import { requestConfirmDialog } from "../../confirmDialog";
-import { m } from "../../i18n/messages";
 import { randomUUID } from "../../lib/utils";
-import { useProjects, useThreadShells } from "../../state/entities";
+import { useProjects, useQuietThreadShells } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope } from "../../state/session";
@@ -198,23 +197,23 @@ export function BotRightPanel({
       }
     >
   > = {
-    home: { label: gt("Home"), icon: HomeIcon, badge: needsYouCount },
-    automations: { label: gt("Automations"), icon: CalendarClockIcon },
-    chats: { label: gt("Chats"), icon: MessageSquareIcon },
-    files: { label: gt("Files"), icon: FileTextIcon },
+    home: { label: gt`Home`, icon: HomeIcon, badge: needsYouCount },
+    automations: { label: gt`Automations`, icon: CalendarClockIcon },
+    chats: { label: gt`Chats`, icon: MessageSquareIcon },
+    files: { label: gt`Files`, icon: FileTextIcon },
   };
   const tabs = BOT_RIGHT_PANEL_TABS.map((id) => ({ id, ...tabMeta[id] }));
 
   return (
     <aside
       data-testid="bot-right-panel"
-      aria-label={gt("Bot workspace panel")}
+      aria-label={gt`Bot workspace panel`}
       className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card/40"
     >
       <div className="flex shrink-0 items-center justify-between gap-1 border-b border-border/60 px-2 py-1.5">
         <div
           role="tablist"
-          aria-label={gt("Bot panel tabs")}
+          aria-label={gt`Bot panel tabs`}
           className="flex min-w-0 items-center gap-0.5"
         >
           {tabs.map((tab) => {
@@ -248,7 +247,7 @@ export function BotRightPanel({
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label={gt("Close bot panel")}
+            aria-label={gt`Close bot panel`}
             onClick={onClose}
           >
             <XIcon className="size-3.5" />
@@ -335,7 +334,7 @@ function BotRightPanelHomeTab({
       : null,
     messages,
   );
-  const threadShells = useThreadShells();
+  const threadShells = useQuietThreadShells();
   const bots = botsQuery.data?.bots ?? [bot];
   const botsById = new Map(bots.map((entry) => [entry.id, entry.name] as const));
   const threadProjectById = new Map<ThreadId, ProjectId>();
@@ -471,7 +470,7 @@ function BotRightPanelHomeTab({
 
   const handleDelete = async (item: BotItem) => {
     if (!guard()) return;
-    const message = `${gt('Delete "{title}"?', { title: item.title })}\n${gt("This cannot be undone.")}`;
+    const message = `${gt`Delete "${item.title}"?`}\n${gt`This cannot be undone.`}`;
     const confirmed =
       (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message);
     if (!confirmed) return;
@@ -484,7 +483,7 @@ function BotRightPanelHomeTab({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Could not delete item"),
+            title: gt`Could not delete item`,
             description: botActionErrorText(squashAtomCommandFailure(result)),
           }),
         );
@@ -565,17 +564,17 @@ function BotRightPanelHomeTab({
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3">
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1" role="group" aria-label={gt("Item filter")}>
+              <div className="flex items-center gap-1" role="group" aria-label={gt`Item filter`}>
                 {(
                   [
-                    { id: "active", label: gt("Active {count}", { count: activeCount }) },
+                    { id: "active", label: gt`Active ${activeCount}` },
                     {
                       id: "planned",
-                      label: gt("Planned {count}", { count: sections.planned.length }),
+                      label: gt`Planned ${sections.planned.length}`,
                     },
                     {
                       id: "closed",
-                      label: gt("Closed {count}", { count: sections.closed.length }),
+                      label: gt`Closed ${sections.closed.length}`,
                     },
                   ] as const
                 ).map((option) => (
@@ -622,7 +621,7 @@ function BotRightPanelHomeTab({
                 <div className="space-y-3">
                   {sections.needsYou.length > 0 ? (
                     <CompactItemGroup
-                      title={gt("Needs you")}
+                      title={gt`Needs you`}
                       items={sections.needsYou}
                       dateFormat={dateFormat}
                       onSelect={onSelectItem}
@@ -630,7 +629,7 @@ function BotRightPanelHomeTab({
                   ) : null}
                   {sections.inProgress.length > 0 ? (
                     <CompactItemGroup
-                      title={gt("In progress")}
+                      title={gt`In progress`}
                       items={sections.inProgress}
                       dateFormat={dateFormat}
                       onSelect={onSelectItem}
@@ -638,7 +637,7 @@ function BotRightPanelHomeTab({
                   ) : null}
                   {sections.waiting.length > 0 ? (
                     <CompactItemGroup
-                      title={gt("Waiting")}
+                      title={gt`Waiting`}
                       items={sections.waiting}
                       dateFormat={dateFormat}
                       onSelect={onSelectItem}
@@ -653,7 +652,7 @@ function BotRightPanelHomeTab({
                 </p>
               ) : (
                 <CompactItemGroup
-                  title={gt("Planned")}
+                  title={gt`Planned`}
                   items={sections.planned}
                   dateFormat={dateFormat}
                   onSelect={onSelectItem}
@@ -665,7 +664,7 @@ function BotRightPanelHomeTab({
               </p>
             ) : (
               <CompactItemGroup
-                title={gt("Closed")}
+                title={gt`Closed`}
                 items={sections.closed}
                 dateFormat={dateFormat}
                 onSelect={onSelectItem}
@@ -763,7 +762,7 @@ function CompactItemGroup({
               <span className="flex items-center gap-1.5 text-2xs text-muted-foreground">
                 <span className="truncate">
                   {item.workerThreadId
-                    ? gt("Worker")
+                    ? gt`Worker`
                     : messages(BOT_ITEM_ASSIGNEE_LABELS[item.assignee])}
                 </span>
                 <span aria-hidden>·</span>
@@ -847,12 +846,12 @@ function BotItemDetailDrawer({
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-2.5 py-2">
           <Button size="xs" variant="ghost" onClick={onBack}>
             <ArrowLeftIcon className="size-3.5" />
-            {gt("Home · {name}", { name: bot.name })}
+            {gt`Home · ${bot.name}`}
           </Button>
         </div>
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center">
           <p className="text-xs text-muted-foreground">
-            {itemsLoaded ? gt("This item is no longer available.") : gt("Loading item…")}
+            {itemsLoaded ? gt`This item is no longer available.` : gt`Loading item…`}
           </p>
           <Button size="xs" variant="outline" onClick={onBack}>
             <T>Back to Home</T>
@@ -875,8 +874,8 @@ function BotItemDetailDrawer({
     liveRequest || staleRequest || showSuggestedReplies || Boolean(actionError) || showReplyForm;
   const replyPlaceholder =
     item.status === "needs_you" || item.status === "waiting"
-      ? gt("Reply in your own words…")
-      : gt("Send a follow-up to this item…");
+      ? gt`Reply in your own words…`
+      : gt`Send a follow-up to this item…`;
   const targetThreadId = botItemTargetThreadId(item, bot);
   const transitions = botItemStatusTransitions(item.status).filter(
     (nextStatus) =>
@@ -897,7 +896,7 @@ function BotItemDetailDrawer({
     runs,
     botName: bot.name,
     botNamesById: botsById,
-    resolve: m,
+    resolve: messages,
   });
 
   const submitReplyDraft = async () => {
@@ -913,7 +912,7 @@ function BotItemDetailDrawer({
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-2.5 py-2">
         <Button size="xs" variant="ghost" onClick={onBack}>
           <ArrowLeftIcon className="size-3.5" />
-          {gt("Home · {name}", { name: bot.name })}
+          {gt`Home · ${bot.name}`}
         </Button>
         <Menu>
           <MenuTrigger
@@ -922,7 +921,7 @@ function BotItemDetailDrawer({
                 size="icon-xs"
                 variant="ghost"
                 disabled={!canOperate || busy}
-                aria-label={gt("Item actions")}
+                aria-label={gt`Item actions`}
               />
             }
           >
@@ -931,7 +930,7 @@ function BotItemDetailDrawer({
           <MenuPopup align="end">
             {transitions.map((nextStatus) => (
               <MenuItem key={nextStatus} onClick={() => onStatus(item, nextStatus)}>
-                {gt("Mark {status}", { status: messages(BOT_ITEM_STATUS_LABELS[nextStatus]) })}
+                {gt`Mark ${messages(BOT_ITEM_STATUS_LABELS[nextStatus])}`}
               </MenuItem>
             ))}
             {transitions.length > 0 ? <MenuSeparator /> : null}
@@ -972,7 +971,7 @@ function BotItemDetailDrawer({
             </Badge>
             {pendingTargetBotName ? (
               <Badge variant="secondary" size="sm">
-                {gt("Queued → {target}", { target: pendingTargetBotName })}
+                {gt`Queued → ${pendingTargetBotName}`}
               </Badge>
             ) : null}
             {item.workerThreadId ? (
@@ -1114,7 +1113,7 @@ function BotItemDetailDrawer({
                   disabled={!canOperate || busy}
                   value={replyDraft}
                   placeholder={replyPlaceholder}
-                  aria-label={gt("Reply to item")}
+                  aria-label={gt`Reply to item`}
                   onChange={(event) => setReplyDraft(event.target.value)}
                 />
               </div>
@@ -1178,7 +1177,7 @@ function BotRightPanelChatsTab({
   readonly associations: ReadonlyArray<BotThreadAssociation>;
 }) {
   const gt = useGT();
-  const threadShells = useThreadShells();
+  const threadShells = useQuietThreadShells();
   const [query, setQuery] = useState("");
   const envThreads = threadShells.filter((thread) => thread.environmentId === environmentId);
   const groups = selectBotThreads(bot.id, associations, envThreads);
@@ -1209,8 +1208,8 @@ function BotRightPanelChatsTab({
         <Input
           size="sm"
           value={query}
-          aria-label={gt("Filter chats")}
-          placeholder={gt("Filter chats…")}
+          aria-label={gt`Filter chats`}
+          placeholder={gt`Filter chats…`}
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
@@ -1231,7 +1230,7 @@ function BotRightPanelChatsTab({
                   className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background/50 px-2.5 py-2 text-xs"
                 >
                   <span className="min-w-0 flex-1 truncate font-medium text-foreground">
-                    {thread?.title.trim() || gt("Untitled thread")}
+                    {thread?.title.trim() || gt`Untitled thread`}
                   </span>
                   <Badge variant="secondary" size="sm">
                     <T>Active</T>
@@ -1263,7 +1262,7 @@ function BotRightPanelChatsTab({
                 >
                   <span className="min-w-0 flex-1 space-y-0.5">
                     <span className="block truncate font-medium">
-                      {thread?.title.trim() || gt("Untitled thread")}
+                      {thread?.title.trim() || gt`Untitled thread`}
                     </span>
                     {thread?.branch ? (
                       <span className="flex items-center gap-1 truncate text-2xs text-muted-foreground">
@@ -1302,7 +1301,7 @@ function BotRightPanelChatsTab({
                   className="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 bg-background/50 px-2.5 py-2 text-xs text-foreground transition-colors hover:bg-accent/50"
                 >
                   <span className="min-w-0 flex-1 truncate font-medium">
-                    {thread?.title.trim() || gt("Scheduled run")}
+                    {thread?.title.trim() || gt`Scheduled run`}
                   </span>
                   <Badge variant="outline" size="sm">
                     <T>Scheduled</T>
@@ -1394,7 +1393,7 @@ function BotRightPanelFilesTab({
     memory,
     skills: skills.map((skill) => ({ name: skill.name, sizeBytes: skill.bytes })),
     decisionCount,
-    resolve: m,
+    resolve: messages,
   });
 
   const folderLabel = `bots/${bot.slug ?? bot.id}/`;
@@ -1422,7 +1421,7 @@ function BotRightPanelFilesTab({
 
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         <div className="space-y-4">
-          <nav aria-label={gt("Bot folder files")} className="space-y-1">
+          <nav aria-label={gt`Bot folder files`} className="space-y-1">
             {folderEntries.map((entry) => {
               const selected = entry.id === selectedFileId;
               return (
@@ -1451,7 +1450,7 @@ function BotRightPanelFilesTab({
                   </span>
                   <span className="shrink-0 text-2xs text-muted-foreground">
                     {entry.revision !== undefined
-                      ? gt("Rev {revision}", { revision: entry.revision })
+                      ? gt`Rev ${entry.revision}`
                       : entry.count !== undefined && entry.count > 0
                         ? String(entry.count)
                         : null}
@@ -1596,7 +1595,7 @@ function BotHomeFileReadFirstViewer({
   const filename = kind === "soul" ? "SOUL.md" : "MEMORY.md";
   const numberFormat = new Intl.NumberFormat(locale);
   const hasContent = file !== null && file.content.trim().length > 0;
-  const sourceToggleLabel = showSource ? gt("Show rendered markdown") : gt("Show markdown source");
+  const sourceToggleLabel = showSource ? gt`Show rendered markdown` : gt`Show markdown source`;
 
   if (viewMode !== "read") {
     return (
@@ -1638,14 +1637,12 @@ function BotHomeFileReadFirstViewer({
           <span className="font-mono text-xs font-medium text-foreground">{filename}</span>
           {file ? (
             <Badge variant="outline" size="sm">
-              {gt("Rev {revision}", { revision: file.revision })}
+              {gt`Rev ${file.revision}`}
             </Badge>
           ) : null}
           {file ? (
             <span className="text-2xs text-muted-foreground">
-              {gt("{count} chars", {
-                count: numberFormat.format(botHomeFileCharCount(file.content)),
-              })}
+              {gt`${numberFormat.format(botHomeFileCharCount(file.content))} chars`}
             </span>
           ) : null}
         </div>
@@ -1750,7 +1747,7 @@ function BotSkillReadFirstViewer({
     messages,
   );
   const hasContent = skillQuery.data !== null && skillQuery.data.content.trim().length > 0;
-  const sourceToggleLabel = showSource ? gt("Show rendered markdown") : gt("Show markdown source");
+  const sourceToggleLabel = showSource ? gt`Show rendered markdown` : gt`Show markdown source`;
 
   const handleDelete = async () => {
     if (
@@ -1760,9 +1757,7 @@ function BotSkillReadFirstViewer({
     ) {
       return;
     }
-    const message = `${gt('Delete skill "{name}"?', { name: skillName })}\n${gt(
-      "This cannot be undone.",
-    )}`;
+    const message = `${gt`Delete skill "${skillName}"?`}\n${gt`This cannot be undone.`}`;
     const confirmed =
       (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message);
     if (!confirmed) return;
@@ -1804,7 +1799,7 @@ function BotSkillReadFirstViewer({
           <T>This skill is no longer available.</T>
         </p>
         <Button size="xs" variant="outline" onClick={onSelectSoul}>
-          {gt("Soul (soul.md)")}
+          {gt`Soul (soul.md)`}
         </Button>
       </div>
     );
@@ -1845,7 +1840,7 @@ function BotSkillReadFirstViewer({
             size="icon-xs"
             variant="ghost"
             disabled={!canDelete || deleting}
-            aria-label={gt("Delete skill {name}", { name: skillName })}
+            aria-label={gt`Delete skill ${skillName}`}
             onClick={() => void handleDelete()}
           >
             <Trash2Icon className="size-3.5" />

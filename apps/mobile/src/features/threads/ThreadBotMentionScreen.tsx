@@ -14,7 +14,7 @@ import {
   type BotMentionResult,
 } from "@t3tools/contracts";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 
@@ -34,11 +34,11 @@ import { readBotAvatar } from "../bots/botPresentation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { SettingsSection } from "../settings/components/SettingsSection";
 
-const DELIVERY_LABELS: Record<BotMentionResult["delivery"], string> = {
-  started: msg("Started", { $context: "bot mention delivery" }),
-  queued: msg("Queued", { $context: "bot mention delivery" }),
-  steered: msg("Steered", { $context: "bot mention delivery" }),
-  restarted: msg("Restarted", { $context: "bot mention delivery" }),
+const DELIVERY_LABELS: Record<BotMentionResult["delivery"], string | Msg> = {
+  started: msg({ context: "bot mention delivery" })`Started`,
+  queued: msg({ context: "bot mention delivery" })`Queued`,
+  steered: msg({ context: "bot mention delivery" })`Steered`,
+  restarted: msg({ context: "bot mention delivery" })`Restarted`,
 };
 
 export function ThreadBotMentionRouteScreen({
@@ -115,7 +115,7 @@ export function ThreadBotMentionRouteScreen({
 
   return (
     <View className="flex-1 bg-screen">
-      <AppBar title={gt("Mention a bot")} onBack={() => navigation.goBack()} />
+      <AppBar title={gt`Mention a bot`} onBack={() => navigation.goBack()} />
       <ScrollView
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -124,13 +124,13 @@ export function ThreadBotMentionRouteScreen({
         contentContainerClassName="gap-4 px-5 pt-4 pb-16"
       >
         {result !== null ? (
-          <SettingsSection title={gt("Mention sent")}>
+          <SettingsSection title={gt`Mention sent`}>
             <View className="gap-3 px-4 py-3">
               <Text className="text-base text-foreground">
                 {m(DELIVERY_LABELS[result.delivery])}
               </Text>
               <Button
-                label={gt("Open bot thread")}
+                label={gt`Open bot thread`}
                 onPress={() => {
                   selectDetail({
                     name: "Thread",
@@ -145,22 +145,20 @@ export function ThreadBotMentionRouteScreen({
           </SettingsSection>
         ) : (
           <SettingsSection
-            title={gt("Bot")}
-            footer={gt(
-              "The bot works in its own thread with its own home and memory. This does not start a turn in the current conversation.",
-            )}
+            title={gt`Bot`}
+            footer={gt`The bot works in its own thread with its own home and memory. This does not start a turn in the current conversation.`}
           >
             <View className="gap-2 px-4 py-3">
               <Text className="text-sm text-foreground-muted">
                 <T>Search bots</T>
               </Text>
               <AppTextInput
-                accessibilityLabel={gt("Search bots")}
+                accessibilityLabel={gt`Search bots`}
                 value={query}
                 editable={!busy}
                 autoCapitalize="none"
                 autoCorrect={false}
-                placeholder={gt("Search bots")}
+                placeholder={gt`Search bots`}
                 onChangeText={setQuery}
               />
             </View>
@@ -187,9 +185,9 @@ export function ThreadBotMentionRouteScreen({
                 ).length;
                 const scopeSuffix =
                   bot.allProjects === true
-                    ? gt("All projects")
+                    ? gt`All projects`
                     : extraProjectCount > 0
-                      ? gt("+{count} projects", { count: extraProjectCount })
+                      ? gt`+${extraProjectCount} projects`
                       : null;
                 return (
                   <View key={bot.id} className="border-t border-border-subtle">
@@ -213,12 +211,12 @@ export function ThreadBotMentionRouteScreen({
                 <T>Message</T>
               </Text>
               <AppTextInput
-                accessibilityLabel={gt("Message")}
+                accessibilityLabel={gt`Message`}
                 value={text}
                 editable={!busy}
                 multiline
                 textAlignVertical="top"
-                placeholder={gt("What should this bot look into?")}
+                placeholder={gt`What should this bot look into?`}
                 onChangeText={(value) => {
                   requestIdRef.current = null;
                   setText(value);
@@ -230,7 +228,7 @@ export function ThreadBotMentionRouteScreen({
               <Button
                 tone="primary"
                 fullWidth
-                label={busy ? gt("Sending…") : gt("Mention bot")}
+                label={busy ? gt`Sending…` : gt`Mention bot`}
                 loading={busy}
                 disabled={
                   !canMention || !canOperate || selectedBotId === null || text.trim().length === 0

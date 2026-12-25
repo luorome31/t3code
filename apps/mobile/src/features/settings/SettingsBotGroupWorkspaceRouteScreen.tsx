@@ -291,11 +291,9 @@ function BotGroupWorkspace({
       return;
     }
     Dialog.confirm({
-      title: gt('Remove "{name}" from "{group}"?', { name: member.name, group: group.name }),
-      message: gt(
-        "Their active runs in this group are interrupted, items assigned to them move to you, and their group automations are paused.",
-      ),
-      confirmText: gt("Remove"),
+      title: gt`Remove "${member.name}" from "${group.name}"?`,
+      message: gt`Their active runs in this group are interrupted, items assigned to them move to you, and their group automations are paused.`,
+      confirmText: gt`Remove`,
       destructive: true,
       onConfirm: () => void removeMember(member),
     });
@@ -314,7 +312,7 @@ function BotGroupWorkspace({
       members.some((member) => member.name.trim().toLowerCase() === bot.name.trim().toLowerCase())
     ) {
       setMemberError(
-        gt("Member names must be unique within a group. Rename one of the selected bots first."),
+        gt`Member names must be unique within a group. Rename one of the selected bots first.`,
       );
       return;
     }
@@ -363,11 +361,9 @@ function BotGroupWorkspace({
   const confirmDeleteRoom = (room: BotGroupRoom) => {
     if (roomBusyId !== null || !canDeleteRoom) return;
     Dialog.confirm({
-      title: gt('Delete room "{name}"?', { name: room.name }),
-      message: gt(
-        "Its messages are deleted, active runs in this room are interrupted, tasks for this room are deleted, and items in this room move to the whole group.",
-      ),
-      confirmText: gt("Delete"),
+      title: gt`Delete room "${room.name}"?`,
+      message: gt`Its messages are deleted, active runs in this room are interrupted, tasks for this room are deleted, and items in this room move to the whole group.`,
+      confirmText: gt`Delete`,
       destructive: true,
       onConfirm: () => void deleteRoom(room),
     });
@@ -481,7 +477,7 @@ function BotGroupWorkspace({
 
   return (
     <SettingsScreen
-      title={group ? gt("Bot group · {name}", { name: group.name }) : gt("Bot group")}
+      title={group ? gt`Bot group · ${group.name}` : gt`Bot group`}
     >
       <ScrollView
         keyboardShouldPersistTaps="handled"
@@ -513,14 +509,14 @@ function BotGroupWorkspace({
                       {group.name}
                     </Text>
                     <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-                      {gt("{count} members", { count: members.length })}
+                      {gt`${members.length} members`}
                     </Text>
                   </View>
                 </View>
                 <Button
                   size="compact"
-                  label={gt("Edit group")}
-                  accessibilityLabel={gt("Edit {name}", { name: group.name })}
+                  label={gt`Edit group`}
+                  accessibilityLabel={gt`Edit ${group.name}`}
                   disabled={!canUpsertGroup}
                   onPress={() =>
                     navigation.navigate("SettingsBotGroupEdit", {
@@ -534,9 +530,9 @@ function BotGroupWorkspace({
             <SegmentedControl
               variant="card"
               options={[
-                { value: "room", label: gt("Room") },
-                { value: "items", label: gt("Items") },
-                { value: "automations", label: gt("Automations") },
+                { value: "room", label: gt`Room` },
+                { value: "items", label: gt`Items` },
+                { value: "automations", label: gt`Automations` },
               ]}
               selected={tab}
               onSelect={(value) => setTab(value as WorkspaceTab)}
@@ -544,12 +540,12 @@ function BotGroupWorkspace({
             {tab === "room" ? (
               <>
                 <SettingsSection
-                  title={`${gt("Members")} · ${members.length}/${BOT_GROUP_MAX_MEMBERS}`}
+                  title={`${gt`Members`} · ${members.length}/${BOT_GROUP_MAX_MEMBERS}`}
                 >
                   <View className="px-4 py-3">
                     <Button
                       size="compact"
-                      label={gt("Add member")}
+                      label={gt`Add member`}
                       icon="plus"
                       disabled={
                         !canAddMember ||
@@ -633,8 +629,8 @@ function BotGroupWorkspace({
                           <Button
                             size="compact"
                             tone="danger"
-                            label={gt("Remove")}
-                            accessibilityLabel={gt("Remove {name}", { name: member.name })}
+                            label={gt`Remove`}
+                            accessibilityLabel={gt`Remove ${member.name}`}
                             disabled={!canRemoveMember || memberBusyId !== null}
                             loading={memberBusyId === member.botId}
                             onPress={() => confirmRemoveMember(member)}
@@ -645,11 +641,11 @@ function BotGroupWorkspace({
                   )}
                 </SettingsSection>
                 {memberError ? <Notice tone="danger" message={memberError} /> : null}
-                <SettingsSection title={gt("Rooms")}>
+                <SettingsSection title={gt`Rooms`}>
                   <View className="px-4 py-3">
                     <Button
                       size="compact"
-                      label={gt("New room")}
+                      label={gt`New room`}
                       icon="plus"
                       disabled={!canUpsertRoom}
                       onPress={() => setRoomEditor({ room: null })}
@@ -695,10 +691,8 @@ function BotGroupWorkspace({
                           {mainRoom?.id !== selectedRoom.id && canUpsertGroup ? (
                             <Button
                               size="compact"
-                              label={gt("Set as main chat")}
-                              accessibilityLabel={gt("Set {name} as main chat", {
-                                name: selectedRoom.name,
-                              })}
+                              label={gt`Set as main chat`}
+                              accessibilityLabel={gt`Set ${selectedRoom.name} as main chat`}
                               disabled={roomBusyId !== null}
                               loading={roomBusyId === selectedRoom.id}
                               onPress={() => void setMainRoom(selectedRoom)}
@@ -706,16 +700,16 @@ function BotGroupWorkspace({
                           ) : null}
                           <Button
                             size="compact"
-                            label={gt("Edit room")}
-                            accessibilityLabel={gt("Edit {name}", { name: selectedRoom.name })}
+                            label={gt`Edit room`}
+                            accessibilityLabel={gt`Edit ${selectedRoom.name}`}
                             disabled={!canUpsertRoom}
                             onPress={() => setRoomEditor({ room: selectedRoom })}
                           />
                           <Button
                             size="compact"
                             tone="danger"
-                            label={gt("Delete room")}
-                            accessibilityLabel={gt("Delete {name}", { name: selectedRoom.name })}
+                            label={gt`Delete room`}
+                            accessibilityLabel={gt`Delete ${selectedRoom.name}`}
                             disabled={!canDeleteRoom || roomBusyId !== null}
                             loading={roomBusyId === selectedRoom.id}
                             onPress={() => confirmDeleteRoom(selectedRoom)}
@@ -740,10 +734,10 @@ function BotGroupWorkspace({
                 </SettingsSection>
                 {roomError ? <Notice tone="danger" message={roomError} /> : null}
                 <SettingsSection
-                  title={selectedRoom ? selectedRoom.name : gt("Room")}
+                  title={selectedRoom ? selectedRoom.name : gt`Room`}
                   footer={
                     selectedRoom === null
-                      ? gt("Create a room to send messages to this group's members.")
+                      ? gt`Create a room to send messages to this group's members.`
                       : undefined
                   }
                 >
@@ -752,19 +746,14 @@ function BotGroupWorkspace({
                       <View className="gap-2 px-4 py-3">
                         <Text className="text-sm text-foreground-muted">
                           {members.length === 0
-                            ? gt("Add a member bot to let this room receive replies.")
-                            : gt("{total} members · {busy} busy", {
-                                total: summary.total,
-                                busy: summary.busy,
-                              })}
+                            ? gt`Add a member bot to let this room receive replies.`
+                            : gt`${summary.total} members · ${summary.busy} busy`}
                         </Text>
                         {selectedRoom.settings.followUpPolicy ? (
                           <Text className="text-sm text-foreground-muted">
-                            {gt("Follow-up: {policy}", {
-                              policy: m(
+                            {gt`Follow-up: ${m(
                                 GROUP_FOLLOW_UP_POLICY_LABELS[selectedRoom.settings.followUpPolicy],
-                              ),
-                            })}
+                              )}`}
                           </Text>
                         ) : null}
                         {members.length > 0 ? (
@@ -814,22 +803,22 @@ function BotGroupWorkspace({
                             : null;
                           const sender =
                             message.senderKind === "user"
-                              ? gt("You")
+                              ? gt`You`
                               : message.senderBotId
                                 ? senderSlug
                                   ? `@${senderSlug}`
                                   : `@${memberName(message.senderBotId)}`
-                                : gt("Bot");
+                                : gt`Bot`;
                           const targetOnlyIds = message.targetBotIds.filter(
                             (id) => !message.mentionBotIds.includes(id),
                           );
                           const sourceBadge =
                             message.sourceKind === "automation"
-                              ? gt("Automation")
+                              ? gt`Automation`
                               : message.sourceKind === "reply"
-                                ? gt("Reply")
+                                ? gt`Reply`
                                 : message.sourceKind === "handoff"
-                                  ? gt("Handoff")
+                                  ? gt`Handoff`
                                   : null;
                           return (
                             <View
@@ -881,7 +870,7 @@ function BotGroupWorkspace({
                                 <View className="flex-row flex-wrap gap-2">
                                   <Button
                                     size="compact"
-                                    label={gt("Open thread")}
+                                    label={gt`Open thread`}
                                     onPress={() => openThread(message.sourceThreadId!)}
                                   />
                                 </View>
@@ -944,7 +933,7 @@ function BotGroupWorkspace({
                           <View className="flex-row flex-wrap gap-2">
                             {members.length > 1 ? (
                               <SettingsChoiceChip
-                                label={gt("@all")}
+                                label={gt`@all`}
                                 selected={members.every((member) =>
                                   explicitMentionIds.includes(member.botId),
                                 )}
@@ -967,28 +956,24 @@ function BotGroupWorkspace({
                           </View>
                         ) : null}
                         <AppTextInput
-                          accessibilityLabel={gt("Message this room")}
+                          accessibilityLabel={gt`Message this room`}
                           value={messageText}
                           editable={canSendMessage && !sending}
                           maxLength={BOT_GROUP_MESSAGE_MAX_CHARS}
                           multiline
                           textAlignVertical="top"
                           className="min-h-24"
-                          placeholder={gt("Message the room…")}
+                          placeholder={gt`Message the room…`}
                           onChangeText={updateMessageText}
                         />
                         <Text className="text-sm text-foreground-muted">
                           {mentionPreview.length > 0
-                            ? gt("Mentions: {names}", {
-                                names: mentionPreview.map((id) => `@${memberName(id)}`).join(", "),
-                              })
+                            ? gt`Mentions: ${mentionPreview.map((id) => `@${memberName(id)}`).join(", ")}`
                             : members.length === 0
                               ? ""
                               : group.settings.mentionOnly
-                                ? gt("Mention a member to trigger a reply.")
-                                : gt("Sends to the first {count} members.", {
-                                    count: Math.min(members.length, BOT_GROUP_MAX_FANOUT),
-                                  })}
+                                ? gt`Mention a member to trigger a reply.`
+                                : gt`Sends to the first ${Math.min(members.length, BOT_GROUP_MAX_FANOUT)} members.`}
                         </Text>
                         {!canSendMessage ? (
                           <Text className="text-sm text-foreground-muted">
@@ -997,7 +982,7 @@ function BotGroupWorkspace({
                         ) : null}
                         <Button
                           tone="primary"
-                          label={sending ? gt("Sending…") : gt("Send message")}
+                          label={sending ? gt`Sending…` : gt`Send message`}
                           loading={sending}
                           disabled={sending || !canSendMessage || messageText.trim().length === 0}
                           onPress={() => void sendRoomMessage()}
@@ -1052,8 +1037,8 @@ function BotGroupWorkspace({
 
 function roomIssueMessage(issue: BotGroupRoomDraftIssue, gt: ReturnType<typeof useGT>): string {
   return issue === "name_required"
-    ? gt("Add a room name.")
-    : gt("Use at most {max} characters for the room name.", { max: BOT_GROUP_NAME_MAX_CHARS });
+    ? gt`Add a room name.`
+    : gt`Use at most ${BOT_GROUP_NAME_MAX_CHARS} characters for the room name.`;
 }
 
 function BotGroupRoomForm({
@@ -1109,7 +1094,7 @@ function BotGroupRoomForm({
       room === null ? requestIdRef.current : undefined,
     );
     if (input === null) {
-      setError(gt("Add a room name."));
+      setError(gt`Add a room name.`);
       return;
     }
     setError(null);
@@ -1130,11 +1115,11 @@ function BotGroupRoomForm({
         <T>Name</T>
       </Text>
       <AppTextInput
-        accessibilityLabel={gt("Room name")}
+        accessibilityLabel={gt`Room name`}
         value={draft.name}
         maxLength={BOT_GROUP_NAME_MAX_CHARS}
         editable={!saving}
-        placeholder={gt("e.g. Launch room")}
+        placeholder={gt`e.g. Launch room`}
         onChangeText={(name) => update({ name })}
       />
       <Text className="mt-2 text-sm text-foreground-muted">
@@ -1142,7 +1127,7 @@ function BotGroupRoomForm({
       </Text>
       <View className="flex-row flex-wrap gap-2">
         <SettingsChoiceChip
-          label={gt("Inherit (default steer)")}
+          label={gt`Inherit (default steer)`}
           selected={draft.followUpPolicy === "inherit"}
           disabled={saving}
           onPress={() => update({ followUpPolicy: "inherit" })}
@@ -1159,7 +1144,7 @@ function BotGroupRoomForm({
       </View>
       <Text className="text-sm text-foreground-muted">
         {draft.followUpPolicy === "inherit"
-          ? gt("Fall back to the group's or member bot's follow-up policy.")
+          ? gt`Fall back to the group's or member bot's follow-up policy.`
           : m(GROUP_FOLLOW_UP_POLICY_DESCRIPTIONS[draft.followUpPolicy as BotFollowUpPolicy])}
       </Text>
       {error ? (
@@ -1170,12 +1155,12 @@ function BotGroupRoomForm({
       <View className="flex-row flex-wrap gap-2 pt-1">
         <Button
           tone="primary"
-          label={saving ? gt("Saving…") : room ? gt("Save room") : gt("Create room")}
+          label={saving ? gt`Saving…` : room ? gt`Save room` : gt`Create room`}
           loading={saving}
           disabled={!canUpsert}
           onPress={() => void submit()}
         />
-        <Button label={gt("Cancel")} disabled={saving} onPress={onCancel} />
+        <Button label={gt`Cancel`} disabled={saving} onPress={onCancel} />
       </View>
     </View>
   );

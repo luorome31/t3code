@@ -26,7 +26,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
+import { msg, T, useGT, useLocale, useMessages, type Msg } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -96,28 +96,28 @@ const SEND_MODES = [
   "restart",
 ] as const satisfies ReadonlyArray<BotSendMode>;
 
-const SEND_MODE_LABELS: Record<BotSendMode, string> = {
-  auto: msg("Auto", { $context: "bot send mode" }),
-  queue: msg("Queue", { $context: "bot send mode" }),
-  steer: msg("Steer", { $context: "bot send mode" }),
-  restart: msg("Restart", { $context: "bot send mode" }),
+const SEND_MODE_LABELS: Record<BotSendMode, string | Msg> = {
+  auto: msg({ context: "bot send mode" })`Auto`,
+  queue: msg({ context: "bot send mode" })`Queue`,
+  steer: msg({ context: "bot send mode" })`Steer`,
+  restart: msg({ context: "bot send mode" })`Restart`,
 };
 
-const SEND_DELIVERY_LABELS: Record<BotSendResult["delivery"], string> = {
-  started: msg("Started", { $context: "bot send delivery" }),
-  queued: msg("Queued", { $context: "bot send delivery" }),
-  steered: msg("Steered", { $context: "bot send delivery" }),
-  restarted: msg("Restarted", { $context: "bot send delivery" }),
+const SEND_DELIVERY_LABELS: Record<BotSendResult["delivery"], string | Msg> = {
+  started: msg({ context: "bot send delivery" })`Started`,
+  queued: msg({ context: "bot send delivery" })`Queued`,
+  steered: msg({ context: "bot send delivery" })`Steered`,
+  restarted: msg({ context: "bot send delivery" })`Restarted`,
 };
 
-const FILE_TITLES: Record<BotHomeFileKind, string> = {
-  soul: msg("Soul (soul.md)"),
-  memory: msg("Memory (memory.md)"),
+const FILE_TITLES: Record<BotHomeFileKind, string | Msg> = {
+  soul: msg`Soul (soul.md)`,
+  memory: msg`Memory (memory.md)`,
 };
 
-const REVISION_SOURCE_LABELS: Record<BotHomeFileRevision["source"], string> = {
-  user: msg("User", { $context: "bot home file revision source" }),
-  agent: msg("Agent", { $context: "bot home file revision source" }),
+const REVISION_SOURCE_LABELS: Record<BotHomeFileRevision["source"], string | Msg> = {
+  user: msg({ context: "bot home file revision source" })`User`,
+  agent: msg({ context: "bot home file revision source" })`Agent`,
 };
 
 const MAX_SHOWN_REVISIONS = 10;
@@ -126,12 +126,12 @@ type BotHomeTab = "chat" | "home" | "automations" | "chats" | "files";
 
 const BOT_HOME_TABS: ReadonlyArray<BotHomeTab> = ["chat", "home", "automations", "chats", "files"];
 
-const BOT_HOME_TAB_LABELS: Record<BotHomeTab, string> = {
-  chat: msg("Chat", { $context: "bot home tab" }),
-  home: msg("Home", { $context: "bot home tab" }),
-  automations: msg("Automations", { $context: "bot home tab" }),
-  chats: msg("Chats", { $context: "bot home tab" }),
-  files: msg("Files", { $context: "bot home tab" }),
+const BOT_HOME_TAB_LABELS: Record<BotHomeTab, string | Msg> = {
+  chat: msg({ context: "bot home tab" })`Chat`,
+  home: msg({ context: "bot home tab" })`Home`,
+  automations: msg({ context: "bot home tab" })`Automations`,
+  chats: msg({ context: "bot home tab" })`Chats`,
+  files: msg({ context: "bot home tab" })`Files`,
 };
 
 export function BotHomeRouteScreen({
@@ -278,7 +278,7 @@ function BotHome({
         (entry) => entry.environmentId === environmentId && entry.id === bot.homeProjectId,
       )
     : undefined;
-  const title = bot ? bot.name : gt("Bot home");
+  const title = bot ? bot.name : gt`Bot home`;
   const avatar = readBotAvatar(bot);
   const slug = readBotSlug(bot);
   const workSummary = data
@@ -335,7 +335,7 @@ function BotHome({
       }
       return;
     }
-    setRotateNotice(gt("Started a fresh Home session. Previous chat is saved in Chats."));
+    setRotateNotice(gt`Started a fresh Home session. Previous chat is saved in Chats.`);
     botQuery.refresh();
   };
 
@@ -487,14 +487,14 @@ function BotHome({
                   ...(workSummary?.homeThreadId
                     ? [
                         {
-                          accessibilityLabel: gt("Open chat"),
+                          accessibilityLabel: gt`Open chat`,
                           icon: "text.bubble" as const,
                           onPress: () => openThread(workSummary.homeThreadId!),
                         },
                       ]
                     : []),
                   {
-                    accessibilityLabel: gt("Edit bot"),
+                    accessibilityLabel: gt`Edit bot`,
                     icon: "pencil" as const,
                     onPress: openEditor,
                   },
@@ -509,7 +509,7 @@ function BotHome({
 
   return (
     <SettingsScreen
-      title={data ? gt("Bot home · {name}", { name: data.bot.name }) : gt("Bot home")}
+      title={data ? gt`Bot home · ${data.bot.name}` : gt`Bot home`}
     >
       {body}
     </SettingsScreen>
@@ -561,7 +561,7 @@ function BotWorkHeaderCard(props: {
         <View className="flex-row flex-wrap gap-1.5">
           <View className="rounded-full bg-subtle px-2.5 py-1">
             <Text className="text-xs text-foreground-secondary">
-              {props.projectTitle ?? gt("Unknown project")}
+              {props.projectTitle ?? gt`Unknown project`}
             </Text>
           </View>
           {props.bot.allProjects === true ? (
@@ -573,7 +573,7 @@ function BotWorkHeaderCard(props: {
           ) : extraProjectCount > 0 ? (
             <View className="rounded-full bg-subtle px-2.5 py-1">
               <Text className="text-xs text-foreground-secondary">
-                {gt("+{count} projects", { count: extraProjectCount })}
+                {gt`+${extraProjectCount} projects`}
               </Text>
             </View>
           ) : null}
@@ -594,7 +594,7 @@ function BotWorkHeaderCard(props: {
           </View>
           <View className="rounded-full bg-subtle px-2.5 py-1">
             <Text className="text-xs text-foreground-secondary">
-              {followUp === "steer" ? gt("Busy: Steer") : gt("Busy: Queue")}
+              {followUp === "steer" ? gt`Busy: Steer` : gt`Busy: Queue`}
             </Text>
           </View>
         </View>
@@ -606,19 +606,19 @@ function BotWorkHeaderCard(props: {
             <Button
               size="compact"
               tone="primary"
-              label={gt("Open native chat")}
+              label={gt`Open native chat`}
               onPress={props.onOpenChat}
             />
           ) : null}
           {props.homeThreadId && props.canRotateHomeSession ? (
             <Button
               size="compact"
-              label={gt("New session")}
+              label={gt`New session`}
               disabled={props.rotatingSession}
               onPress={props.onRotateHomeSession}
             />
           ) : null}
-          <Button size="compact" label={gt("Edit bot")} onPress={props.onEdit} />
+          <Button size="compact" label={gt`Edit bot`} onPress={props.onEdit} />
         </View>
         {props.rotateNotice ? <Notice message={props.rotateNotice} /> : null}
         {props.rotateError ? <Notice tone="danger" message={props.rotateError} /> : null}
@@ -700,20 +700,14 @@ function BotHomeChatSection({
       <SettingsSection
         title={
           firstJobOnboarding
-            ? gt("Give it a first job")
+            ? gt`Give it a first job`
             : isFirstChat
-              ? gt("Start first conversation")
-              : gt("Send a message")
+              ? gt`Start first conversation`
+              : gt`Send a message`
         }
         footer={
           isFirstChat
-            ? gt(
-                "Starts {name}'s home thread with its soul, memory, and default model. Busy follow-ups default to {policy}.",
-                {
-                  name: bot.name,
-                  policy: defaultPolicy === "steer" ? gt("Steer") : gt("Queue"),
-                },
-              )
+            ? gt`Starts ${bot.name}'s home thread with its soul, memory, and default model. Busy follow-ups default to ${defaultPolicy === "steer" ? m(msg("Steer")) : m(msg("Queue"))}.`
             : undefined
         }
       >
@@ -762,7 +756,7 @@ function BotHomeChatSection({
             <T>Message</T>
           </Text>
           <AppTextInput
-            accessibilityLabel={gt("Message")}
+            accessibilityLabel={gt`Message`}
             value={text}
             editable={canSend && !sending}
             onChangeText={(value) => {
@@ -773,8 +767,8 @@ function BotHomeChatSection({
             textAlignVertical="top"
             placeholder={
               isFirstChat
-                ? gt("Say hello and tell {name} what to focus on…", { name: bot.name })
-                : gt("Send a message to this bot's home thread…")
+                ? gt`Say hello and tell ${bot.name} what to focus on…`
+                : gt`Send a message to this bot's home thread…`
             }
             className="min-h-24"
           />
@@ -805,7 +799,7 @@ function BotHomeChatSection({
           <Button
             tone="primary"
             fullWidth
-            label={sending ? gt("Sending…") : isFirstChat ? gt("Start chat") : gt("Send")}
+            label={sending ? gt`Sending…` : isFirstChat ? gt`Start chat` : gt`Send`}
             loading={sending}
             disabled={!canSend || text.trim().length === 0}
             onPress={() => void submit()}
@@ -814,12 +808,12 @@ function BotHomeChatSection({
       </SettingsSection>
       {error ? <Notice tone="danger" message={error} /> : null}
       {result ? (
-        <SettingsSection title={gt("Message sent")}>
+        <SettingsSection title={gt`Message sent`}>
           <View className="gap-3 px-4 py-3">
             <Text className="text-base text-foreground">
               {m(SEND_DELIVERY_LABELS[result.delivery])}
             </Text>
-            <Button label={gt("Open thread")} onPress={() => onOpenThread(result.threadId)} />
+            <Button label={gt`Open thread`} onPress={() => onOpenThread(result.threadId)} />
           </View>
         </SettingsSection>
       ) : null}
@@ -869,30 +863,30 @@ function BotChatsTab({
       <SettingsSection>
         <View className="px-4 py-3">
           <AppTextInput
-            accessibilityLabel={gt("Filter chats")}
+            accessibilityLabel={gt`Filter chats`}
             value={query}
             onChangeText={setQuery}
-            placeholder={gt("Filter chats…")}
+            placeholder={gt`Filter chats…`}
           />
         </View>
       </SettingsSection>
       <BotThreadGroup
         environmentId={environmentId}
-        title={gt("Home chat")}
-        empty={gt("No home thread yet. Send a message to start one.")}
+        title={gt`Home chat`}
+        empty={gt`No home thread yet. Send a message to start one.`}
         entries={homeEntries}
       />
       <BotThreadGroup
         environmentId={environmentId}
-        title={gt("Workers & mentions")}
-        empty={gt("No worker threads yet.")}
+        title={gt`Workers & mentions`}
+        empty={gt`No worker threads yet.`}
         entries={workerEntries}
       />
       {scheduledEntries.length > 0 ? (
         <BotThreadGroup
           environmentId={environmentId}
-          title={gt("Scheduled runs")}
-          empty={gt("No scheduled runs yet.")}
+          title={gt`Scheduled runs`}
+          empty={gt`No scheduled runs yet.`}
           entries={scheduledEntries}
         />
       ) : null}
@@ -944,7 +938,7 @@ function BotFilesTab({
 
   return (
     <>
-      <SettingsSection title={gt("Bot folder")} footer={folderPath}>
+      <SettingsSection title={gt`Bot folder`} footer={folderPath}>
         {folderEntries.map((entry, index) => (
           <View
             key={entry.id}
@@ -954,7 +948,7 @@ function BotFilesTab({
               label={entry.title}
               detail={
                 entry.revision !== undefined
-                  ? gt("Rev {revision}", { revision: entry.revision })
+                  ? gt`Rev ${entry.revision}`
                   : entry.count !== undefined && entry.count > 0
                     ? String(entry.count)
                     : undefined
@@ -1002,18 +996,18 @@ function BotFilesTab({
           <BotFollowUpSection environmentId={environmentId} bot={bot} onChanged={onBotChanged} />
           <BotSkillsSection environmentId={environmentId} botId={bot.id} />
           <BotToolPolicySection environmentId={environmentId} botId={bot.id} />
-          <SettingsSection title={gt("Edit & import")}>
+          <SettingsSection title={gt`Edit & import`}>
             <ListRow
               icon="pencil"
-              label={gt("Edit bot settings")}
-              description={gt("Rename, change project access, workspace, or delete this bot.")}
+              label={gt`Edit bot settings`}
+              description={gt`Rename, change project access, workspace, or delete this bot.`}
               onPress={onEditBot}
             />
             <View className="border-t border-border-subtle">
               <ListRow
                 icon="folder"
-                label={gt("Import bot folder")}
-                description={gt("Import another bot configuration into this environment.")}
+                label={gt`Import bot folder`}
+                description={gt`Import another bot configuration into this environment.`}
                 onPress={onImport}
               />
             </View>
@@ -1068,10 +1062,8 @@ function BotHomeFileReadFirstViewer({
         <View className="flex-row flex-wrap items-center justify-between gap-2">
           <Text className="text-xs text-foreground-muted">
             {file
-              ? `${gt("Rev {revision}", { revision: file.revision })} · ${gt("{count} chars", {
-                  count: numberFormat.format(botHomeFileCharCount(file.content)),
-                })}`
-              : gt("Loading file…")}
+              ? `${gt`Rev ${file.revision}`} · ${gt`${numberFormat.format(botHomeFileCharCount(file.content))} chars`}`
+              : gt`Loading file…`}
           </Text>
           <View className="flex-row gap-2">
             {hasContent ? (
@@ -1079,14 +1071,14 @@ function BotHomeFileReadFirstViewer({
                 size="compact"
                 label={
                   showSource
-                    ? gt("Preview", { $context: "file view mode" })
-                    : gt("Source", { $context: "file view mode, raw source text" })
+                    ? gt({ context: "file view mode" })`Preview`
+                    : gt({ context: "file view mode, raw source text" })`Source`
                 }
                 onPress={() => setShowSource((current) => !current)}
               />
             ) : null}
-            <Button size="compact" label={gt("Edit")} onPress={() => setViewMode("edit")} />
-            <Button size="compact" label={gt("History")} onPress={() => setViewMode("history")} />
+            <Button size="compact" label={gt`Edit`} onPress={() => setViewMode("edit")} />
+            <Button size="compact" label={gt`History`} onPress={() => setViewMode("history")} />
           </View>
         </View>
         {fileQuery.error ? (
@@ -1195,9 +1187,9 @@ function BotSkillReadFirstViewer({
       return;
     }
     Dialog.confirm({
-      title: gt('Delete skill "{name}"?', { name: skillName }),
-      message: gt("This cannot be undone."),
-      confirmText: gt("Delete"),
+      title: gt`Delete skill "${skillName}"?`,
+      message: gt`This cannot be undone.`,
+      confirmText: gt`Delete`,
       destructive: true,
       onConfirm: () => {
         void (async () => {
@@ -1266,7 +1258,7 @@ function BotSkillReadFirstViewer({
         {editing ? (
           <>
             <AppTextInput
-              accessibilityLabel={gt("Skill content")}
+              accessibilityLabel={gt`Skill content`}
               value={draft}
               editable={canWrite && !busy}
               onChangeText={setDraft}
@@ -1278,14 +1270,14 @@ function BotSkillReadFirstViewer({
               <Button
                 size="compact"
                 tone="primary"
-                label={busy ? gt("Saving…") : gt("Save")}
+                label={busy ? gt`Saving…` : gt`Save`}
                 loading={busy}
                 disabled={!canWrite || busy}
                 onPress={() => void saveSkill()}
               />
               <Button
                 size="compact"
-                label={gt("Done")}
+                label={gt`Done`}
                 disabled={busy}
                 onPress={() => setEditing(false)}
               />
@@ -1307,22 +1299,22 @@ function BotSkillReadFirstViewer({
                     size="compact"
                     label={
                       showSource
-                        ? gt("Preview", { $context: "file view mode" })
-                        : gt("Source", { $context: "file view mode, raw source text" })
+                        ? gt({ context: "file view mode" })`Preview`
+                        : gt({ context: "file view mode, raw source text" })`Source`
                     }
                     onPress={() => setShowSource((current) => !current)}
                   />
                 ) : null}
                 <Button
                   size="compact"
-                  label={gt("Edit")}
+                  label={gt`Edit`}
                   disabled={!canWrite || !skill || busy}
                   onPress={startEditing}
                 />
                 <Button
                   size="compact"
                   tone="danger"
-                  label={gt("Delete")}
+                  label={gt`Delete`}
                   disabled={!canDelete || busy}
                   onPress={handleDelete}
                 />
@@ -1378,12 +1370,12 @@ function BotThreadGroup({
           className={index === 0 ? undefined : "border-t border-border-subtle"}
         >
           <ListRow
-            label={thread?.title.trim() || gt("Untitled thread")}
+            label={thread?.title.trim() || gt`Untitled thread`}
             meta={
               association.kind === "scheduled" ? (
                 <View className="self-start rounded-full border border-border-subtle px-2 py-0.5">
                   <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
-                    {gt("Scheduled")}
+                    {gt`Scheduled`}
                   </Text>
                 </View>
               ) : undefined
@@ -1438,14 +1430,14 @@ function BotHomeFileEditor({
             mode === "edit" ? (
               <Button
                 size="compact"
-                label={gt("History")}
+                label={gt`History`}
                 onPress={() => onSwitchMode("history")}
               />
             ) : (
-              <Button size="compact" label={gt("Edit")} onPress={() => onSwitchMode("edit")} />
+              <Button size="compact" label={gt`Edit`} onPress={() => onSwitchMode("edit")} />
             )
           ) : null}
-          <Button size="compact" label={gt("Done")} onPress={onDone} />
+          <Button size="compact" label={gt`Done`} onPress={onDone} />
         </View>
       ) : null}
       {fileQuery.error ? (
@@ -1518,9 +1510,7 @@ function BotHomeFileEditorBody({
   const describeFailure = (cause: unknown) => {
     if (isBotRevisionConflict(cause)) {
       setConflict(true);
-      return gt("{file} changed since you loaded it. Reload the latest version before saving.", {
-        file: m(FILE_TITLES[kind]),
-      });
+      return gt`${m(FILE_TITLES[kind])} changed since you loaded it. Reload the latest version before saving.`;
     }
     return cause instanceof Error
       ? (errorDisplayMessage(cause, m) ?? cause.message)
@@ -1570,9 +1560,7 @@ function BotHomeFileEditorBody({
             />
             {saveState.overLimit ? (
               <Text className="text-sm text-danger-foreground">
-                {gt("This file is over its {limit}-character limit.", {
-                  limit: numberFormat.format(saveState.limit),
-                })}
+                {gt`This file is over its ${numberFormat.format(saveState.limit)}-character limit.`}
               </Text>
             ) : null}
             {!canWrite ? (
@@ -1583,12 +1571,12 @@ function BotHomeFileEditorBody({
           </View>
           <View className="flex-row items-center justify-between gap-3 border-t border-border-subtle px-4 py-3">
             <Text className="text-sm text-foreground-muted">
-              {gt("Revision {revision}", { revision: file.revision })}
+              {gt`Revision ${file.revision}`}
             </Text>
             <Button
               size="compact"
               tone="primary"
-              label={busy ? gt("Saving…") : gt("Save")}
+              label={busy ? gt`Saving…` : gt`Save`}
               loading={busy}
               disabled={!saveState.canSave}
               onPress={() => void writeContent(draft)}
@@ -1602,7 +1590,7 @@ function BotHomeFileEditorBody({
           {conflict ? (
             <Button
               size="compact"
-              label={gt("Reload latest version")}
+              label={gt`Reload latest version`}
               disabled={busy}
               onPress={() => {
                 setError(null);
@@ -1638,8 +1626,8 @@ function BotHomeFileEditorBody({
                 >
                   <View className="min-w-0 flex-1 gap-0.5">
                     <Text className="text-base text-foreground">
-                      {gt("Revision {revision}", { revision: revision.revision })}
-                      {isCurrent ? ` · ${gt("Current")}` : ""}
+                      {gt`Revision ${revision.revision}`}
+                      {isCurrent ? ` · ${gt`Current`}` : ""}
                     </Text>
                     <Text className="text-sm text-foreground-muted">
                       {`${m(REVISION_SOURCE_LABELS[revision.source])} · ${dateFormat.format(new Date(revision.createdAt))}`}
@@ -1647,7 +1635,7 @@ function BotHomeFileEditorBody({
                   </View>
                   <Button
                     size="compact"
-                    label={gt("Restore")}
+                    label={gt`Restore`}
                     disabled={busy || !canWrite || isCurrent}
                     onPress={() => void writeContent(revision.content)}
                   />

@@ -8,24 +8,23 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 import { BotIcon } from "lucide-react";
-import { m } from "../../i18n/messages";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import { Badge } from "../ui/badge";
 
-const RUN_STATUS_LABELS: Record<BotRunStatus, string> = {
-  queued: msg("Queued", { $context: "bot run status" }),
-  running: msg("Running", { $context: "bot run status" }),
-  needs_you: msg("Needs you", { $context: "bot run status" }),
-  waiting: msg("Waiting", { $context: "bot run status" }),
-  succeeded: msg("Succeeded", { $context: "bot run status" }),
-  failed: msg("Failed", { $context: "bot run status" }),
-  skipped: msg("Skipped", { $context: "bot run status" }),
-  cancelled: msg("Cancelled", { $context: "bot run status" }),
+const RUN_STATUS_LABELS: Record<BotRunStatus, string | Msg> = {
+  queued: msg({ context: "bot run status" })`Queued`,
+  running: msg({ context: "bot run status" })`Running`,
+  needs_you: msg({ context: "bot run status" })`Needs you`,
+  waiting: msg({ context: "bot run status" })`Waiting`,
+  succeeded: msg({ context: "bot run status" })`Succeeded`,
+  failed: msg({ context: "bot run status" })`Failed`,
+  skipped: msg({ context: "bot run status" })`Skipped`,
+  cancelled: msg({ context: "bot run status" })`Cancelled`,
 };
 
 function statusVariant(status: BotRunStatus) {
@@ -76,11 +75,11 @@ function ThreadBotMentionsList({
     messages,
   );
   const runs = orderBotRuns(runsQuery.data?.runs ?? []);
-  const botName = (botId: string) => bots.find((bot) => bot.id === botId)?.name ?? m(msg("Bot"));
+  const botName = (botId: string) => bots.find((bot) => bot.id === botId)?.name ?? messages(msg`Bot`);
   return (
     <ThreadDetailsSection
       headingId="thread-details-bot-mentions-heading"
-      title={gt("Bot mentions")}
+      title={gt`Bot mentions`}
     >
       <ul className="m-0 list-none p-0">
         {mentions.map((association) => {

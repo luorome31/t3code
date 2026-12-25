@@ -5,9 +5,9 @@ import {
   type BotSettings,
   type RuntimeMode,
 } from "@t3tools/contracts";
-import { msg } from "gt-react-native";
+import { mSource, msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export { BOT_AVATAR_MAX_CHARS };
 
@@ -91,18 +91,14 @@ export function validateBotSlug(value: string): BotSlugValidationIssue | null {
 
 export function botSlugValidationMessage(
   issue: BotSlugValidationIssue,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return issue === "too_long"
     ? resolve(
-        msg("Slug must be {max} characters or fewer.", {
-          max: BOT_SLUG_MAX_CHARS,
-        }),
+        msg`Slug must be ${BOT_SLUG_MAX_CHARS} characters or fewer.`,
       )
     : resolve(
-        msg(
-          "Use lowercase letters, numbers, and hyphens, starting and ending with a letter or number.",
-        ),
+        msg`Use lowercase letters, numbers, and hyphens, starting and ending with a letter or number.`,
       );
 }
 
@@ -140,58 +136,56 @@ export function isBotAvatarImageUrl(avatar: string | null): boolean {
 
 export function botWorkspaceStrategyLabel(
   strategy: Bot["workspaceStrategy"],
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   switch (strategy.type) {
     case "root":
-      return resolve(msg("Project checkout"));
+      return resolve(msg`Project checkout`);
     case "worktree":
       return strategy.baseRef
-        ? resolve(msg("New worktree ({branch})", { branch: strategy.baseRef }))
-        : resolve(msg("New worktree"));
+        ? resolve(msg`New worktree (${strategy.baseRef})`)
+        : resolve(msg`New worktree`);
     case "existing_worktree":
-      return resolve(msg("Specific checkout"));
+      return resolve(msg`Specific checkout`);
   }
 }
 
 export function botRuntimeModeLabel(
   runtimeMode: RuntimeMode,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   switch (runtimeMode) {
     case "approval-required":
-      return resolve(msg("Approval required"));
+      return resolve(msg`Approval required`);
     case "auto-accept-edits":
-      return resolve(msg("Auto-accept edits"));
+      return resolve(msg`Auto-accept edits`);
     case "auto":
-      return resolve(msg("Auto"));
+      return resolve(msg`Auto`);
     case "full-access":
-      return resolve(msg("Full access"));
+      return resolve(msg`Full access`);
   }
 }
 
 export function botRuntimeModeDescription(
   runtimeMode: RuntimeMode,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   switch (runtimeMode) {
     case "approval-required":
-      return resolve(msg("Asks before running commands or editing outside approved paths."));
+      return resolve(msg`Asks before running commands or editing outside approved paths.`);
     case "auto-accept-edits":
-      return resolve(msg("Applies file edits automatically and asks before running commands."));
+      return resolve(msg`Applies file edits automatically and asks before running commands.`);
     case "auto":
       return resolve(
-        msg("Runs routine workspace actions automatically and asks for riskier steps."),
+        msg`Runs routine workspace actions automatically and asks for riskier steps.`,
       );
     case "full-access":
-      return resolve(msg("Runs commands without approval prompts. Not a sandbox."));
+      return resolve(msg`Runs commands without approval prompts. Not a sandbox.`);
   }
 }
 
-export function botWorkspaceBoundaryHint(resolve: MessageResolver = m): string {
+export function botWorkspaceBoundaryHint(resolve: MessageResolver = mSource): string {
   return resolve(
-    msg(
-      "Worktrees and runtime modes are not sandboxes. Commands run with this environment's local permissions.",
-    ),
+    msg`Worktrees and runtime modes are not sandboxes. Commands run with this environment's local permissions.`,
   );
 }

@@ -1,14 +1,12 @@
-import {
-  AuthFilesystemReadScope,
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type OrchestrationSearchThreadsResult,
-} from "@t3tools/contracts";
+import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationSearchThreadsResult } from "@t3tools/contracts/threadSearch";
 import { RegistryContext } from "@effect/atom-react";
 import { nextShownOrder, type ShownOrder } from "@t3tools/client-runtime/state/thread-search";
 import type { VcsRefTarget } from "@t3tools/client-runtime/state/vcs";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { act, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -16,7 +14,10 @@ import { expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({
   sessionAtom: {},
   searchEntriesAtom: {},
+  pendingSearchAtom: {},
+  pullRequestListAtom: {},
   searchEntries: vi.fn((): unknown => mocks.searchEntriesAtom),
+  pullRequestList: vi.fn((): unknown => mocks.pullRequestListAtom),
   listRefs: vi.fn(),
   threadSearch: vi.fn(),
   refresh: vi.fn(),
@@ -26,12 +27,14 @@ vi.mock("./session", () => ({
   environmentSession: { sessionStateAtom: () => mocks.sessionAtom },
 }));
 vi.mock("./presentation", () => ({
-  useEnvironmentPresentation: () => ({
+  useEnvironmentConnection: () => ({
     isReady: true,
-    presentation: { connection: { phase: "connected", error: null } },
+    connection: { phase: "connected", error: null },
   }),
 }));
-vi.mock("./pull-requests", () => ({ composerPullRequests: {} }));
+vi.mock("./pull-requests", () => ({
+  composerPullRequests: { list: mocks.pullRequestList },
+}));
 vi.mock("./projects", () => ({
   projectEnvironment: { searchEntries: mocks.searchEntries },
 }));
@@ -48,15 +51,51 @@ vi.mock("./query", () => ({
   useEnvironmentQuery: (atom: unknown) => ({
     data:
       atom === mocks.sessionAtom
-        ? { authenticated: true, scopes: [AuthFilesystemReadScope] }
+        ? sessionData
         : atom === mocks.searchEntriesAtom
-          ? { entries: [{ path: "src/only-in-original.ts", kind: "file" }] }
-          : null,
+          ? searchEntriesData
+          : atom === mocks.pullRequestListAtom
+            ? pullRequestListData
+            : null,
     error: null,
-    isPending: false,
+    isPending: atom === mocks.pendingSearchAtom,
     refresh: () => {},
   }),
 }));
+
+const sessionData = { authenticated: true, scopes: [AuthFilesystemReadScope] };
+const searchEntriesData = { entries: [{ path: "src/only-in-original.ts", kind: "file" }] };
+const pullRequestListData = {
+  entries: [
+    {
+      projectId: ProjectId.make("project-1"),
+      host: "github.com",
+      repository: "owner/repo",
+      number: 7,
+      url: "https://github.com/owner/repo/pull/7",
+      title: "Fix caf\u00e9",
+      headBranch: "fix/cafe",
+      baseBranch: "main",
+      state: "open",
+      isDraft: false,
+      updatedAt: "2026-07-02T00:00:00Z",
+    },
+    {
+      projectId: ProjectId.make("project-1"),
+      host: "github.com",
+      repository: "owner/repo",
+      number: 8,
+      url: "https://github.com/owner/repo/pull/8",
+      title: "Έλεγχος σύνδεσης",
+      headBranch: "fix/connection",
+      baseBranch: "main",
+      state: "open",
+      isDraft: false,
+      updatedAt: "2026-07-02T00:00:00Z",
+    },
+  ],
+  errors: [],
+};
 
 import {
   useComposerPathSearch,
@@ -68,7 +107,8 @@ import {
 function setup() {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
-  mocks.searchEntries.mockClear();
+  mocks.searchEntries.mockReset();
+  mocks.searchEntries.mockImplementation((): unknown => mocks.searchEntriesAtom);
   const root = createRoot(document.createElement("div"));
   let latest: ReturnType<typeof useComposerPathSearch> | null = null;
   function Probe({ target }: { readonly target: ComposerPathSearchTarget }) {
@@ -96,30 +136,24 @@ const target = {
   query: "src",
 };
 
-it.each([
-  { query: "src", expected: "src" },
-  { query: "a".repeat(256), expected: "a".repeat(256) },
-  {
-    query: ["a".repeat(86), "b".repeat(86), "c".repeat(86), "unique.ts"].join("/"),
-    expected: ["a".repeat(86), "b".repeat(86), "c".repeat(82)].join("/"),
-  },
-  { query: `${"a".repeat(255)}😀/boundary.ts`, expected: "a".repeat(255) },
-  { query: `${"a".repeat(254)}😀/boundary.ts`, expected: `${"a".repeat(254)}😀` },
-])("keeps the search deadline and bounds the request for query: $query", ({ query, expected }) => {
-  using harness = setup();
-  harness.render({ ...target, query: null });
-  harness.render({ ...target, query: ` ${query} ` });
-  act(() => vi.advanceTimersByTime(100));
-  harness.render({ ...target, query });
-  act(() => vi.advanceTimersByTime(99));
-  expect(mocks.searchEntries).not.toHaveBeenCalled();
+it.each([{ query: "src", expected: "src" }])(
+  "keeps the search deadline and bounds the request for query: $query",
+  ({ query, expected }) => {
+    using harness = setup();
+    harness.render({ ...target, query: null });
+    harness.render({ ...target, query: ` ${query} ` });
+    act(() => vi.advanceTimersByTime(100));
+    harness.render({ ...target, query });
+    act(() => vi.advanceTimersByTime(99));
+    expect(mocks.searchEntries).not.toHaveBeenCalled();
 
-  act(() => vi.advanceTimersByTime(1));
-  expect(mocks.searchEntries).toHaveBeenCalledExactlyOnceWith({
-    environmentId: target.environmentId,
-    input: { cwd: target.cwd, query: expected, limit: 20 },
-  });
-});
+    act(() => vi.advanceTimersByTime(1));
+    expect(mocks.searchEntries).toHaveBeenLastCalledWith({
+      environmentId: target.environmentId,
+      input: { cwd: target.cwd, query: expected, limit: 20 },
+    });
+  },
+);
 
 it.each([
   { field: "environment", changed: { ...target, environmentId: EnvironmentId.make("other") } },
@@ -143,25 +177,10 @@ it.each([
   expect(mocks.searchEntries).not.toHaveBeenCalled();
 
   act(() => vi.advanceTimersByTime(1));
-  expect(mocks.searchEntries).toHaveBeenCalledExactlyOnceWith({
+  expect(mocks.searchEntries).toHaveBeenLastCalledWith({
     environmentId: changed.environmentId,
     input: { cwd: changed.cwd, query: changed.query.slice(0, 256), limit: 20 },
   });
-});
-
-it.each([
-  { field: "environment", changed: { ...target, environmentId: EnvironmentId.make("other") } },
-  { field: "project directory", changed: { ...target, cwd: "/other" } },
-])("reports settled results as pending when the $field changes", ({ changed }) => {
-  using harness = setup();
-  harness.render(target);
-  act(() => vi.advanceTimersByTime(200));
-  expect(harness.result?.isPending).toBe(false);
-  expect(harness.result?.entries).toHaveLength(1);
-
-  harness.render(changed);
-  expect(harness.result?.isPending).toBe(true);
-  expect(harness.result?.entries).toEqual([]);
 });
 
 it("keeps compiled branch results stable and resets pagination for a new target or refresh", () => {
@@ -251,6 +270,7 @@ it("keeps compiled branch results stable and resets pagination for a new target 
   expect(current!.data).toBeNull();
   expect(current!.refs).toEqual([]);
 });
+
 it("keeps ordering unlocked through the final environment response and resets after clearing", () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();

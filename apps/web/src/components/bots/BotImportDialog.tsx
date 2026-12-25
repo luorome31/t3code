@@ -16,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
@@ -71,6 +72,7 @@ export function BotImportDialog({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const canApply = useAtomValue(serverEnvironment.botsImportApply.permissionAtom(environmentId));
   const botsQuery = useEnvironmentQuery(
     serverEnvironment.botsLive({ environmentId, input: {} }),
@@ -116,7 +118,7 @@ export function BotImportDialog({
   const inspect = () => {
     if (applying) return;
     if (trimmedPath.length === 0) {
-      setError(gt("Enter a folder path to inspect."));
+      setError(gt`Enter a folder path to inspect.`);
       return;
     }
     setError(null);
@@ -167,9 +169,7 @@ export function BotImportDialog({
           setChanged(true);
           setConfirmed(false);
           setError(
-            gt(
-              "The import folder changed since it was inspected. Inspect it again before applying.",
-            ),
+            gt`The import folder changed since it was inspected. Inspect it again before applying.`,
           );
         } else {
           setError(botActionErrorText(cause));
@@ -195,16 +195,13 @@ export function BotImportDialog({
             <T>Import folder</T>
           </DialogTitle>
           <DialogDescription>
-            {gt(
-              "Load soul, memory, skills, and paused automations from a bot folder into {name}.",
-              { name: targetBot.name },
-            )}
+            {gt`Load soul, memory, skills, and paused automations from a bot folder into ${targetBot.name}.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <fieldset disabled={applying} className="min-w-0 space-y-4">
             {availableBots.length > 1 ? (
-              <BotFormField label={gt("Target bot")} htmlFor="bot-import-target">
+              <BotFormField label={gt`Target bot`} htmlFor="bot-import-target">
                 <Select
                   value={targetBot.id}
                   onValueChange={(value) => {
@@ -231,7 +228,7 @@ export function BotImportDialog({
             ) : null}
             <div className="flex flex-wrap items-end gap-2">
               <div className="min-w-0 flex-1">
-                <BotFormField label={gt("Bot folder path")} htmlFor="bot-import-path">
+                <BotFormField label={gt`Bot folder path`} htmlFor="bot-import-path">
                   <Input
                     id="bot-import-path"
                     value={path}
@@ -287,7 +284,7 @@ export function BotImportDialog({
                 </div>
                 {incremental?.hasConflicts ? (
                   <BotFormField
-                    label={gt("Conflict handling")}
+                    label={gt`Conflict handling`}
                     htmlFor="bot-import-conflict-strategy"
                   >
                     <Select
@@ -301,15 +298,15 @@ export function BotImportDialog({
                       <SelectTrigger size="sm" id="bot-import-conflict-strategy">
                         <SelectValue>
                           {conflictStrategy === "keep_local"
-                            ? gt("Keep local changes (default)")
-                            : gt("Overwrite local changes")}
+                            ? gt`Keep local changes (default)`
+                            : gt`Overwrite local changes`}
                         </SelectValue>
                       </SelectTrigger>
                       <SelectPopup>
                         <SelectItem value="keep_local">
-                          {gt("Keep local changes (default)")}
+                          {gt`Keep local changes (default)`}
                         </SelectItem>
-                        <SelectItem value="overwrite">{gt("Overwrite local changes")}</SelectItem>
+                        <SelectItem value="overwrite">{gt`Overwrite local changes`}</SelectItem>
                       </SelectPopup>
                     </Select>
                   </BotFormField>
@@ -341,7 +338,7 @@ export function BotImportDialog({
                 ) : null}
                 <div className="space-y-1.5">
                   <p className="text-xs font-medium text-muted-foreground">
-                    {gt("Files to import ({count})", { count: plan.files.length })}
+                    {gt`Files to import (${plan.files.length})`}
                   </p>
                   {plan.files.length === 0 ? (
                     <p className="text-xs text-muted-foreground">
@@ -361,7 +358,7 @@ export function BotImportDialog({
                 </div>
                 <div className="space-y-1.5">
                   <p className="text-xs font-medium text-muted-foreground">
-                    {gt("Tasks to create ({count})", { count: plan.tasks.length })}
+                    {gt`Tasks to create (${plan.tasks.length})`}
                   </p>
                   {plan.tasks.length === 0 ? (
                     <p className="text-xs text-muted-foreground">
@@ -387,7 +384,7 @@ export function BotImportDialog({
                                   ) : null}
                                 </span>
                                 <span className="flex items-center gap-1.5 text-muted-foreground">
-                                  {scheduleLabel(task.schedule, undefined, undefined, messages)}
+                                  {scheduleLabel(task.schedule, timestampFormat, undefined, undefined, messages)}
                                   <Badge variant="outline" size="sm">
                                     <T>Paused</T>
                                   </Badge>
@@ -406,7 +403,7 @@ export function BotImportDialog({
                 {plan.skipped.length > 0 ? (
                   <div className="space-y-1.5">
                     <p className="text-xs font-medium text-muted-foreground">
-                      {gt("Skipped entries ({count})", { count: plan.skipped.length })}
+                      {gt`Skipped entries (${plan.skipped.length})`}
                     </p>
                     <div className="space-y-1">
                       {botKeyedEntries(
@@ -457,23 +454,19 @@ export function BotImportDialog({
                     <T>Import complete</T>
                   </Badge>
                   <span>
-                    {gt("Files imported: {count}", { count: result.appliedFiles.length })}
+                    {gt`Files imported: ${result.appliedFiles.length}`}
                   </span>
                   <span>
-                    {gt("Paused tasks created: {count}", { count: result.createdTaskIds.length })}
+                    {gt`Paused tasks created: ${result.createdTaskIds.length}`}
                   </span>
                   {result.preservedFiles && result.preservedFiles.length > 0 ? (
                     <span>
-                      {gt("Local files preserved: {count}", {
-                        count: result.preservedFiles.length,
-                      })}
+                      {gt`Local files preserved: ${result.preservedFiles.length}`}
                     </span>
                   ) : null}
                   {result.unchangedFiles && result.unchangedFiles.length > 0 ? (
                     <span>
-                      {gt("Unchanged files: {count}", {
-                        count: result.unchangedFiles.length,
-                      })}
+                      {gt`Unchanged files: ${result.unchangedFiles.length}`}
                     </span>
                   ) : null}
                 </p>
@@ -524,7 +517,7 @@ export function BotImportDialog({
             }
             onClick={() => void apply()}
           >
-            {applying ? gt("Importing…") : gt("Apply import")}
+            {applying ? gt`Importing…` : gt`Apply import`}
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -555,7 +548,7 @@ function BotImportFilePreview({
         ) : null}
         <span className="font-medium">{file.targetPath}</span>
         <span className="text-muted-foreground">
-          {file.sourcePath} · {gt("{bytes} B", { bytes: file.bytes })}
+          {file.sourcePath} · {gt`${file.bytes} B`}
         </span>
       </summary>
       {open ? (

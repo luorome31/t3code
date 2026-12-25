@@ -1022,7 +1022,7 @@ vi.mock(import("../../state/entities"), async (original) => ({
       workspaceRoot: "/repo/project",
     },
   ]) as never,
-  useThreadShells: (() =>
+  useQuietThreadShells: (() =>
     state.threads.map((association) => ({
       environmentId: state.environmentId,
       id: association.threadId,

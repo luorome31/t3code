@@ -20,7 +20,7 @@ import {
   type ScheduledTask,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { T, useGT, useLocale, useMessages } from "gt-react";
+import { T, mSource, useGT, useLocale, useMessages } from "gt-react";
 import {
   CalendarClockIcon,
   ExternalLinkIcon,
@@ -33,7 +33,8 @@ import {
 import { useState } from "react";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { useEnvironment } from "../../state/environments";
-import { m } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
@@ -55,7 +56,7 @@ import {
   switchScheduleDraftMode,
   type DraftState,
 } from "../settings/scheduledTasksSettings.logic";
-import { ScheduledRelativeLabel } from "../settings/ScheduledTasksSettings";
+import { ScheduledRelativeLabel } from "../settings/ScheduledRelativeLabel";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -76,8 +77,8 @@ import {
   botAutomationTaskStatusVariant as statusVariant,
 } from "./botPanelLabels";
 
-function errorText(cause: unknown) {
-  return cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : String(cause);
+function errorText(cause: unknown, resolve: MessageResolver = mSource) {
+  return cause instanceof Error ? (thrownErrorMessage(cause, resolve) ?? cause.message) : String(cause);
 }
 
 export function BotAutomationsPanel({
@@ -89,6 +90,7 @@ export function BotAutomationsPanel({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const locale = useLocale();
   const environment = useEnvironment(environmentId);
   const offersSkipPrecheck = scheduledTaskSkipPrecheckSupported(
@@ -167,7 +169,7 @@ export function BotAutomationsPanel({
 
   const remove = async (task: ScheduledTask) => {
     if (!guard(canDelete)) return;
-    const message = `${gt('Delete "{title}"?', { title: task.title })}\n${gt("This cannot be undone.")}`;
+    const message = `${gt`Delete "${task.title}"?`}\n${gt`This cannot be undone.`}`;
     const confirmed =
       (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message);
     if (!confirmed) return;
@@ -253,6 +255,7 @@ export function BotAutomationsPanel({
                   <p className="text-xs text-muted-foreground">
                     {scheduleLabel(
                       task.schedule,
+                      timestampFormat,
                       tasksQuery.data?.timeZone,
                       task.nextRunAt,
                       messages,
@@ -280,7 +283,7 @@ export function BotAutomationsPanel({
                     onClick={() => void toggle(task, !task.enabled)}
                   >
                     {task.enabled ? <PauseIcon /> : <PlayIcon />}
-                    {task.enabled ? gt("Pause") : gt("Resume")}
+                    {task.enabled ? gt`Pause` : gt`Resume`}
                   </Button>
                   {task.schedule.type !== "webhook" ? (
                     <>
@@ -308,7 +311,7 @@ export function BotAutomationsPanel({
                     size="icon-xs"
                     variant="ghost"
                     disabled={!canEdit || busy || busyTaskId !== null}
-                    aria-label={gt("Edit {title}", { title: task.title })}
+                    aria-label={gt`Edit ${task.title}`}
                     render={
                       <Link
                         to="/settings/scheduled-tasks"
@@ -322,7 +325,7 @@ export function BotAutomationsPanel({
                     size="icon-xs"
                     variant="ghost"
                     disabled={!canDelete || busy || busyTaskId !== null}
-                    aria-label={gt("Delete {title}", { title: task.title })}
+                    aria-label={gt`Delete ${task.title}`}
                     onClick={() => void remove(task)}
                   >
                     <Trash2Icon className="size-3.5" />
@@ -407,23 +410,23 @@ function BotAutomationDialog({
     const trimmedTitle = draft.title.trim();
     const trimmedPrompt = draft.prompt.trim();
     if (trimmedTitle.length === 0 || trimmedPrompt.length === 0) {
-      setLocalError(gt("Add a title and prompt."));
+      setLocalError(gt`Add a title and prompt.`);
       return;
     }
     const schedule = scheduleFromDraft(draft);
     if (schedule === null) {
-      setLocalError(scheduleDraftErrors(draft)[0]?.description ?? gt("Pick a valid schedule."));
+      setLocalError(scheduleDraftErrors(draft)[0]?.description ?? gt`Pick a valid schedule.`);
       return;
     }
     if (draft.precheckEnabled && !offersPrecheck) {
       setLocalError(
-        gt("This environment runs an older T3 Code. Update it to run precheck commands."),
+        gt`This environment runs an older T3 Code. Update it to run precheck commands.`,
       );
       return;
     }
     const precheckPatch = precheckInputPatch(draft);
     if (precheckPatch === null) {
-      setLocalError(precheckDraftErrors(draft)[0]?.description ?? gt("Precheck is incomplete"));
+      setLocalError(precheckDraftErrors(draft)[0]?.description ?? gt`Precheck is incomplete`);
       return;
     }
     let missedRunGraceMinutes: number | undefined;
@@ -435,10 +438,7 @@ function BotAutomationDialog({
         parsed > SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES
       ) {
         setLocalError(
-          gt("Missed-run grace must be a whole number between {min} and {max} minutes.", {
-            min: SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES,
-            max: SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES,
-          }),
+          gt`Missed-run grace must be a whole number between ${SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES} and ${SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES} minutes.`,
         );
         return;
       }
@@ -481,7 +481,7 @@ function BotAutomationDialog({
             <T>New automation</T>
           </DialogTitle>
           <DialogDescription>
-            {gt("Scheduled runs use this bot's home project, model, and files.")}
+            {gt`Scheduled runs use this bot's home project, model, and files.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -493,7 +493,7 @@ function BotAutomationDialog({
               <Input
                 id="bot-automation-title"
                 value={draft.title}
-                placeholder={gt("e.g. Morning issue triage")}
+                placeholder={gt`e.g. Morning issue triage`}
                 onChange={(event) =>
                   setDraft((current) => ({ ...current, title: event.target.value }))
                 }
@@ -507,7 +507,7 @@ function BotAutomationDialog({
                 id="bot-automation-prompt"
                 rows={4}
                 value={draft.prompt}
-                placeholder={gt("What should the bot do each time?")}
+                placeholder={gt`What should the bot do each time?`}
                 onChange={(event) =>
                   setDraft((current) => ({ ...current, prompt: event.target.value }))
                 }
@@ -558,7 +558,7 @@ function BotAutomationDialog({
             <T>Cancel</T>
           </DialogClose>
           <Button size="sm" disabled={saving || busy || !canOperate} onClick={() => void submit()}>
-            {saving ? gt("Saving…") : gt("Create automation")}
+            {saving ? gt`Saving…` : gt`Create automation`}
           </Button>
         </DialogFooter>
       </DialogPopup>

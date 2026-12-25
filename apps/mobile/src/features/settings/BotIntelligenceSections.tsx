@@ -40,7 +40,7 @@ import {
   type BotUpkeepView,
   type EnvironmentId,
 } from "@t3tools/contracts";
-import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
+import { msg, part, plural, T, useGT, useLocale, useMessages, type Msg } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 
@@ -111,89 +111,89 @@ import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 const UPKEEP_FREQUENCIES = ["off", "daily", "weekly"] as const;
 
-const WEEKDAY_LABELS: Record<number, string> = {
-  0: msg("Su", { $context: "two-letter Sunday" }),
-  1: msg("Mo", { $context: "two-letter Monday" }),
-  2: msg("Tu", { $context: "two-letter Tuesday" }),
-  3: msg("We", { $context: "two-letter Wednesday" }),
-  4: msg("Th", { $context: "two-letter Thursday" }),
-  5: msg("Fr", { $context: "two-letter Friday" }),
-  6: msg("Sa", { $context: "two-letter Saturday" }),
+const WEEKDAY_LABELS: Record<number, string | Msg> = {
+  0: msg({ context: "two-letter Sunday" })`Su`,
+  1: msg({ context: "two-letter Monday" })`Mo`,
+  2: msg({ context: "two-letter Tuesday" })`Tu`,
+  3: msg({ context: "two-letter Wednesday" })`We`,
+  4: msg({ context: "two-letter Thursday" })`Th`,
+  5: msg({ context: "two-letter Friday" })`Fr`,
+  6: msg({ context: "two-letter Saturday" })`Sa`,
 };
 
-const AUTOMATION_STATUS_LABELS: Record<BotAutomationRunState, string> = {
-  never: msg("Never run", { $context: "bot automation status" }),
-  succeeded: msg("Succeeded", { $context: "bot automation status" }),
-  failed: msg("Failed", { $context: "bot automation status" }),
-  skipped: msg("Skipped", { $context: "bot automation status" }),
+const AUTOMATION_STATUS_LABELS: Record<BotAutomationRunState, string | Msg> = {
+  never: msg({ context: "bot automation status" })`Never run`,
+  succeeded: msg({ context: "bot automation status" })`Succeeded`,
+  failed: msg({ context: "bot automation status" })`Failed`,
+  skipped: msg({ context: "bot automation status" })`Skipped`,
 };
 
-const AUTOMATION_REASON_LABELS: Record<BotAutomationReasonCode, string> = {
-  disabled: msg("This automation is turned off."),
-  busy: msg("The bot is busy with another run. Try again when it finishes."),
-  tool_policy: msg("The bot's tool policy does not allow this automation."),
-  bots_disabled: msg("Bots are disabled in Settings."),
-  no_new_conversations: msg("No new conversations since the last upkeep run."),
-  proposal_required: msg("New conversations need a memory proposal. Review the proposal below."),
-  not_due: msg("This automation is not due yet."),
+const AUTOMATION_REASON_LABELS: Record<BotAutomationReasonCode, string | Msg> = {
+  disabled: msg`This automation is turned off.`,
+  busy: msg`The bot is busy with another run. Try again when it finishes.`,
+  tool_policy: msg`The bot's tool policy does not allow this automation.`,
+  bots_disabled: msg`Bots are disabled in Settings.`,
+  no_new_conversations: msg`No new conversations since the last upkeep run.`,
+  proposal_required: msg`New conversations need a memory proposal. Review the proposal below.`,
+  not_due: msg`This automation is not due yet.`,
 };
 
-const UPKEEP_FREQUENCY_LABELS: Record<(typeof UPKEEP_FREQUENCIES)[number], string> = {
-  off: msg("Off", { $context: "bot upkeep frequency" }),
-  daily: msg("Daily", { $context: "bot upkeep frequency" }),
-  weekly: msg("Weekly", { $context: "bot upkeep frequency" }),
+const UPKEEP_FREQUENCY_LABELS: Record<(typeof UPKEEP_FREQUENCIES)[number], string | Msg> = {
+  off: msg({ context: "bot upkeep frequency" })`Off`,
+  daily: msg({ context: "bot upkeep frequency" })`Daily`,
+  weekly: msg({ context: "bot upkeep frequency" })`Weekly`,
 };
 
-const SUGGESTION_STATUS_LABELS: Record<BotSuggestionStatus, string> = {
-  new: msg("New", { $context: "bot suggestion status" }),
-  dismissed: msg("Dismissed", { $context: "bot suggestion status" }),
-  converted: msg("Converted", { $context: "bot suggestion status" }),
+const SUGGESTION_STATUS_LABELS: Record<BotSuggestionStatus, string | Msg> = {
+  new: msg({ context: "bot suggestion status" })`New`,
+  dismissed: msg({ context: "bot suggestion status" })`Dismissed`,
+  converted: msg({ context: "bot suggestion status" })`Converted`,
 };
 
-const SUGGESTION_FILTER_LABELS: Record<BotSuggestionFilter, string> = {
-  all: msg("All", { $context: "bot suggestion filter" }),
-  new: msg("New", { $context: "bot suggestion status" }),
-  dismissed: msg("Dismissed", { $context: "bot suggestion status" }),
-  converted: msg("Converted", { $context: "bot suggestion status" }),
+const SUGGESTION_FILTER_LABELS: Record<BotSuggestionFilter, string | Msg> = {
+  all: msg({ context: "bot suggestion filter" })`All`,
+  new: msg({ context: "bot suggestion status" })`New`,
+  dismissed: msg({ context: "bot suggestion status" })`Dismissed`,
+  converted: msg({ context: "bot suggestion status" })`Converted`,
 };
 
-const SUGGESTION_ACTION_KIND_LABELS: Record<BotSuggestionActionKind, string> = {
-  create_item: msg("Create item", { $context: "bot suggestion action kind" }),
-  start_thread: msg("Start thread", { $context: "bot suggestion action kind" }),
-  review: msg("Review", { $context: "bot suggestion action kind" }),
-  none: msg("No action", { $context: "bot suggestion action kind" }),
+const SUGGESTION_ACTION_KIND_LABELS: Record<BotSuggestionActionKind, string | Msg> = {
+  create_item: msg({ context: "bot suggestion action kind" })`Create item`,
+  start_thread: msg({ context: "bot suggestion action kind" })`Start thread`,
+  review: msg({ context: "bot suggestion action kind" })`Review`,
+  none: msg({ context: "bot suggestion action kind" })`No action`,
 };
 
-const SUGGESTION_SOURCE_LABELS: Record<BotSuggestionSource, string> = {
-  user: msg("User", { $context: "bot suggestion source" }),
-  look_around: msg("Look around", { $context: "bot suggestion source" }),
-  model: msg("Model", { $context: "bot suggestion source" }),
+const SUGGESTION_SOURCE_LABELS: Record<BotSuggestionSource, string | Msg> = {
+  user: msg({ context: "bot suggestion source" })`User`,
+  look_around: msg({ context: "bot suggestion source" })`Look around`,
+  model: msg({ context: "bot suggestion source" })`Model`,
 };
 
-const SUGGESTION_EVIDENCE_KIND_LABELS: Record<BotSuggestionEvidenceKind, string> = {
-  thread: msg("Thread", { $context: "bot suggestion evidence kind" }),
-  item: msg("Item", { $context: "bot suggestion evidence kind" }),
-  project: msg("Project", { $context: "bot suggestion evidence kind" }),
-  pull_request: msg("Pull request", { $context: "bot suggestion evidence kind" }),
-  issue: msg("Issue", { $context: "bot suggestion evidence kind" }),
-  note: msg("Note", { $context: "bot suggestion evidence kind" }),
+const SUGGESTION_EVIDENCE_KIND_LABELS: Record<BotSuggestionEvidenceKind, string | Msg> = {
+  thread: msg({ context: "bot suggestion evidence kind" })`Thread`,
+  item: msg({ context: "bot suggestion evidence kind" })`Item`,
+  project: msg({ context: "bot suggestion evidence kind" })`Project`,
+  pull_request: msg({ context: "bot suggestion evidence kind" })`Pull request`,
+  issue: msg({ context: "bot suggestion evidence kind" })`Issue`,
+  note: msg({ context: "bot suggestion evidence kind" })`Note`,
 };
 
-const TOOL_CAPABILITY_LABELS: Record<BotToolCapability, string> = {
-  look_around: msg("Look around", { $context: "bot tool capability" }),
-  memory_upkeep: msg("Memory upkeep", { $context: "bot tool capability" }),
-  skills: msg("Skills", { $context: "bot tool capability" }),
-  items: msg("Items", { $context: "bot tool capability" }),
-  messaging: msg("Messaging", { $context: "bot tool capability" }),
-  templates: msg("Templates", { $context: "bot tool capability" }),
-  suggestions: msg("Suggestions", { $context: "bot tool capability" }),
-  threads: msg("Threads", { $context: "bot tool capability" }),
-  tool_policy: msg("Tool policy", { $context: "bot tool capability" }),
+const TOOL_CAPABILITY_LABELS: Record<BotToolCapability, string | Msg> = {
+  look_around: msg({ context: "bot tool capability" })`Look around`,
+  memory_upkeep: msg({ context: "bot tool capability" })`Memory upkeep`,
+  skills: msg({ context: "bot tool capability" })`Skills`,
+  items: msg({ context: "bot tool capability" })`Items`,
+  messaging: msg({ context: "bot tool capability" })`Messaging`,
+  templates: msg({ context: "bot tool capability" })`Templates`,
+  suggestions: msg({ context: "bot tool capability" })`Suggestions`,
+  threads: msg({ context: "bot tool capability" })`Threads`,
+  tool_policy: msg({ context: "bot tool capability" })`Tool policy`,
 };
 
-const TOOL_POLICY_MODE_LABELS: Record<BotToolPolicyMode, string> = {
-  inherit: msg("Inherit", { $context: "bot tool policy mode" }),
-  override: msg("Override", { $context: "bot tool policy mode" }),
+const TOOL_POLICY_MODE_LABELS: Record<BotToolPolicyMode, string | Msg> = {
+  inherit: msg({ context: "bot tool policy mode" })`Inherit`,
+  override: msg({ context: "bot tool policy mode" })`Override`,
 };
 
 const SUGGESTION_FILTERS: ReadonlyArray<BotSuggestionFilter> = [
@@ -220,17 +220,17 @@ function issueText(
   if (issue === null) return null;
   switch (issue) {
     case "no_weekdays":
-      return gt("Pick at least one weekday.");
+      return gt`Pick at least one weekday.`;
     case "end_before_start":
-      return gt("End time must be at or after the start time.");
+      return gt`End time must be at or after the start time.`;
     case "invalid_hour":
-      return gt("Pick a valid hour.");
+      return gt`Pick a valid hour.`;
     case "invalid_interval":
-      return gt("Pick an interval between 1 and 12 hours.");
+      return gt`Pick an interval between 1 and 12 hours.`;
     case "invalid_weekday":
-      return gt("Pick valid weekdays.");
+      return gt`Pick valid weekdays.`;
     case "invalid_frequency":
-      return gt("Pick a valid frequency.");
+      return gt`Pick a valid frequency.`;
   }
 }
 
@@ -240,83 +240,81 @@ function suggestionDraftIssueText(
 ): string {
   switch (issue) {
     case "title_required":
-      return gt("Add a title.");
+      return gt`Add a title.`;
     case "title_too_long":
-      return gt("The title is too long.");
+      return gt`The title is too long.`;
     case "summary_too_long":
-      return gt("The summary is too long.");
+      return gt`The summary is too long.`;
     case "action_required":
-      return gt("Add a suggested action.");
+      return gt`Add a suggested action.`;
     case "action_too_long":
-      return gt("The suggested action is too long.");
+      return gt`The suggested action is too long.`;
     case "evidence_too_many":
-      return gt("Add at most 20 evidence entries.");
+      return gt`Add at most 20 evidence entries.`;
     case "evidence_label_required":
-      return gt("Add a label to each evidence entry.");
+      return gt`Add a label to each evidence entry.`;
     case "evidence_label_too_long":
-      return gt("An evidence label is too long.");
+      return gt`An evidence label is too long.`;
     case "evidence_url_too_long":
-      return gt("An evidence URL is too long.");
+      return gt`An evidence URL is too long.`;
   }
 }
 
 function convertIssueText(issue: BotSuggestionConvertIssue, gt: ReturnType<typeof useGT>): string {
   switch (issue) {
     case "title_required":
-      return gt("Add a title.");
+      return gt`Add a title.`;
     case "title_too_long":
-      return gt("The title is too long.");
+      return gt`The title is too long.`;
     case "body_too_long":
-      return gt("The body is too long.");
+      return gt`The body is too long.`;
   }
 }
 
 function skillIssueText(issue: BotSkillDraftIssue, gt: ReturnType<typeof useGT>): string {
   switch (issue) {
     case "name_required":
-      return gt("Add a skill name.");
+      return gt`Add a skill name.`;
     case "name_too_long":
-      return gt("The skill name is too long.");
+      return gt`The skill name is too long.`;
     case "name_invalid":
-      return gt("Use letters, numbers, dots, underscores, or dashes for the skill name.");
+      return gt`Use letters, numbers, dots, underscores, or dashes for the skill name.`;
     case "name_exists":
-      return gt("A skill with this name already exists.");
+      return gt`A skill with this name already exists.`;
     case "content_too_long":
-      return gt("The skill content exceeds the character limit.");
+      return gt`The skill content exceeds the character limit.`;
     case "content_too_large":
-      return gt("The skill content exceeds the byte limit.");
+      return gt`The skill content exceeds the byte limit.`;
     case "content_has_nul":
-      return gt("The skill content contains unsupported characters.");
+      return gt`The skill content contains unsupported characters.`;
   }
 }
 
 function toolPolicyIssueText(issue: BotToolPolicyDraftIssue, gt: ReturnType<typeof useGT>): string {
   switch (issue) {
     case "capability_conflict":
-      return gt("A capability cannot be both allowed and denied.");
+      return gt`A capability cannot be both allowed and denied.`;
     case "override_requires_capability":
-      return gt("An override policy must allow at least one capability or all capabilities.");
+      return gt`An override policy must allow at least one capability or all capabilities.`;
     case "too_many_tools":
-      return gt("Add at most 200 allowed tools.");
+      return gt`Add at most 200 allowed tools.`;
     case "tool_name_too_long":
-      return gt("A tool name is too long.");
+      return gt`A tool name is too long.`;
     case "too_many_mcp_servers":
-      return gt("Add at most 50 allowed MCP servers.");
+      return gt`Add at most 50 allowed MCP servers.`;
     case "mcp_server_too_long":
-      return gt("An MCP server name is too long.");
+      return gt`An MCP server name is too long.`;
   }
 }
 
 function proposalIssueText(issue: BotMemoryProposalIssue, gt: ReturnType<typeof useGT>): string {
   switch (issue) {
     case "empty":
-      return gt("The memory proposal cannot be empty.");
+      return gt`The memory proposal cannot be empty.`;
     case "too_long":
-      return gt("The memory proposal exceeds {limit} characters.", {
-        limit: BOT_MEMORY_MAX_CHARS.toLocaleString(),
-      });
+      return gt`The memory proposal exceeds ${BOT_MEMORY_MAX_CHARS.toLocaleString()} characters.`;
     case "has_nul":
-      return gt("The memory proposal contains unsupported characters.");
+      return gt`The memory proposal contains unsupported characters.`;
   }
 }
 
@@ -338,14 +336,14 @@ function BotStepperRow(props: {
       <Button
         size="compact"
         label="−"
-        accessibilityLabel={gt("Decrease {label}", { label: props.label })}
+        accessibilityLabel={gt`Decrease ${props.label}`}
         disabled={disabled || !props.canDecrease}
         onPress={props.onDecrease}
       />
       <Button
         size="compact"
         label="+"
-        accessibilityLabel={gt("Increase {label}", { label: props.label })}
+        accessibilityLabel={gt`Increase ${props.label}`}
         disabled={disabled || !props.canIncrease}
         onPress={props.onIncrease}
       />
@@ -408,8 +406,8 @@ export function BotLookAroundSection({
   return (
     <>
       <SettingsSection
-        title={gt("Look around")}
-        footer={gt("Scan recent items, runs, and threads for suggestions. This runs read-only.")}
+        title={gt`Look around`}
+        footer={gt`Scan recent items, runs, and threads for suggestions. This runs read-only.`}
       >
         {lookAroundQuery.error ? (
           <View className="gap-2 p-4">
@@ -417,14 +415,14 @@ export function BotLookAroundSection({
             <View className="flex-row flex-wrap gap-2">
               <Button
                 size="compact"
-                label={running ? gt("Running…") : gt("Run now")}
+                label={running ? gt`Running…` : gt`Run now`}
                 loading={running}
                 disabled={running || !canRun}
                 onPress={() => void runNow()}
               />
               <Button
                 size="compact"
-                label={gt("Retry")}
+                label={gt`Retry`}
                 disabled={running}
                 onPress={() => lookAroundQuery.refresh()}
               />
@@ -443,28 +441,30 @@ export function BotLookAroundSection({
               view={view}
               onEdited={() => setNotice(null)}
               onSaved={() => {
-                setNotice(gt("Look around settings saved."));
+                setNotice(gt`Look around settings saved.`);
                 lookAroundQuery.refresh();
               }}
             />
             <View className="gap-1 border-t border-border-subtle px-4 py-3">
               <Text className="text-sm text-foreground-muted">
                 {lastRun
-                  ? `${m(AUTOMATION_STATUS_LABELS[lastRun.status])}${lastRun.at ? ` · ${gt("Last run {time}", { time: dateFormat.format(new Date(lastRun.at)) })}` : ""}`
+                  ? `${m(AUTOMATION_STATUS_LABELS[lastRun.status])}${lastRun.at ? ` · ${gt`Last run ${dateFormat.format(new Date(lastRun.at))}`}` : ""}`
                   : m(AUTOMATION_STATUS_LABELS.never)}
               </Text>
               {view.status.lastSuggestionCount !== undefined ? (
                 <Text className="text-sm text-foreground-muted">
-                  {gt("{count, plural, one {{count} suggestion} other {{count} suggestions}}", {
-                    count: view.status.lastSuggestionCount,
-                  })}
+                  {gt`${plural(
+                    { count: view.status.lastSuggestionCount },
+                    {
+                      one: part`${{ count: view.status.lastSuggestionCount }} suggestion`,
+                      other: part`${{ count: view.status.lastSuggestionCount }} suggestions`,
+                    },
+                  )}`}
                 </Text>
               ) : null}
               {view.nextRunAt ? (
                 <Text className="text-sm text-foreground-muted">
-                  {gt("Next run {time}", {
-                    time: dateFormat.format(new Date(view.nextRunAt)),
-                  })}
+                  {gt`Next run ${dateFormat.format(new Date(view.nextRunAt))}`}
                 </Text>
               ) : null}
               {lastReasonCode ? (
@@ -476,14 +476,14 @@ export function BotLookAroundSection({
               ) : null}
               {view.status.readOnly ? (
                 <Text className="text-sm text-foreground-muted">
-                  {gt("Read-only enforced by {by}", { by: view.status.readOnly.enforcedBy })}
+                  {gt`Read-only enforced by ${view.status.readOnly.enforcedBy}`}
                 </Text>
               ) : null}
             </View>
             <View className="border-t border-border-subtle px-4 py-3">
               <Button
                 size="compact"
-                label={running ? gt("Running…") : gt("Run now")}
+                label={running ? gt`Running…` : gt`Run now`}
                 loading={running}
                 disabled={running || !canRun}
                 onPress={() => void runNow()}
@@ -500,11 +500,14 @@ export function BotLookAroundSection({
             runResult.status === "succeeded"
               ? ` · ${
                   runResult.suggestionIds.length === 0
-                    ? gt("No new suggestions.")
-                    : gt(
-                        "{count, plural, one {{count} suggestion created.} other {{count} suggestions created.}}",
+                    ? gt`No new suggestions.`
+                    : gt`${plural(
                         { count: runResult.suggestionIds.length },
-                      )
+                        {
+                          one: part`${{ count: runResult.suggestionIds.length }} suggestion created.`,
+                          other: part`${{ count: runResult.suggestionIds.length }} suggestions created.`,
+                        },
+                      )}`
                 }`
               : runReasonCode
                 ? ` · ${m(AUTOMATION_REASON_LABELS[runReasonCode])}`
@@ -573,8 +576,8 @@ function BotLookAroundConfigForm({
   return (
     <>
       <SettingsSwitchRow
-        label={gt("Enabled")}
-        subtitle={gt("Run automatically during active hours.")}
+        label={gt`Enabled`}
+        subtitle={gt`Run automatically during active hours.`}
         value={draft.enabled}
         disabled={saving || !canSet}
         onValueChange={(enabled) => setDraft((current) => ({ ...current, enabled }))}
@@ -589,7 +592,7 @@ function BotLookAroundConfigForm({
             return (
               <SettingsChoiceChip
                 key={day}
-                label={m(WEEKDAY_LABELS[day] ?? msg("Day"))}
+                label={m(WEEKDAY_LABELS[day] ?? msg`Day`)}
                 selected={selected}
                 disabled={saving || !canSet}
                 onPress={() =>
@@ -604,7 +607,7 @@ function BotLookAroundConfigForm({
         </View>
       </View>
       <BotStepperRow
-        label={gt("Start hour")}
+        label={gt`Start hour`}
         value={formatBotHour(draft.startHour)}
         disabled={saving || !canSet}
         canDecrease={draft.startHour > 0}
@@ -623,7 +626,7 @@ function BotLookAroundConfigForm({
         }
       />
       <BotStepperRow
-        label={gt("End hour")}
+        label={gt`End hour`}
         value={formatBotHour(draft.endHour)}
         disabled={saving || !canSet}
         canDecrease={draft.endHour > 0}
@@ -642,8 +645,8 @@ function BotLookAroundConfigForm({
         }
       />
       <BotStepperRow
-        label={gt("Every")}
-        value={gt("{count} hours", { count: draft.intervalHours })}
+        label={gt`Every`}
+        value={gt`${draft.intervalHours} hours`}
         disabled={saving || !canSet}
         canDecrease={draft.intervalHours > 1}
         canIncrease={draft.intervalHours < 12}
@@ -672,7 +675,7 @@ function BotLookAroundConfigForm({
         <Button
           size="compact"
           tone="primary"
-          label={saving ? gt("Saving…") : gt("Save")}
+          label={saving ? gt`Saving…` : gt`Save`}
           loading={saving}
           disabled={saving || !canSet || issue !== null || !changed}
           onPress={() => void save()}
@@ -799,16 +802,16 @@ export function BotSuggestionsSection({
       }
       return;
     }
-    setNotice(gt("Suggestion dismissed."));
+    setNotice(gt`Suggestion dismissed.`);
     setConvertResult(null);
   };
 
   const askDismiss = (suggestion: BotSuggestion) => {
     if (busyId !== null || activeEditorKeyRef.current !== null || !canDismiss) return;
     Dialog.confirm({
-      title: gt('Dismiss "{title}"?', { title: suggestion.title }),
-      message: gt("Dismissed suggestions stay in history but leave the new list."),
-      confirmText: gt("Dismiss"),
+      title: gt`Dismiss "${suggestion.title}"?`,
+      message: gt`Dismissed suggestions stay in history but leave the new list.`,
+      confirmText: gt`Dismiss`,
       destructive: true,
       onConfirm: () => void dismiss(suggestion),
     });
@@ -835,36 +838,38 @@ export function BotSuggestionsSection({
     }
     setNotice(
       result.value.status === "skipped"
-        ? (result.value.reason ?? gt("Look around skipped."))
-        : gt("Look around started."),
+        ? (result.value.reason ?? gt`Look around skipped.`)
+        : gt`Look around started.`,
     );
   };
 
   return (
     <>
       <SettingsSection
-        title={gt("Suggestions")}
-        footer={gt(
-          "Follow-up ideas from look around or the bot. Convert one into an item or thread.",
-        )}
+        title={gt`Suggestions`}
+        footer={gt`Follow-up ideas from look around or the bot. Convert one into an item or thread.`}
       >
         <View className="flex-row flex-wrap items-center justify-between gap-2 px-4 py-3">
           <Text className="min-w-0 flex-1 text-sm text-foreground-muted">
-            {gt("{count, plural, one {{count} suggestion} other {{count} suggestions}}", {
-              count: suggestions.length,
-            })}
+            {gt`${plural(
+              { count: suggestions.length },
+              {
+                one: part`${{ count: suggestions.length }} suggestion`,
+                other: part`${{ count: suggestions.length }} suggestions`,
+              },
+            )}`}
           </Text>
           <View className="flex-row flex-wrap items-center gap-2">
             <Button
               size="compact"
-              label={runningLookAround ? gt("Looking around…") : gt("Look around")}
+              label={runningLookAround ? gt`Looking around…` : gt`Look around`}
               loading={runningLookAround}
               disabled={!canRunLookAround || actionsLocked}
               onPress={() => void triggerLookAround()}
             />
             <Button
               size="compact"
-              label={gt("New suggestion")}
+              label={gt`New suggestion`}
               disabled={!canCreate || actionsLocked}
               onPress={() => openEditor({ kind: "create" })}
             />
@@ -891,8 +896,8 @@ export function BotSuggestionsSection({
         ) : filtered.length === 0 ? (
           <Text className="p-4 text-base text-foreground-muted">
             {suggestions.length === 0
-              ? gt("No suggestions yet. Run look around or add one.")
-              : gt("No suggestions in this status.")}
+              ? gt`No suggestions yet. Run look around or add one.`
+              : gt`No suggestions in this status.`}
           </Text>
         ) : (
           filtered.map((suggestion) => {
@@ -909,15 +914,13 @@ export function BotSuggestionsSection({
                       : ""
                   }${
                     suggestion.source ? ` · ${m(SUGGESTION_SOURCE_LABELS[suggestion.source])}` : ""
-                  } · ${gt("Created {time}", {
-                    time: dateFormat.format(new Date(suggestion.createdAt)),
-                  })}`}
+                  } · ${gt`Created ${dateFormat.format(new Date(suggestion.createdAt))}`}`}
                 </Text>
                 {suggestion.summary.trim().length > 0 ? (
                   <Text className="text-sm text-foreground-muted">{suggestion.summary}</Text>
                 ) : null}
                 <Text className="text-sm text-foreground">
-                  {`${gt("Suggested action:")} ${suggestion.suggestedAction}`}
+                  {`${gt`Suggested action:`} ${suggestion.suggestedAction}`}
                 </Text>
                 {suggestion.evidence.length > 0 ? (
                   <View className="gap-1">
@@ -935,7 +938,7 @@ export function BotSuggestionsSection({
                           {evidence.threadId ? (
                             <Button
                               size="compact"
-                              label={gt("Open evidence thread")}
+                              label={gt`Open evidence thread`}
                               onPress={() =>
                                 selectDetail({
                                   name: "Thread",
@@ -956,7 +959,7 @@ export function BotSuggestionsSection({
                   {botSuggestionCanEdit(suggestion) ? (
                     <Button
                       size="compact"
-                      label={gt("Edit")}
+                      label={gt`Edit`}
                       disabled={disabled || !canUpdate}
                       onPress={() => openEditor({ kind: "edit", suggestion })}
                     />
@@ -964,7 +967,7 @@ export function BotSuggestionsSection({
                   {botSuggestionCanConvert(suggestion) && suggestion.status !== "converted" ? (
                     <Button
                       size="compact"
-                      label={gt("Convert")}
+                      label={gt`Convert`}
                       disabled={disabled || !canConvert}
                       onPress={() => openEditor({ kind: "convert", suggestion })}
                     />
@@ -972,7 +975,7 @@ export function BotSuggestionsSection({
                   {botSuggestionCanDismiss(suggestion) ? (
                     <Button
                       size="compact"
-                      label={gt("Dismiss")}
+                      label={gt`Dismiss`}
                       disabled={disabled || !canDismiss}
                       onPress={() => askDismiss(suggestion)}
                     />
@@ -988,7 +991,7 @@ export function BotSuggestionsSection({
                     {convertedTarget?.kind === "thread" ? (
                       <Button
                         size="compact"
-                        label={gt("Open converted thread")}
+                        label={gt`Open converted thread`}
                         onPress={() =>
                           selectDetail({
                             name: "Thread",
@@ -1002,18 +1005,14 @@ export function BotSuggestionsSection({
                     ) : null}
                     {suggestion.convertedAt ? (
                       <Text className="text-sm text-foreground-muted">
-                        {gt("Converted {time}", {
-                          time: dateFormat.format(new Date(suggestion.convertedAt)),
-                        })}
+                        {gt`Converted ${dateFormat.format(new Date(suggestion.convertedAt))}`}
                       </Text>
                     ) : null}
                   </View>
                 ) : null}
                 {suggestion.status === "dismissed" && suggestion.dismissedAt ? (
                   <Text className="text-sm text-foreground-muted">
-                    {gt("Dismissed {time}", {
-                      time: dateFormat.format(new Date(suggestion.dismissedAt)),
-                    })}
+                    {gt`Dismissed ${dateFormat.format(new Date(suggestion.dismissedAt))}`}
                   </Text>
                 ) : null}
               </View>
@@ -1071,18 +1070,18 @@ export function BotSuggestionsSection({
       ) : null}
       {convertResult ? (
         <Notice
-          message={`${gt("Suggestion converted")}${
+          message={`${gt`Suggestion converted`}${
             convertResult.item
-              ? ` · ${gt("Created item: {title}", { title: convertResult.item.title })}`
+              ? ` · ${gt`Created item: ${convertResult.item.title}`}`
               : ""
-          }${convertResult.threadId ? ` · ${gt("Started a new thread.")}` : ""}`}
+          }${convertResult.threadId ? ` · ${gt`Started a new thread.`}` : ""}`}
         />
       ) : null}
       {convertResult?.threadId ? (
         <View className="px-1">
           <Button
             size="compact"
-            label={gt("Open thread")}
+            label={gt`Open thread`}
             onPress={() =>
               selectDetail({
                 name: "Thread",
@@ -1179,7 +1178,7 @@ function BotSuggestionForm({
       const input = botSuggestionCreateInputFromDraft(botId, draft, clientRequestId);
       if (input === null) {
         setSaving(false);
-        setError(gt("Check the suggestion fields."));
+        setError(gt`Check the suggestion fields.`);
         return;
       }
       const result = await createSuggestion({ environmentId, input });
@@ -1190,13 +1189,13 @@ function BotSuggestionForm({
         }
         return;
       }
-      onSaved(gt("Suggestion created."));
+      onSaved(gt`Suggestion created.`);
       return;
     }
     const input = botSuggestionUpdateInputFromDraft(suggestion.id, draft);
     if (input === null) {
       setSaving(false);
-      setError(gt("Check the suggestion fields."));
+      setError(gt`Check the suggestion fields.`);
       return;
     }
     const result = await updateSuggestion({ environmentId, input });
@@ -1207,33 +1206,33 @@ function BotSuggestionForm({
       }
       return;
     }
-    onSaved(gt("Suggestion updated."));
+    onSaved(gt`Suggestion updated.`);
   };
 
   return (
     <>
-      <SettingsSection title={suggestion === null ? gt("New suggestion") : gt("Edit suggestion")}>
+      <SettingsSection title={suggestion === null ? gt`New suggestion` : gt`Edit suggestion`}>
         <View className="gap-2 px-4 py-3">
           <Text className="text-sm text-foreground-muted">
             <T>Title</T>
           </Text>
           <AppTextInput
-            accessibilityLabel={gt("Suggestion title")}
+            accessibilityLabel={gt`Suggestion title`}
             value={draft.title}
             editable={!saving}
-            placeholder={gt("e.g. Investigate failing checks")}
+            placeholder={gt`e.g. Investigate failing checks`}
             onChangeText={(title) => setDraft((current) => ({ ...current, title }))}
           />
           <Text className="text-sm text-foreground-muted">
             <T>Summary</T>
           </Text>
           <AppTextInput
-            accessibilityLabel={gt("Suggestion summary")}
+            accessibilityLabel={gt`Suggestion summary`}
             value={draft.summary}
             editable={!saving}
             multiline
             textAlignVertical="top"
-            placeholder={gt("Why does this matter?")}
+            placeholder={gt`Why does this matter?`}
             className="min-h-20"
             onChangeText={(summary) => setDraft((current) => ({ ...current, summary }))}
           />
@@ -1241,10 +1240,10 @@ function BotSuggestionForm({
             <T>Suggested action</T>
           </Text>
           <AppTextInput
-            accessibilityLabel={gt("Suggested action")}
+            accessibilityLabel={gt`Suggested action`}
             value={draft.suggestedAction}
             editable={!saving}
-            placeholder={gt("What should happen next?")}
+            placeholder={gt`What should happen next?`}
             onChangeText={(suggestedAction) =>
               setDraft((current) => ({ ...current, suggestedAction }))
             }
@@ -1269,7 +1268,7 @@ function BotSuggestionForm({
             </Text>
             <Button
               size="compact"
-              label={gt("Add evidence")}
+              label={gt`Add evidence`}
               disabled={saving}
               onPress={() =>
                 setDraft((current) => ({
@@ -1311,24 +1310,24 @@ function BotSuggestionForm({
                   ))}
                 </View>
                 <AppTextInput
-                  accessibilityLabel={gt("Evidence label")}
+                  accessibilityLabel={gt`Evidence label`}
                   value={evidence.label}
                   editable={!saving}
-                  placeholder={gt("Label")}
+                  placeholder={gt`Label`}
                   onChangeText={(label) =>
                     updateEvidence(index, (current) => ({ ...current, label }))
                   }
                 />
                 <AppTextInput
-                  accessibilityLabel={gt("Evidence URL")}
+                  accessibilityLabel={gt`Evidence URL`}
                   value={evidence.url}
                   editable={!saving}
-                  placeholder={gt("URL (optional)")}
+                  placeholder={gt`URL (optional)`}
                   onChangeText={(url) => updateEvidence(index, (current) => ({ ...current, url }))}
                 />
                 <Button
                   size="compact"
-                  label={gt("Remove")}
+                  label={gt`Remove`}
                   disabled={saving}
                   onPress={() =>
                     setDraft((current) => ({
@@ -1349,16 +1348,16 @@ function BotSuggestionForm({
           ) : null}
         </View>
         <View className="flex-row flex-wrap gap-2 border-t border-border-subtle px-4 py-3">
-          <Button size="compact" label={gt("Cancel")} disabled={saving} onPress={onCancel} />
+          <Button size="compact" label={gt`Cancel`} disabled={saving} onPress={onCancel} />
           <Button
             size="compact"
             tone="primary"
             label={
               saving
-                ? gt("Saving…")
+                ? gt`Saving…`
                 : suggestion === null
-                  ? gt("Create suggestion")
-                  : gt("Save suggestion")
+                  ? gt`Create suggestion`
+                  : gt`Save suggestion`
             }
             loading={saving}
             disabled={saving || !canSave || issue !== null}
@@ -1432,7 +1431,7 @@ function BotSuggestionConvertForm({
       clientRequestId ?? undefined,
     );
     if (input === null) {
-      setError(gt("Check the conversion fields."));
+      setError(gt`Check the conversion fields.`);
       return;
     }
     setSaving(true);
@@ -1450,7 +1449,7 @@ function BotSuggestionConvertForm({
 
   return (
     <>
-      <SettingsSection title={gt("Convert suggestion")}>
+      <SettingsSection title={gt`Convert suggestion`}>
         <View className="gap-2 px-4 py-3">
           <Text className="text-sm text-foreground-muted">{suggestion.title}</Text>
           <Text className="text-sm text-foreground-muted">
@@ -1460,7 +1459,7 @@ function BotSuggestionConvertForm({
             {(["item", "thread"] as const).map((target) => (
               <SettingsChoiceChip
                 key={target}
-                label={target === "item" ? gt("Item") : gt("Thread")}
+                label={target === "item" ? gt`Item` : gt`Thread`}
                 selected={draft.target === target}
                 disabled={saving}
                 onPress={() => setDraft((current) => ({ ...current, target }))}
@@ -1473,7 +1472,7 @@ function BotSuggestionConvertForm({
                 <T>Title</T>
               </Text>
               <AppTextInput
-                accessibilityLabel={gt("Item title")}
+                accessibilityLabel={gt`Item title`}
                 value={draft.title}
                 editable={!saving}
                 onChangeText={(title) => setDraft((current) => ({ ...current, title }))}
@@ -1482,7 +1481,7 @@ function BotSuggestionConvertForm({
                 <T>Body</T>
               </Text>
               <AppTextInput
-                accessibilityLabel={gt("Item body")}
+                accessibilityLabel={gt`Item body`}
                 value={draft.body}
                 editable={!saving}
                 multiline
@@ -1503,16 +1502,16 @@ function BotSuggestionConvertForm({
           ) : null}
         </View>
         <View className="flex-row flex-wrap gap-2 border-t border-border-subtle px-4 py-3">
-          <Button size="compact" label={gt("Cancel")} disabled={saving} onPress={onCancel} />
+          <Button size="compact" label={gt`Cancel`} disabled={saving} onPress={onCancel} />
           <Button
             size="compact"
             tone="primary"
             label={
               saving
-                ? gt("Converting…")
+                ? gt`Converting…`
                 : draft.target === "item"
-                  ? gt("Convert to item")
-                  : gt("Convert to thread")
+                  ? gt`Convert to item`
+                  : gt`Convert to thread`
             }
             loading={saving}
             disabled={saving || !canConvert || issue !== null}
@@ -1600,9 +1599,7 @@ export function BotUpkeepSection({
   const describeFailureMessage = (cause: unknown) => {
     if (isRevisionConflict(cause)) {
       setConflict(true);
-      return gt(
-        "memory.md changed since you loaded it. Reload the latest memory before applying again.",
-      );
+      return gt`memory.md changed since you loaded it. Reload the latest memory before applying again.`;
     }
     return cause instanceof Error
       ? (errorDisplayMessage(cause, m) ?? cause.message)
@@ -1730,9 +1727,9 @@ export function BotUpkeepSection({
       return;
     }
     Dialog.confirm({
-      title: gt("Apply this memory proposal?"),
-      message: gt("memory.md will be rewritten and soul.md will not change."),
-      confirmText: gt("Apply proposal"),
+      title: gt`Apply this memory proposal?`,
+      message: gt`memory.md will be rewritten and soul.md will not change.`,
+      confirmText: gt`Apply proposal`,
       onConfirm: () => void applyProposal(),
     });
   };
@@ -1740,9 +1737,9 @@ export function BotUpkeepSection({
   const askUndo = () => {
     if (busy !== null || conflict || !canUndo || !canUndoRevision || memory === null) return;
     Dialog.confirm({
-      title: gt("Undo the last memory upkeep?"),
-      message: gt("memory.md will be restored from the previous revision."),
-      confirmText: gt("Undo last upkeep"),
+      title: gt`Undo the last memory upkeep?`,
+      message: gt`memory.md will be restored from the previous revision.`,
+      confirmText: gt`Undo last upkeep`,
       destructive: true,
       onConfirm: () => void undo(),
     });
@@ -1751,10 +1748,8 @@ export function BotUpkeepSection({
   return (
     <>
       <SettingsSection
-        title={gt("Memory upkeep")}
-        footer={gt(
-          "Periodically tidy memory.md from recent conversations. soul.md is never changed.",
-        )}
+        title={gt`Memory upkeep`}
+        footer={gt`Periodically tidy memory.md from recent conversations. soul.md is never changed.`}
       >
         {upkeepQuery.error ? (
           <View className="gap-2 p-4">
@@ -1762,14 +1757,14 @@ export function BotUpkeepSection({
             <View className="flex-row flex-wrap gap-2">
               <Button
                 size="compact"
-                label={busy === "run" ? gt("Checking…") : gt("Run check")}
+                label={busy === "run" ? gt`Checking…` : gt`Run check`}
                 loading={busy === "run"}
                 disabled={busy !== null || !canRun || conflict}
                 onPress={() => void runCheck()}
               />
               <Button
                 size="compact"
-                label={gt("Retry")}
+                label={gt`Retry`}
                 disabled={busy !== null}
                 onPress={() => upkeepQuery.refresh()}
               />
@@ -1788,28 +1783,24 @@ export function BotUpkeepSection({
               view={view}
               onEdited={() => setNotice(null)}
               onSaved={() => {
-                setNotice(gt("Memory upkeep settings saved."));
+                setNotice(gt`Memory upkeep settings saved.`);
                 upkeepQuery.refresh();
               }}
             />
             <View className="gap-1 border-t border-border-subtle px-4 py-3">
               <Text className="text-sm text-foreground-muted">
                 {lastRun
-                  ? `${m(AUTOMATION_STATUS_LABELS[lastRun.status])}${lastRun.at ? ` · ${gt("Last run {time}", { time: dateFormat.format(new Date(lastRun.at)) })}` : ""}`
+                  ? `${m(AUTOMATION_STATUS_LABELS[lastRun.status])}${lastRun.at ? ` · ${gt`Last run ${dateFormat.format(new Date(lastRun.at))}`}` : ""}`
                   : m(AUTOMATION_STATUS_LABELS.never)}
               </Text>
               {view.status.lastAppliedRevision !== undefined ? (
                 <Text className="text-sm text-foreground-muted">
-                  {gt("Last applied revision {revision}", {
-                    revision: view.status.lastAppliedRevision,
-                  })}
+                  {gt`Last applied revision ${view.status.lastAppliedRevision}`}
                 </Text>
               ) : null}
               {view.nextRunAt ? (
                 <Text className="text-sm text-foreground-muted">
-                  {gt("Next run {time}", {
-                    time: dateFormat.format(new Date(view.nextRunAt)),
-                  })}
+                  {gt`Next run ${dateFormat.format(new Date(view.nextRunAt))}`}
                 </Text>
               ) : null}
               {lastReasonCode ? (
@@ -1823,7 +1814,7 @@ export function BotUpkeepSection({
             <View className="border-t border-border-subtle px-4 py-3">
               <Button
                 size="compact"
-                label={busy === "run" ? gt("Checking…") : gt("Run check")}
+                label={busy === "run" ? gt`Checking…` : gt`Run check`}
                 loading={busy === "run"}
                 disabled={busy !== null || !canRun || conflict}
                 onPress={() => void runCheck()}
@@ -1838,30 +1829,30 @@ export function BotUpkeepSection({
           tone={runResult.status === "failed" ? "danger" : "default"}
           message={`${m(AUTOMATION_STATUS_LABELS[runResult.status])} · ${
             runResult.reason === "proposal_required"
-              ? gt("A memory proposal is needed.")
+              ? gt`A memory proposal is needed.`
               : runResult.reason === "no_new_conversations"
-                ? gt("No new conversations to summarize.")
+                ? gt`No new conversations to summarize.`
                 : runResult.applied
-                  ? gt("Memory proposal applied.")
-                  : gt("No changes were applied.")
+                  ? gt`Memory proposal applied.`
+                  : gt`No changes were applied.`
           }${runReasonCode ? ` · ${m(AUTOMATION_REASON_LABELS[runReasonCode])}` : runResult.reason ? ` · ${runResult.reason}` : ""}`}
         />
       ) : null}
-      <SettingsSection title={gt("Memory proposal")}>
+      <SettingsSection title={gt`Memory proposal`}>
         <View className="gap-2 px-4 py-3">
           <Text className="text-sm text-foreground-muted">
             {memory
-              ? gt("Current memory is revision {revision}.", { revision: memory.revision })
+              ? gt`Current memory is revision ${memory.revision}.`
               : memoryQuery.error
                 ? null
-                : gt("Loading current memory…")}
+                : gt`Loading current memory…`}
           </Text>
           {memoryQuery.error ? (
             <View className="flex-row flex-wrap items-center gap-2">
               <Text className="text-sm text-danger-foreground">{memoryQuery.error}</Text>
               <Button
                 size="compact"
-                label={gt("Retry")}
+                label={gt`Retry`}
                 disabled={busy !== null}
                 onPress={() => memoryQuery.refresh()}
               />
@@ -1869,7 +1860,7 @@ export function BotUpkeepSection({
           ) : null}
           <Button
             size="compact"
-            label={gt("Use current memory")}
+            label={gt`Use current memory`}
             disabled={!memory || busy !== null || conflict || !canApply}
             onPress={() => {
               if (memory) {
@@ -1883,12 +1874,12 @@ export function BotUpkeepSection({
             {`${proposalCount} / ${BOT_MEMORY_MAX_CHARS}`}
           </Text>
           <AppTextInput
-            accessibilityLabel={gt("Proposed memory.md")}
+            accessibilityLabel={gt`Proposed memory.md`}
             value={proposal}
             editable={canApply && busy === null}
             multiline
             textAlignVertical="top"
-            placeholder={gt("Paste or write the proposed memory.md content…")}
+            placeholder={gt`Paste or write the proposed memory.md content…`}
             className="min-h-32"
             onChangeText={(value) => {
               applyRequestId.current = null;
@@ -1917,7 +1908,7 @@ export function BotUpkeepSection({
         <View className="flex-row flex-wrap gap-2 border-t border-border-subtle px-4 py-3">
           <Button
             size="compact"
-            label={busy === "undo" ? gt("Undoing…") : gt("Undo last upkeep")}
+            label={busy === "undo" ? gt`Undoing…` : gt`Undo last upkeep`}
             loading={busy === "undo"}
             disabled={busy !== null || conflict || !canUndo || !canUndoRevision}
             onPress={askUndo}
@@ -1925,7 +1916,7 @@ export function BotUpkeepSection({
           <Button
             size="compact"
             tone="primary"
-            label={busy === "apply" ? gt("Applying…") : gt("Apply proposal")}
+            label={busy === "apply" ? gt`Applying…` : gt`Apply proposal`}
             loading={busy === "apply"}
             disabled={
               busy !== null ||
@@ -1944,21 +1935,16 @@ export function BotUpkeepSection({
           tone={applyResult.status === "failed" ? "danger" : "default"}
           message={`${m(AUTOMATION_STATUS_LABELS[applyResult.status])} · ${
             applyResult.applied && applyResult.memory
-              ? gt("Memory updated to revision {revision}.", {
-                  revision: applyResult.memory.revision,
-                })
+              ? gt`Memory updated to revision ${applyResult.memory.revision}.`
               : applyResult.status === "succeeded"
-                ? gt("No changes were applied.")
+                ? gt`No changes were applied.`
                 : ""
           }${applyReasonCode ? ` · ${m(AUTOMATION_REASON_LABELS[applyReasonCode])}` : applyResult.reason ? ` · ${applyResult.reason}` : ""}`}
         />
       ) : null}
       {undoResult ? (
         <Notice
-          message={`${gt("Memory restored")} · ${gt("Restored revision {from} as revision {to}.", {
-            from: undoResult.restoredFromRevision,
-            to: undoResult.memory.revision,
-          })}`}
+          message={`${gt`Memory restored`} · ${gt`Restored revision ${undoResult.restoredFromRevision} as revision ${undoResult.memory.revision}.`}`}
         />
       ) : null}
       {error ? (
@@ -1967,7 +1953,7 @@ export function BotUpkeepSection({
           {conflict ? (
             <Button
               size="compact"
-              label={gt("Reload memory")}
+              label={gt`Reload memory`}
               disabled={busy !== null}
               onPress={() => {
                 setError(null);
@@ -1978,7 +1964,7 @@ export function BotUpkeepSection({
           ) : null}
         </View>
       ) : null}
-      <SettingsSection title={gt("Memory revision history")}>
+      <SettingsSection title={gt`Memory revision history`}>
         {revisionsQuery.error ? (
           <Text className="p-4 text-base text-danger-foreground">{revisionsQuery.error}</Text>
         ) : revisions === undefined ? (
@@ -1993,10 +1979,10 @@ export function BotUpkeepSection({
           revisions.slice(0, 4).map((revision) => (
             <View key={revision.revision} className="gap-1 border-t border-border-subtle px-4 py-3">
               <Text className="text-base text-foreground">
-                {gt("Revision {revision}", { revision: revision.revision })}
+                {gt`Revision ${revision.revision}`}
               </Text>
               <Text className="text-sm text-foreground-muted">
-                {`${revision.source === "user" ? gt("User", { $context: "bot home file revision source" }) : gt("Agent", { $context: "bot home file revision source" })} · ${dateFormat.format(new Date(revision.createdAt))}`}
+                {`${revision.source === "user" ? gt({ context: "bot home file revision source" })`User` : gt({ context: "bot home file revision source" })`Agent`} · ${dateFormat.format(new Date(revision.createdAt))}`}
               </Text>
             </View>
           ))
@@ -2059,18 +2045,15 @@ function BotUpkeepConfigForm({
 
   const summary =
     !draft.enabled || draft.frequency === "off"
-      ? gt("Memory upkeep is off.")
+      ? gt`Memory upkeep is off.`
       : draft.frequency === "daily"
-        ? gt("Runs daily at {time}.", { time: formatBotHour(draft.hour) })
-        : gt("Runs every {weekday} at {time}.", {
-            weekday: m(WEEKDAY_LABELS[draft.weekday] ?? msg("Day")),
-            time: formatBotHour(draft.hour),
-          });
+        ? gt`Runs daily at ${formatBotHour(draft.hour)}.`
+        : gt`Runs every ${m(WEEKDAY_LABELS[draft.weekday] ?? msg("Day"))} at ${formatBotHour(draft.hour)}.`;
 
   return (
     <>
       <SettingsSwitchRow
-        label={gt("Enabled")}
+        label={gt`Enabled`}
         subtitle={summary}
         value={draft.enabled}
         disabled={saving || !canSet}
@@ -2093,7 +2076,7 @@ function BotUpkeepConfigForm({
         </View>
       </View>
       <BotStepperRow
-        label={gt("Hour")}
+        label={gt`Hour`}
         value={formatBotHour(draft.hour)}
         disabled={saving || !canSet}
         canDecrease={draft.hour > 0}
@@ -2114,7 +2097,7 @@ function BotUpkeepConfigForm({
             {WEEKDAY_ORDER.map((day) => (
               <SettingsChoiceChip
                 key={day}
-                label={m(WEEKDAY_LABELS[day] ?? msg("Day"))}
+                label={m(WEEKDAY_LABELS[day] ?? msg`Day`)}
                 selected={draft.weekday === day}
                 disabled={saving || !canSet}
                 onPress={() => setDraft((current) => ({ ...current, weekday: day }))}
@@ -2135,7 +2118,7 @@ function BotUpkeepConfigForm({
         <Button
           size="compact"
           tone="primary"
-          label={saving ? gt("Saving…") : gt("Save")}
+          label={saving ? gt`Saving…` : gt`Save`}
           loading={saving}
           disabled={saving || !canSet || issue !== null || !changed}
           onPress={() => void save()}
@@ -2230,7 +2213,7 @@ export function BotSkillsSection({
       }
       return;
     }
-    setNotice(gt("Skill deleted."));
+    setNotice(gt`Skill deleted.`);
     if (editing?.kind === "edit" && editing.skill.name === skill.name) {
       closeEditor(editing.key);
     }
@@ -2240,9 +2223,9 @@ export function BotSkillsSection({
   const askRemove = (skill: BotSkillSummary) => {
     if (busyName !== null || activeEditorKeyRef.current !== null || !canDelete) return;
     Dialog.confirm({
-      title: gt('Delete skill "{name}"?', { name: skill.name }),
-      message: gt("This cannot be undone."),
-      confirmText: gt("Delete"),
+      title: gt`Delete skill "${skill.name}"?`,
+      message: gt`This cannot be undone.`,
+      confirmText: gt`Delete`,
       destructive: true,
       onConfirm: () => void remove(skill),
     });
@@ -2251,18 +2234,18 @@ export function BotSkillsSection({
   return (
     <>
       <SettingsSection
-        title={gt("Skills")}
-        footer={gt("Markdown skills this bot can load into its context.")}
+        title={gt`Skills`}
+        footer={gt`Markdown skills this bot can load into its context.`}
       >
         <View className="flex-row items-center justify-between gap-3 px-4 py-3">
           <Text className="min-w-0 flex-1 text-sm text-foreground-muted">
             {skillsQuery.data
-              ? gt("Skills revision {revision}", { revision: skillsQuery.data.revision })
-              : gt("Loading skills…")}
+              ? gt`Skills revision ${skillsQuery.data.revision}`
+              : gt`Loading skills…`}
           </Text>
           <Button
             size="compact"
-            label={gt("New skill")}
+            label={gt`New skill`}
             disabled={!canWrite || actionsLocked || !listLoaded}
             onPress={() => openEditor({ kind: "new" })}
           />
@@ -2287,18 +2270,18 @@ export function BotSkillsSection({
                   <Text className="text-sm text-foreground-muted">{skill.description}</Text>
                 ) : null}
                 <Text className="text-sm text-foreground-muted">
-                  {`${skill.path} · ${gt("{bytes} B", { bytes: numberFormat.format(skill.bytes) })}`}
+                  {`${skill.path} · ${gt`${numberFormat.format(skill.bytes)} B`}`}
                 </Text>
                 <View className="flex-row flex-wrap gap-2">
                   <Button
                     size="compact"
-                    label={gt("Edit")}
+                    label={gt`Edit`}
                     disabled={busy || actionsLocked || !canWrite}
                     onPress={() => openEditor({ kind: "edit", skill })}
                   />
                   <Button
                     size="compact"
-                    label={gt("Delete")}
+                    label={gt`Delete`}
                     disabled={busy || actionsLocked || !canDelete}
                     onPress={() => askRemove(skill)}
                   />
@@ -2321,7 +2304,7 @@ export function BotSkillsSection({
           onSaved={() => {
             skillsQuery.refresh();
             if (activeEditorKeyRef.current !== editing.key) return;
-            setNotice(gt("Skill saved."));
+            setNotice(gt`Skill saved.`);
             closeEditor(editing.key);
           }}
         />
@@ -2339,7 +2322,7 @@ export function BotSkillsSection({
           onSaved={() => {
             skillsQuery.refresh();
             if (activeEditorKeyRef.current !== editing.key) return;
-            setNotice(gt("Skill saved."));
+            setNotice(gt`Skill saved.`);
             closeEditor(editing.key);
           }}
         />
@@ -2378,7 +2361,7 @@ function BotSkillEditor({
   const read = skillQuery.data;
   if (skill !== null && (skillQuery.error || read === null)) {
     return (
-      <SettingsSection title={gt("Edit skill")}>
+      <SettingsSection title={gt`Edit skill`}>
         <View className="gap-2 px-4 py-3">
           <Text className="text-sm text-foreground-muted">{skill.name}</Text>
           {skillQuery.error ? (
@@ -2388,7 +2371,7 @@ function BotSkillEditor({
               <T>Loading skill…</T>
             </Text>
           )}
-          <Button size="compact" label={gt("Cancel")} onPress={onCancel} />
+          <Button size="compact" label={gt`Cancel`} onPress={onCancel} />
         </View>
       </SettingsSection>
     );
@@ -2485,7 +2468,7 @@ function BotSkillEditorForm({
 
   return (
     <>
-      <SettingsSection title={editing ? gt("Edit skill") : gt("New skill")}>
+      <SettingsSection title={editing ? gt`Edit skill` : gt`New skill`}>
         <View className="gap-2 px-4 py-3">
           <Text className="text-sm text-foreground-muted">
             <T>Skills are markdown files stored under this bot's home.</T>
@@ -2494,22 +2477,22 @@ function BotSkillEditorForm({
             <T>Name</T>
           </Text>
           <AppTextInput
-            accessibilityLabel={gt("Skill name")}
+            accessibilityLabel={gt`Skill name`}
             value={name}
             editable={!editing && !saving}
-            placeholder={gt("e.g. review-checklist")}
+            placeholder={gt`e.g. review-checklist`}
             onChangeText={setName}
           />
           <Text className="self-end text-sm text-foreground-muted">
             {`${numberFormat.format(stats.chars)} / ${numberFormat.format(BOT_SKILL_FILE_MAX_CHARS)} · ${numberFormat.format(stats.bytes)} / ${numberFormat.format(BOT_SKILL_FILE_MAX_BYTES)} B`}
           </Text>
           <AppTextInput
-            accessibilityLabel={gt("Skill content")}
+            accessibilityLabel={gt`Skill content`}
             value={content}
             editable={canWrite && !saving}
             multiline
             textAlignVertical="top"
-            placeholder={gt("Markdown instructions with optional YAML frontmatter")}
+            placeholder={gt`Markdown instructions with optional YAML frontmatter`}
             className="min-h-40"
             onChangeText={setContent}
           />
@@ -2527,13 +2510,11 @@ function BotSkillEditorForm({
           ) : null}
           {revision !== null ? (
             <Text className="text-sm text-foreground-muted">
-              {gt("Revision {revision}", { revision })}
+              {gt`Revision ${revision}`}
             </Text>
           ) : (
             <Text className="text-sm text-foreground-muted">
-              {gt("Use up to {count} characters in the skill name.", {
-                count: BOT_SKILL_NAME_MAX_CHARS,
-              })}
+              {gt`Use up to ${BOT_SKILL_NAME_MAX_CHARS} characters in the skill name.`}
             </Text>
           )}
           {!canWrite ? (
@@ -2543,11 +2524,11 @@ function BotSkillEditorForm({
           ) : null}
         </View>
         <View className="flex-row flex-wrap gap-2 border-t border-border-subtle px-4 py-3">
-          <Button size="compact" label={gt("Cancel")} disabled={saving} onPress={onCancel} />
+          <Button size="compact" label={gt`Cancel`} disabled={saving} onPress={onCancel} />
           <Button
             size="compact"
             tone="primary"
-            label={saving ? gt("Saving…") : editing ? gt("Save skill") : gt("Create skill")}
+            label={saving ? gt`Saving…` : editing ? gt`Save skill` : gt`Create skill`}
             loading={saving}
             disabled={
               saving ||
@@ -2580,10 +2561,8 @@ export function BotToolPolicySection({
   return (
     <>
       <SettingsSection
-        title={gt("Tool policy")}
-        footer={gt(
-          "Limits which T3 built-in MCP tools and capabilities this bot may use. Provider-native shell or file tools follow the bot's runtime permissions.",
-        )}
+        title={gt`Tool policy`}
+        footer={gt`Limits which T3 built-in MCP tools and capabilities this bot may use. Provider-native shell or file tools follow the bot's runtime permissions.`}
       >
         {policyQuery.error ? (
           <Text className="p-4 text-base text-danger-foreground">{policyQuery.error}</Text>
@@ -2599,7 +2578,7 @@ export function BotToolPolicySection({
             result={result}
             onEdited={() => setNotice(null)}
             onSaved={() => {
-              setNotice(gt("Tool policy saved."));
+              setNotice(gt`Tool policy saved.`);
               policyQuery.refresh();
             }}
           />
@@ -2688,8 +2667,8 @@ function BotToolPolicyEditor({
         </View>
       </View>
       <SettingsSwitchRow
-        label={gt("Read-only")}
-        subtitle={gt("Block write actions for bot tools.")}
+        label={gt`Read-only`}
+        subtitle={gt`Block write actions for bot tools.`}
         value={draft.readOnly}
         disabled={saving || !canSet}
         onValueChange={(readOnly) => setDraft((current) => ({ ...current, readOnly }))}
@@ -2702,7 +2681,7 @@ function BotToolPolicyEditor({
           {(["all", "custom"] as const).map((mode) => (
             <SettingsChoiceChip
               key={mode}
-              label={mode === "all" ? gt("All capabilities") : gt("Selected capabilities")}
+              label={mode === "all" ? gt`All capabilities` : gt`Selected capabilities`}
               selected={draft.allowedCapabilitiesMode === mode}
               disabled={saving || !canSet}
               onPress={() =>
@@ -2775,12 +2754,12 @@ function BotToolPolicyEditor({
           <T>Allowed tools</T>
         </Text>
         <AppTextInput
-          accessibilityLabel={gt("Allowed tools")}
+          accessibilityLabel={gt`Allowed tools`}
           value={draft.allowedTools}
           editable={canSet && !saving}
           multiline
           textAlignVertical="top"
-          placeholder={gt("One tool name per line")}
+          placeholder={gt`One tool name per line`}
           className="min-h-16"
           onChangeText={(allowedTools) => setDraft((current) => ({ ...current, allowedTools }))}
         />
@@ -2788,12 +2767,12 @@ function BotToolPolicyEditor({
           <T>Allowed MCP servers</T>
         </Text>
         <AppTextInput
-          accessibilityLabel={gt("Allowed MCP servers")}
+          accessibilityLabel={gt`Allowed MCP servers`}
           value={draft.allowedMcpServers}
           editable={canSet && !saving}
           multiline
           textAlignVertical="top"
-          placeholder={gt("One server name per line")}
+          placeholder={gt`One server name per line`}
           className="min-h-16"
           onChangeText={(allowedMcpServers) =>
             setDraft((current) => ({ ...current, allowedMcpServers }))
@@ -2805,22 +2784,22 @@ function BotToolPolicyEditor({
           <T>Effective policy</T>
         </Text>
         <Text className="text-sm text-foreground">
-          {`${m(TOOL_POLICY_MODE_LABELS[effective.mode])}${effective.readOnly ? ` · ${gt("Read-only")}` : ""}`}
+          {`${m(TOOL_POLICY_MODE_LABELS[effective.mode])}${effective.readOnly ? ` · ${gt`Read-only`}` : ""}`}
         </Text>
         <Text className="text-sm text-foreground">
-          {`${gt("Allowed:")} ${effectiveAllowed.length > 0 ? effectiveAllowed : gt("None")}`}
+          {`${gt`Allowed:`} ${effectiveAllowed.length > 0 ? effectiveAllowed : gt`None`}`}
         </Text>
         {effective.deniedCapabilities.length > 0 ? (
-          <Text className="text-sm text-foreground">{`${gt("Denied:")} ${effectiveDenied}`}</Text>
+          <Text className="text-sm text-foreground">{`${gt`Denied:`} ${effectiveDenied}`}</Text>
         ) : null}
         {effective.allowedTools ? (
           <Text className="text-sm text-foreground">
-            {`${gt("Allowed tools:")} ${effective.allowedTools.join(", ")}`}
+            {`${gt`Allowed tools:`} ${effective.allowedTools.join(", ")}`}
           </Text>
         ) : null}
         {effective.allowedMcpServers ? (
           <Text className="text-sm text-foreground">
-            {`${gt("Allowed MCP servers:")} ${effective.allowedMcpServers.join(", ")}`}
+            {`${gt`Allowed MCP servers:`} ${effective.allowedMcpServers.join(", ")}`}
           </Text>
         ) : null}
         <Text className="text-sm text-foreground-muted">
@@ -2850,7 +2829,7 @@ function BotToolPolicyEditor({
         <View className="flex-row flex-wrap gap-2 pt-1">
           <Button
             size="compact"
-            label={gt("Reset")}
+            label={gt`Reset`}
             disabled={saving || !changed}
             onPress={() => {
               setError(null);
@@ -2861,7 +2840,7 @@ function BotToolPolicyEditor({
           <Button
             size="compact"
             tone="primary"
-            label={saving ? gt("Saving…") : gt("Save policy")}
+            label={saving ? gt`Saving…` : gt`Save policy`}
             loading={saving}
             disabled={saving || !canSet || issue !== null || !changed}
             onPress={() => void save()}

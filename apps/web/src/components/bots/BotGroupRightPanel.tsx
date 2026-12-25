@@ -159,22 +159,22 @@ export function BotGroupRightPanel({
       }
     >
   > = {
-    home: { label: gt("Home"), icon: HomeIcon, badge: needsYouCount },
-    members: { label: gt("Members"), icon: UsersIcon, badge: members.length },
-    automations: { label: gt("Automations"), icon: CalendarClockIcon },
+    home: { label: gt`Home`, icon: HomeIcon, badge: needsYouCount },
+    members: { label: gt`Members`, icon: UsersIcon, badge: members.length },
+    automations: { label: gt`Automations`, icon: CalendarClockIcon },
   };
 
   return (
     <aside
       data-testid="bot-group-right-panel"
-      aria-label={gt("Bot group inspector")}
+      aria-label={gt`Bot group inspector`}
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
       {/* Segmented Top Tabs */}
       <div className="flex shrink-0 items-center gap-1 border-b border-border/60 px-2.5 py-2">
         <div
           role="tablist"
-          aria-label={gt("Bot group inspector tabs")}
+          aria-label={gt`Bot group inspector tabs`}
           className="grid min-w-0 flex-1 grid-cols-3 gap-0.5 rounded-lg bg-muted/60 p-0.5"
         >
           {BOT_GROUP_RIGHT_PANEL_TABS.map((tab) => {
@@ -208,7 +208,7 @@ export function BotGroupRightPanel({
         </div>
 
         {onClose ? (
-          <Button size="icon-xs" variant="ghost" aria-label={gt("Close panel")} onClick={onClose}>
+          <Button size="icon-xs" variant="ghost" aria-label={gt`Close panel`} onClick={onClose}>
             <XIcon className="size-3.5" />
           </Button>
         ) : null}
@@ -323,7 +323,7 @@ function GroupRightHomeTab({
       : `@${memberNames.get(assignee.botId) ?? assignee.botId}`;
   const roomName = (roomId: BotGroupRoomId | undefined): string =>
     roomId === undefined
-      ? gt("Whole group")
+      ? gt`Whole group`
       : (rooms.find((room) => room.id === roomId)?.name ?? roomId);
   const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   const handoffsByItem = botGroupHandoffsByItem(handoffs);
@@ -357,24 +357,24 @@ function GroupRightHomeTab({
     if (!guard(canEdit)) return;
     const input = botGroupItemStatusChangeInput(item, status);
     if (input === null) {
-      reportError(gt("Could not update item"), gt("This item needs a waiting reason first."));
+      reportError(gt`Could not update item`, gt`This item needs a waiting reason first.`);
       return;
     }
     const result = await upsertItem({ environmentId, input });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      reportError(gt("Could not update item"), squashAtomCommandFailure(result));
+      reportError(gt`Could not update item`, squashAtomCommandFailure(result));
     }
   };
 
   const handleDeleteItem = async (item: BotGroupItem) => {
     if (!guard(canDelete)) return;
-    const message = `${gt('Delete "{title}"?', { title: item.title })}\n${gt("This also deletes its handoff history and cannot be undone.")}`;
+    const message = `${gt`Delete "${item.title}"?`}\n${gt`This also deletes its handoff history and cannot be undone.`}`;
     const confirmed =
       (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message);
     if (!confirmed) return;
     const result = await deleteItem({ environmentId, input: { itemId: item.id } });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      reportError(gt("Could not delete item"), squashAtomCommandFailure(result));
+      reportError(gt`Could not delete item`, squashAtomCommandFailure(result));
       return;
     }
     if (selectedItemId === item.id) {
@@ -422,7 +422,7 @@ function GroupRightHomeTab({
     setBusyItemId(null);
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
-        reportError(gt("Could not reply to item"), squashAtomCommandFailure(result));
+        reportError(gt`Could not reply to item`, squashAtomCommandFailure(result));
       }
       return;
     }
@@ -460,10 +460,10 @@ function GroupRightHomeTab({
   })();
 
   const filterOptions: ReadonlyArray<{ readonly id: GroupItemsFilter; readonly label: string }> = [
-    { id: "all", label: gt("All") },
-    { id: "needs_you", label: gt("Needs you") },
-    { id: "active", label: gt("Active") },
-    { id: "done", label: gt("Done") },
+    { id: "all", label: gt`All` },
+    { id: "needs_you", label: gt`Needs you` },
+    { id: "active", label: gt`Active` },
+    { id: "done", label: gt`Done` },
   ];
 
   // Level-2 In-Place Group Item Detail Drawer
@@ -501,7 +501,7 @@ function GroupRightHomeTab({
             ) : null}
             <Menu>
               <MenuTrigger
-                render={<Button size="icon-xs" variant="ghost" aria-label={gt("Item actions")} />}
+                render={<Button size="icon-xs" variant="ghost" aria-label={gt`Item actions`} />}
               >
                 <MoreHorizontalIcon className="size-3.5" />
               </MenuTrigger>
@@ -519,9 +519,7 @@ function GroupRightHomeTab({
                     disabled={!canEdit}
                     onClick={() => void handleStatusChange(selectedItem, status)}
                   >
-                    {gt("Mark {status}", {
-                      status: messages(BOT_ITEM_STATUS_LABELS[status]),
-                    })}
+                    {gt`Mark ${messages(BOT_ITEM_STATUS_LABELS[status])}`}
                   </MenuItem>
                 ))}
                 {canDelete ? (
@@ -595,10 +593,7 @@ function GroupRightHomeTab({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-1 text-2xs text-muted-foreground">
                       <span className="font-medium text-foreground">
-                        {gt("{from} → {to}", {
-                          from: assigneeName(handoff.from),
-                          to: assigneeName(handoff.to),
-                        })}
+                        {gt`${assigneeName(handoff.from)} → ${assigneeName(handoff.to)}`}
                       </span>
                       <span>{dateFormat.format(new Date(handoff.createdAt))}</span>
                     </div>
@@ -697,7 +692,7 @@ function GroupRightHomeTab({
         <div
           className="flex flex-wrap items-center gap-1"
           role="group"
-          aria-label={gt("Filter items")}
+          aria-label={gt`Filter items`}
         >
           {filterOptions.map((option) => (
             <button
@@ -861,7 +856,7 @@ function GroupRightMembersTab({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Could not add member"),
+            title: gt`Could not add member`,
             description: botActionErrorText(squashAtomCommandFailure(result)),
           }),
         );
@@ -880,7 +875,7 @@ function GroupRightMembersTab({
     ) {
       return;
     }
-    const message = `${gt('Remove "{name}" from "{group}"?', { name: member.name, group: group.name })}\n${gt("Their active runs in this group are interrupted, items assigned to them move to you, and their group automations are paused.")}`;
+    const message = `${gt`Remove "${member.name}" from "${group.name}"?`}\n${gt`Their active runs in this group are interrupted, items assigned to them move to you, and their group automations are paused.`}`;
     const confirmed =
       (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message);
     if (!confirmed) return;
@@ -895,7 +890,7 @@ function GroupRightMembersTab({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Could not remove member"),
+            title: gt`Could not remove member`,
             description: botActionErrorText(squashAtomCommandFailure(result)),
           }),
         );
@@ -932,7 +927,7 @@ function GroupRightMembersTab({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Could not update reply mode"),
+            title: gt`Could not update reply mode`,
             description: botActionErrorText(squashAtomCommandFailure(result)),
           }),
         );
@@ -959,7 +954,7 @@ function GroupRightMembersTab({
           </p>
         </div>
         <Switch
-          aria-label={gt("Only reply when @mentioned")}
+          aria-label={gt`Only reply when @mentioned`}
           disabled={!canUpsertGroup || busyAction !== null}
           checked={group.settings.mentionOnly}
           onCheckedChange={(checked) => void handleToggleMentionOnly(Boolean(checked))}
@@ -973,12 +968,12 @@ function GroupRightMembersTab({
             value={selectedBotToAdd}
             onValueChange={(value) => setSelectedBotToAdd(value ?? "")}
           >
-            <SelectTrigger size="sm" aria-label={gt("Select a bot to add")}>
+            <SelectTrigger size="sm" aria-label={gt`Select a bot to add`}>
               <SelectValue>
                 {selectedBotToAdd
                   ? (availableBots.find((bot) => bot.id === selectedBotToAdd)?.name ??
                     selectedBotToAdd)
-                  : gt("Add a member bot…")}
+                  : gt`Add a member bot…`}
               </SelectValue>
             </SelectTrigger>
             <SelectPopup>
@@ -1072,7 +1067,7 @@ function GroupRightMembersTab({
                         size="icon-xs"
                         variant="ghost"
                         disabled={busyAction !== null}
-                        aria-label={gt("Remove {name}", { name: member.name })}
+                        aria-label={gt`Remove ${member.name}`}
                         onClick={() => void handleRemoveMember(member)}
                       >
                         <UserMinusIcon className="size-3.5" />

@@ -122,7 +122,7 @@ export function BotGroupAutomationsSection({
   >(null);
   const roomName = (roomId: BotGroupRoomId | undefined): string =>
     roomId === undefined
-      ? gt("Whole group")
+      ? gt`Whole group`
       : (rooms.find((room) => room.id === roomId)?.name ?? roomId);
   const memberNames = new Map<BotId, string>(bots.map((bot) => [bot.id, bot.name]));
   for (const member of members) memberNames.set(member.botId, member.name);
@@ -169,9 +169,9 @@ export function BotGroupAutomationsSection({
   const confirmDelete = (task: ScheduledTask) => {
     if (!guard(canDelete)) return;
     Dialog.confirm({
-      title: gt('Delete "{title}"?', { title: task.title }),
-      message: gt("This cannot be undone."),
-      confirmText: gt("Delete"),
+      title: gt`Delete "${task.title}"?`,
+      message: gt`This cannot be undone.`,
+      confirmText: gt`Delete`,
       destructive: true,
       onConfirm: () => void remove(task),
     });
@@ -191,20 +191,20 @@ export function BotGroupAutomationsSection({
   return (
     <>
       {!canEdit ? (
-        <Notice message={gt("You don't have permission to manage group automations.")} />
+        <Notice message={gt`You don't have permission to manage group automations.`} />
       ) : null}
       <SettingsSection
-        title={gt("Automations")}
+        title={gt`Automations`}
         footer={
           tasksQuery.data !== null && tasks.length === 0
-            ? gt("No scheduled tasks belong to this group yet.")
+            ? gt`No scheduled tasks belong to this group yet.`
             : undefined
         }
       >
         <View className="px-4 py-3">
           <Button
             size="compact"
-            label={gt("New automation")}
+            label={gt`New automation`}
             icon="plus"
             disabled={!canEdit || members.length === 0}
             onPress={() => setFormTask({ kind: "create" })}
@@ -236,7 +236,7 @@ export function BotGroupAutomationsSection({
               task.lastPrecheck ? precheckResultLabel(task.lastPrecheck, m) : null,
               task.lastPrecheck?.error ?? null,
               task.missedRunGraceMinutes !== undefined
-                ? gt("Grace: {minutes}m", { minutes: task.missedRunGraceMinutes })
+                ? gt`Grace: ${task.missedRunGraceMinutes}m`
                 : null,
               task.blockedByPolicy ?? null,
             ].filter((part): part is string => part !== null && part.length > 0);
@@ -246,7 +246,7 @@ export function BotGroupAutomationsSection({
               <View key={task.id} className="gap-2 border-t border-border-subtle px-4 py-3">
                 <Text className="text-base font-t3-medium text-foreground">{task.title}</Text>
                 <Text className="text-sm text-foreground-muted">
-                  {`${task.enabled ? gt("Active") : gt("Paused")} · ${m(GROUP_TASK_STATUS_LABELS[task.lastRunStatus])}`}
+                  {`${task.enabled ? gt`Active` : gt`Paused`} · ${m(GROUP_TASK_STATUS_LABELS[task.lastRunStatus])}`}
                 </Text>
                 <Text className="text-sm text-foreground-muted">
                   {`${schedule} · ${roomName(task.roomId)}${task.botId ? ` · ${memberName(task.botId)}` : ""}`}
@@ -261,11 +261,11 @@ export function BotGroupAutomationsSection({
                 <View className="flex-row flex-wrap gap-2">
                   <Button
                     size="compact"
-                    label={task.enabled ? gt("Pause") : gt("Resume")}
+                    label={task.enabled ? gt`Pause` : gt`Resume`}
                     accessibilityLabel={
                       task.enabled
-                        ? gt("Pause {name}", { name: task.title })
-                        : gt("Resume {name}", { name: task.title })
+                        ? gt`Pause ${task.title}`
+                        : gt`Resume ${task.title}`
                     }
                     disabled={!canToggle || busy}
                     onPress={() => void toggle(task, !task.enabled)}
@@ -273,8 +273,8 @@ export function BotGroupAutomationsSection({
                   {task.schedule.type !== "webhook" ? (
                     <Button
                       size="compact"
-                      label={gt("Run now")}
-                      accessibilityLabel={gt("Run {name} now", { name: task.title })}
+                      label={gt`Run now`}
+                      accessibilityLabel={gt`Run ${task.title} now`}
                       disabled={!canRun || busy}
                       onPress={() => void runNow(task)}
                     />
@@ -284,16 +284,16 @@ export function BotGroupAutomationsSection({
                   task.schedule.type !== "webhook" ? (
                     <Button
                       size="compact"
-                      label={gt("Run (skip precheck)")}
-                      accessibilityLabel={gt("Run {name} skipping precheck", { name: task.title })}
+                      label={gt`Run (skip precheck)`}
+                      accessibilityLabel={gt`Run ${task.title} skipping precheck`}
                       disabled={!canRun || busy}
                       onPress={() => void runNow(task, true)}
                     />
                   ) : null}
                   <Button
                     size="compact"
-                    label={gt("Edit")}
-                    accessibilityLabel={gt("Edit {name}", { name: task.title })}
+                    label={gt`Edit`}
+                    accessibilityLabel={gt`Edit ${task.title}`}
                     disabled={!canEdit || busy}
                     onPress={() =>
                       task.schedule.type === "webhook"
@@ -304,8 +304,8 @@ export function BotGroupAutomationsSection({
                   <Button
                     size="compact"
                     tone="danger"
-                    label={gt("Delete")}
-                    accessibilityLabel={gt("Delete {name}", { name: task.title })}
+                    label={gt`Delete`}
+                    accessibilityLabel={gt`Delete ${task.title}`}
                     disabled={!canDelete || busy}
                     onPress={() => confirmDelete(task)}
                   />
@@ -363,47 +363,36 @@ function automationIssueText(
 ): string {
   switch (issue) {
     case "missed_run_grace_invalid":
-      return gt("Enter whole minutes from {min} to {max}, or leave blank.", {
-        min: SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES,
-        max: SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES,
-      });
+      return gt`Enter whole minutes from ${SCHEDULED_TASK_MIN_MISSED_RUN_GRACE_MINUTES} to ${SCHEDULED_TASK_MAX_MISSED_RUN_GRACE_MINUTES}, or leave blank.`;
     case "title_required":
     case "prompt_required":
-      return gt("Add a title and prompt.");
+      return gt`Add a title and prompt.`;
     case "member_required":
-      return gt("Pick a member bot.");
+      return gt`Pick a member bot.`;
     case "room_unknown":
-      return gt("Pick a valid room.");
+      return gt`Pick a valid room.`;
     case "run_time_required":
-      return gt("Pick a date and time.");
+      return gt`Pick a date and time.`;
     case "interval_invalid":
-      return gt("Intervals must be at least 1 minute. Update this interval before saving.");
+      return gt`Intervals must be at least 1 minute. Update this interval before saving.`;
     case "schedule_invalid":
     case "time_of_day_invalid":
     case "weekdays_required":
-      return gt("Pick a valid schedule.");
+      return gt`Pick a valid schedule.`;
     case "cron_invalid":
-      return gt("Enter a 5-field cron expression, such as 0 9 * * 1-5.");
+      return gt`Enter a 5-field cron expression, such as 0 9 * * 1-5.`;
     case "rrule_invalid":
-      return gt("Enter an RRULE such as FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9. WEEKLY needs BYDAY.");
+      return gt`Enter an RRULE such as FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9. WEEKLY needs BYDAY.`;
     case "time_zone_invalid":
-      return gt("Enter an IANA time zone, such as America/New_York, or leave it blank.");
+      return gt`Enter an IANA time zone, such as America/New_York, or leave it blank.`;
     case "precheck_command_required":
-      return gt("Enter a command to run before each run, or turn precheck off.");
+      return gt`Enter a command to run before each run, or turn precheck off.`;
     case "precheck_command_too_long":
-      return gt("Use at most {max} characters.", {
-        max: SCHEDULED_TASK_PRECHECK_COMMAND_MAX_CHARS,
-      });
+      return gt`Use at most ${SCHEDULED_TASK_PRECHECK_COMMAND_MAX_CHARS} characters.`;
     case "precheck_timeout_invalid":
-      return gt("Enter whole milliseconds from {min} to {max}, or leave blank.", {
-        min: SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS,
-        max: SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS,
-      });
+      return gt`Enter whole milliseconds from ${SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS} to ${SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS}, or leave blank.`;
     case "precheck_max_output_invalid":
-      return gt("Enter whole bytes from {min} to {max}, or leave blank.", {
-        min: SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES,
-        max: SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES,
-      });
+      return gt`Enter whole bytes from ${SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES} to ${SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES}, or leave blank.`;
   }
 }
 
@@ -413,21 +402,13 @@ function precheckIssueText(
 ): string {
   switch (issue) {
     case "command_required":
-      return gt("Enter a command to run before each run, or turn precheck off.");
+      return gt`Enter a command to run before each run, or turn precheck off.`;
     case "command_too_long":
-      return gt("Use at most {max} characters.", {
-        max: SCHEDULED_TASK_PRECHECK_COMMAND_MAX_CHARS,
-      });
+      return gt`Use at most ${SCHEDULED_TASK_PRECHECK_COMMAND_MAX_CHARS} characters.`;
     case "timeout_invalid":
-      return gt("Enter whole milliseconds from {min} to {max}, or leave blank.", {
-        min: SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS,
-        max: SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS,
-      });
+      return gt`Enter whole milliseconds from ${SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS} to ${SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS}, or leave blank.`;
     case "max_output_invalid":
-      return gt("Enter whole bytes from {min} to {max}, or leave blank.", {
-        min: SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES,
-        max: SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES,
-      });
+      return gt`Enter whole bytes from ${SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES} to ${SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES}, or leave blank.`;
   }
 }
 
@@ -490,13 +471,13 @@ function BotGroupAutomationForm({
     readonly value: BotGroupAutomationScheduleMode;
     readonly label: string;
   }> = [
-    { value: "fixed_time", label: gt("At a time") },
+    { value: "fixed_time", label: gt`At a time` },
     ...(offersOnce || schedule.mode === "once"
-      ? [{ value: "once" as const, label: gt("Once", { $context: "one-time schedule option" }) }]
+      ? [{ value: "once" as const, label: gt({ context: "one-time schedule option" })`Once` }]
       : []),
-    { value: "interval", label: gt("Interval") },
-    { value: "cron", label: gt("Cron") },
-    { value: "rrule", label: gt("RRULE") },
+    { value: "interval", label: gt`Interval` },
+    { value: "cron", label: gt`Cron` },
+    { value: "rrule", label: gt`RRULE` },
   ];
   const selectedMode = BOT_GROUP_AUTOMATION_SCHEDULE_MODES.includes(
     schedule.mode as BotGroupAutomationScheduleMode,
@@ -509,9 +490,7 @@ function BotGroupAutomationForm({
     }
     if (draft.schedule.precheckEnabled && !offersPrecheck) {
       setError(
-        gt("This environment runs an older {product}. Update it to run precheck commands.", {
-          product: "T3 Code",
-        }),
+        gt`This environment runs an older ${"T3 Code"}. Update it to run precheck commands.`,
       );
       return;
     }
@@ -522,7 +501,7 @@ function BotGroupAutomationForm({
     }
     const input = botGroupAutomationDraftToUpsertInput(draft, group.id);
     if (input === null) {
-      setError(gt("Pick a valid schedule."));
+      setError(gt`Pick a valid schedule.`);
       return;
     }
     setError(null);
@@ -540,31 +519,31 @@ function BotGroupAutomationForm({
 
   return (
     <SettingsSection
-      title={task === null ? gt("New group automation") : gt("Edit group automation")}
-      footer={gt("Group runs use the member bot's home project, model, and workspace.")}
+      title={task === null ? gt`New group automation` : gt`Edit group automation`}
+      footer={gt`Group runs use the member bot's home project, model, and workspace.`}
     >
       <View className="gap-2 px-4 py-3">
         <Text className="text-sm text-foreground-muted">
           <T>Title</T>
         </Text>
         <AppTextInput
-          accessibilityLabel={gt("Automation title")}
+          accessibilityLabel={gt`Automation title`}
           value={draft.title}
           editable={!saving}
-          placeholder={gt("e.g. Daily room stand-up")}
+          placeholder={gt`e.g. Daily room stand-up`}
           onChangeText={(title) => update((current) => ({ ...current, title }))}
         />
         <Text className="mt-2 text-sm text-foreground-muted">
           <T>Prompt</T>
         </Text>
         <AppTextInput
-          accessibilityLabel={gt("Automation prompt")}
+          accessibilityLabel={gt`Automation prompt`}
           value={draft.prompt}
           editable={!saving}
           multiline
           textAlignVertical="top"
           className="min-h-24"
-          placeholder={gt("What should the bot do each time?")}
+          placeholder={gt`What should the bot do each time?`}
           onChangeText={(prompt) => update((current) => ({ ...current, prompt }))}
         />
         <Text className="mt-2 text-sm text-foreground-muted">
@@ -586,7 +565,7 @@ function BotGroupAutomationForm({
         </Text>
         <View className="flex-row flex-wrap gap-2">
           <SettingsChoiceChip
-            label={gt("Whole group")}
+            label={gt`Whole group`}
             selected={draft.roomId.length === 0}
             disabled={saving}
             onPress={() => update((current) => ({ ...current, roomId: "" }))}
@@ -603,7 +582,7 @@ function BotGroupAutomationForm({
         </View>
       </View>
       <SettingsSwitchRow
-        label={gt("Enabled")}
+        label={gt`Enabled`}
         value={draft.enabled}
         disabled={saving}
         onValueChange={(enabled) => update((current) => ({ ...current, enabled }))}
@@ -637,10 +616,10 @@ function BotGroupAutomationForm({
         <>
           <View className="gap-2 border-t border-border-subtle px-4 py-3">
             <Text className="text-sm text-foreground-muted">
-              {gt("Time", { $context: "time of day" })}
+              {gt({ context: "time of day" })`Time`}
             </Text>
             <AppTextInput
-              accessibilityLabel={gt("Run time")}
+              accessibilityLabel={gt`Run time`}
               value={schedule.timeOfDay}
               editable={!saving}
               onChangeText={(timeOfDay) => updateSchedule((current) => ({ ...current, timeOfDay }))}
@@ -682,7 +661,7 @@ function BotGroupAutomationForm({
             <T>Run on</T>
           </Text>
           <AppTextInput
-            accessibilityLabel={gt("Run on")}
+            accessibilityLabel={gt`Run on`}
             value={schedule.runAt}
             editable={!saving}
             onChangeText={(runAt) => updateSchedule((current) => ({ ...current, runAt }))}
@@ -697,7 +676,7 @@ function BotGroupAutomationForm({
             <T>Run every</T>
           </Text>
           <AppTextInput
-            accessibilityLabel={gt("Interval minutes")}
+            accessibilityLabel={gt`Interval minutes`}
             value={schedule.intervalMinutes}
             editable={!saving}
             keyboardType="decimal-pad"
@@ -717,10 +696,10 @@ function BotGroupAutomationForm({
                 <T>Cron expression</T>
               </Text>
               <AppTextInput
-                accessibilityLabel={gt("Cron expression")}
+                accessibilityLabel={gt`Cron expression`}
                 value={schedule.cronExpression}
                 editable={!saving}
-                placeholder={gt("0 9 * * 1-5")}
+                placeholder={gt`0 9 * * 1-5`}
                 onChangeText={(cronExpression) =>
                   updateSchedule((current) => ({ ...current, cronExpression }))
                 }
@@ -732,10 +711,10 @@ function BotGroupAutomationForm({
                 <T>RRULE expression</T>
               </Text>
               <AppTextInput
-                accessibilityLabel={gt("RRULE expression")}
+                accessibilityLabel={gt`RRULE expression`}
                 value={schedule.rruleExpression}
                 editable={!saving}
-                placeholder={gt("FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9")}
+                placeholder={gt`FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9`}
                 onChangeText={(rruleExpression) =>
                   updateSchedule((current) => ({ ...current, rruleExpression }))
                 }
@@ -747,10 +726,10 @@ function BotGroupAutomationForm({
               <T>Time zone</T>
             </Text>
             <AppTextInput
-              accessibilityLabel={gt("Time zone")}
+              accessibilityLabel={gt`Time zone`}
               value={schedule.timeZone}
               editable={!saving}
-              placeholder={timeZone ?? gt("Server time zone")}
+              placeholder={timeZone ?? gt`Server time zone`}
               onChangeText={(value) =>
                 updateSchedule((current) => ({ ...current, timeZone: value }))
               }
@@ -771,11 +750,11 @@ function BotGroupAutomationForm({
             <T>Missed run grace (minutes, optional)</T>
           </Text>
           <AppTextInput
-            accessibilityLabel={gt("Missed run grace minutes")}
+            accessibilityLabel={gt`Missed run grace minutes`}
             value={draft.missedRunGraceMinutes}
             editable={!saving}
             keyboardType="number-pad"
-            placeholder={gt("Default")}
+            placeholder={gt`Default`}
             onChangeText={(missedRunGraceMinutes) =>
               update((current) => ({ ...current, missedRunGraceMinutes }))
             }
@@ -785,10 +764,8 @@ function BotGroupAutomationForm({
       {offersPrecheck ? (
         <>
           <SettingsSwitchRow
-            label={gt("Run a precheck command")}
-            subtitle={gt(
-              "Runs in the project root before each run. A non-zero exit skips the run without starting the agent.",
-            )}
+            label={gt`Run a precheck command`}
+            subtitle={gt`Runs in the project root before each run. A non-zero exit skips the run without starting the agent.`}
             value={schedule.precheckEnabled}
             disabled={saving}
             onValueChange={(precheckEnabled) =>
@@ -802,10 +779,10 @@ function BotGroupAutomationForm({
                   <T>Command</T>
                 </Text>
                 <AppTextInput
-                  accessibilityLabel={gt("Precheck command")}
+                  accessibilityLabel={gt`Precheck command`}
                   value={schedule.precheckCommand}
                   editable={!saving}
-                  placeholder={gt("e.g. npm test")}
+                  placeholder={gt`e.g. npm test`}
                   onChangeText={(precheckCommand) =>
                     updateSchedule((current) => ({ ...current, precheckCommand }))
                   }
@@ -814,7 +791,7 @@ function BotGroupAutomationForm({
                   <T>Timeout</T>
                 </Text>
                 <AppTextInput
-                  accessibilityLabel={gt("Precheck timeout")}
+                  accessibilityLabel={gt`Precheck timeout`}
                   value={schedule.precheckTimeoutMs}
                   editable={!saving}
                   keyboardType="number-pad"
@@ -827,7 +804,7 @@ function BotGroupAutomationForm({
                   <T>Max output</T>
                 </Text>
                 <AppTextInput
-                  accessibilityLabel={gt("Precheck max output")}
+                  accessibilityLabel={gt`Precheck max output`}
                   value={schedule.precheckMaxOutputBytes}
                   editable={!saving}
                   keyboardType="number-pad"
@@ -861,13 +838,13 @@ function BotGroupAutomationForm({
         <Button
           tone="primary"
           label={
-            saving ? gt("Saving…") : task === null ? gt("Create automation") : gt("Save automation")
+            saving ? gt`Saving…` : task === null ? gt`Create automation` : gt`Save automation`
           }
           loading={saving}
           disabled={!canEdit}
           onPress={() => void submit()}
         />
-        <Button label={gt("Cancel")} disabled={saving} onPress={onClose} />
+        <Button label={gt`Cancel`} disabled={saving} onPress={onClose} />
       </View>
     </SettingsSection>
   );

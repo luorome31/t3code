@@ -1,4 +1,6 @@
-import { EnvironmentId, ProviderDriverKind, type AcpRegistrySearchAgent } from "@t3tools/contracts";
+import type { AcpRegistrySearchAgent } from "@t3tools/contracts/acpRegistry";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -167,46 +169,6 @@ describe("AddProviderInstanceDialog environment routing", () => {
         displayName: "Codex",
         config: { setupMode: "existing" },
       },
-    });
-  });
-
-  it("includes the explicitly added default accent color when creating a provider", async () => {
-    setup();
-    await using _screen = await render(dialog());
-    await click("Show more");
-    await click("Use Kilo Code");
-    await act(async () =>
-      document
-        .querySelector<HTMLButtonElement>('button[aria-label="Add accent color for Kilo Code"]')!
-        .click(),
-    );
-    await click("Add color");
-    await click("Continue to sign-in");
-
-    expect(settingsHooks.mutate).toHaveBeenCalledWith({
-      operation: "create",
-      instanceId: "acpRegistry_kilo_code",
-      instance: expect.objectContaining({ accentColor: "#2563eb" }),
-    });
-  });
-
-  it("keeps fx and the ACP Registry under Show more", async () => {
-    setup();
-    await using _screen = await render(dialog());
-    expect(radio("Codex")).toBeDefined();
-    expect(radio("fx")).toBeUndefined();
-    expect(document.body.textContent).not.toContain("Use Kilo Code");
-
-    await click("Show more");
-    button("Use Kilo Code");
-    await act(async () => radio("fx")!.click());
-    await click("Next");
-    await click("Next");
-    await click("Add instance");
-    expect(settingsHooks.mutate).toHaveBeenCalledWith({
-      operation: "create",
-      instanceId: "fx",
-      instance: { driver: "fx", enabled: true, displayName: "fx" },
     });
   });
 

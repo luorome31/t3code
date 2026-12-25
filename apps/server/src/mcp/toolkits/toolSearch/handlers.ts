@@ -35,7 +35,10 @@ export const layer = McpToolAccess.toLayer(
               botsEnabled,
               caller,
             });
-          return { tools: yield* exposure.search(scope.thread.providerSessionId, query, allow) };
+          return yield* exposure.search(scope.thread.providerSessionId, query, {
+            mode: scope.toolExposure,
+            allow,
+          });
         }),
       ),
     };

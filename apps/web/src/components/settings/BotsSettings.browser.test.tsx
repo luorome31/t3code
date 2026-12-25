@@ -618,6 +618,7 @@ function setup() {
           modelSelection: input.modelSelection ?? existing?.modelSelection ?? bot.modelSelection,
           runtimeMode: input.runtimeMode ?? existing?.runtimeMode ?? "full-access",
           interactionMode: input.interactionMode ?? existing?.interactionMode ?? "default",
+          sendMode: "queue",
           createdBy: "user",
           creationSource: "web",
           createdAt: existing?.createdAt ?? now,
@@ -721,6 +722,7 @@ function seedGroup() {
       modelSelection: bot.modelSelection,
       runtimeMode: "full-access",
       interactionMode: "default",
+      sendMode: "queue",
       createdBy: "user",
       creationSource: "web",
       createdAt,
@@ -1106,7 +1108,7 @@ vi.mock(import("../../state/entities"), async (original) => ({
       workspaceRoot: "/repo/project",
     },
   ]) as never,
-  useThreadShells: (() =>
+  useQuietThreadShells: (() =>
     state.threads.map((association) => ({
       environmentId: state.environmentId,
       id: association.threadId,

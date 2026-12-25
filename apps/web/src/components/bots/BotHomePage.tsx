@@ -26,7 +26,6 @@ import {
 import { buildBotHomeRouteParams, resolveBotPanelRouteIntent } from "../../botRoutes";
 import { isElectron } from "../../env";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
-import { m } from "../../i18n/messages";
 import { randomUUID } from "../../lib/utils";
 import { useEnvironment, useEnvironments } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
@@ -178,10 +177,10 @@ export function BotHomePage() {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Could not start a new session"),
+            title: gt`Could not start a new session`,
             description:
               cause instanceof Error
-                ? (thrownErrorMessage(cause, m) ?? cause.message)
+                ? (thrownErrorMessage(cause, messages) ?? cause.message)
                 : String(cause),
           }),
         );
@@ -194,11 +193,11 @@ export function BotHomePage() {
     toastManager.add(
       stackedThreadToast({
         type: "success",
-        title: gt("Started fresh Home session"),
+        title: gt`Started fresh Home session`,
         description:
           distillMemory && result.value.memoryUpkeepTriggered
-            ? gt("Memory distillation ran and the previous chat is saved in Chats.")
-            : gt("The previous Home chat is saved in Chats."),
+            ? gt`Memory distillation ran and the previous chat is saved in Chats.`
+            : gt`The previous Home chat is saved in Chats.`,
       }),
     );
   };
@@ -307,12 +306,12 @@ export function BotHomePage() {
       <WorkspacePageHeader electron={isElectron} className="border-b border-border/60">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <div className="md:hidden">
-            <SidebarTrigger aria-label={gt("Toggle main sidebar")} />
+            <SidebarTrigger aria-label={gt`Toggle main sidebar`} />
           </div>
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label={gt("Back")}
+            aria-label={gt`Back`}
             onClick={() => void navigateToMainApp()}
           >
             <ArrowLeftIcon className="size-4" />
@@ -321,7 +320,7 @@ export function BotHomePage() {
             <button
               type="button"
               disabled={savingAvatar}
-              aria-label={gt("Change avatar")}
+              aria-label={gt`Change avatar`}
               onClick={() => setAvatarPickerOpen(true)}
               className="inline-flex shrink-0 cursor-pointer rounded-md outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
             >
@@ -333,7 +332,7 @@ export function BotHomePage() {
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
               <h1 className="truncate text-sm font-semibold text-foreground">
-                {bot ? bot.name : gt("Bot home")}
+                {bot ? bot.name : gt`Bot home`}
               </h1>
               {handle ? (
                 <span className="hidden truncate text-xs text-muted-foreground sm:inline">
@@ -346,7 +345,7 @@ export function BotHomePage() {
                 </Badge>
               ) : additionalProjectCount > 0 ? (
                 <Badge variant="outline" size="sm">
-                  {gt("+{count} projects", { count: additionalProjectCount })}
+                  {gt`+${additionalProjectCount} projects`}
                 </Badge>
               ) : null}
               {environments.length > 1 && environment ? (
@@ -367,7 +366,7 @@ export function BotHomePage() {
             size="xs"
             variant="ghost"
             render={<Link to="/settings/bots" />}
-            aria-label={gt("Bot settings")}
+            aria-label={gt`Bot settings`}
           >
             <SettingsIcon className="size-3.5" />
             <span className="hidden md:inline">
@@ -382,7 +381,7 @@ export function BotHomePage() {
                     size="xs"
                     variant="ghost"
                     disabled={rotatingSession}
-                    aria-label={gt("Start fresh Home session")}
+                    aria-label={gt`Start fresh Home session`}
                   />
                 }
               >
@@ -411,7 +410,7 @@ export function BotHomePage() {
             <Button
               size="xs"
               variant={panelOpen ? "secondary" : "ghost"}
-              aria-label={gt("Toggle bot panel")}
+              aria-label={gt`Toggle bot panel`}
               aria-pressed={panelOpen}
               onClick={togglePanelOpen}
             >
@@ -530,7 +529,7 @@ export function BotHomePage() {
                 <div
                   role="separator"
                   aria-orientation="vertical"
-                  aria-label={gt("Resize bot panel")}
+                  aria-label={gt`Resize bot panel`}
                   onPointerDown={handleResizePointerDown}
                   className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-border"
                 />

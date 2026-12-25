@@ -102,7 +102,7 @@ export function HighlightCard({
   const [contextOpen, setContextOpen] = useState(false);
   const [colorOpen, setColorOpen] = useState(false);
   const definition = highlightColorDefinition(highlight.color);
-  const jumpLabel = gt("Jump to source");
+  const jumpLabel = gt`Jump to source`;
   const canExplain =
     canJump &&
     config?.environment.capabilities.smalltalk === true &&
@@ -114,8 +114,8 @@ export function HighlightCard({
     const warn = (error: unknown) =>
       toastManager.add({
         type: "warning",
-        title: gt("Could not create this explanation"),
-        description: thrownErrorMessage(error, m) ?? m(msg("Try again.")),
+        title: gt`Could not create this explanation`,
+        description: thrownErrorMessage(error, m) ?? m(msg`Try again.`),
       });
     try {
       const result = await mutate({
@@ -160,10 +160,7 @@ export function HighlightCard({
         <Checkbox
           checked={selected}
           onCheckedChange={onSelect}
-          aria-label={gt("Select highlight {position}: {quote}", {
-            position,
-            quote: selector.text.slice(0, 60),
-          })}
+          aria-label={gt`Select highlight ${position}: ${selector.text.slice(0, 60)}`}
         />
         <Popover open={colorOpen} onOpenChange={setColorOpen}>
           <PopoverTrigger
@@ -171,7 +168,7 @@ export function HighlightCard({
               <Button
                 size="xs"
                 variant="outline"
-                aria-label={gt("Set color for highlight {position}", { position })}
+                aria-label={gt`Set color for highlight ${position}`}
               />
             }
           >
@@ -181,7 +178,7 @@ export function HighlightCard({
           </PopoverTrigger>
           <PopoverPopup align="start" padding="compact">
             <div className="space-y-1.5">
-              <div className="text-xs font-medium">{gt("Highlight color")}</div>
+              <div className="text-xs font-medium">{gt`Highlight color`}</div>
               <HighlightColorPicker
                 value={highlight.color}
                 onChange={(color) => {
@@ -214,12 +211,12 @@ export function HighlightCard({
               aria-expanded={contextOpen}
               onClick={() => setContextOpen(!contextOpen)}
             >
-              {gt("Context")}
+              {gt`Context`}
             </Button>
           )}
           <Button size="xs" variant="ghost-muted" onClick={() => onInsert()}>
             <QuoteIcon />
-            {gt("Cite")}
+            {gt`Cite`}
           </Button>
           <Tooltip>
             <TooltipTrigger
@@ -240,7 +237,7 @@ export function HighlightCard({
           <Button
             size="icon-xs"
             variant="ghost-destructive"
-            aria-label={gt("Delete highlight {position}", { position })}
+            aria-label={gt`Delete highlight ${position}`}
             onClick={onDelete}
           >
             <Trash2Icon />

@@ -47,7 +47,7 @@ function OutlineDepthToggleButton(props: {
   readonly onToggle: () => void;
 }) {
   const gt = useGT();
-  const label = props.showAllLevels ? gt("Show top 3 levels") : gt("Show all heading levels");
+  const label = props.showAllLevels ? gt`Show top 3 levels` : gt`Show all heading levels`;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -177,8 +177,8 @@ function OutlineHeadingList(props: {
               type="search"
               size="compact"
               value={query}
-              aria-label={gt("Filter headings")}
-              placeholder={gt("Filter headings…")}
+              aria-label={gt`Filter headings`}
+              placeholder={gt`Filter headings…`}
               spellCheck={false}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -188,12 +188,12 @@ function OutlineHeadingList(props: {
       <div
         ref={listRef}
         role="navigation"
-        aria-label={gt("Document outline")}
+        aria-label={gt`Document outline`}
         className="min-h-0 flex-1 overflow-y-auto p-1.5"
       >
         {filteredHeadings.length === 0 ? (
           <div className="px-3 py-6 text-center text-xs text-muted-foreground">
-            {gt("No matching headings")}
+            {gt`No matching headings`}
           </div>
         ) : (
           <ul className="flex flex-col gap-0.5">
@@ -249,7 +249,7 @@ export function MarkdownOutlineTrigger({
 
   if (!layout.hasHeadings) {
     return (
-      <FileSurfaceAction label={gt("No headings in this file")} disabled onPress={() => undefined}>
+      <FileSurfaceAction label={gt`No headings in this file`} disabled onPress={() => undefined}>
         <ListTreeIcon className="size-3.5" />
       </FileSurfaceAction>
     );
@@ -257,7 +257,7 @@ export function MarkdownOutlineTrigger({
 
   const dockedMode = layout.usesDockedToggle || layout.dockedOpen;
   const open = dockedMode ? layout.dockedOpen : popoverOpen;
-  const label = open ? gt("Hide outline") : gt("Show outline");
+  const label = open ? gt`Hide outline` : gt`Show outline`;
   const tooltipContent = (
     <span className="inline-flex items-center gap-1.5">
       <span>{label}</span>
@@ -329,7 +329,7 @@ export function MarkdownOutlineTrigger({
         <div className="flex max-h-[min(65vh,420px)] flex-col overflow-hidden">
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
             <div className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate text-xs font-medium text-foreground">{gt("Outline")}</span>
+              <span className="truncate text-xs font-medium text-foreground">{gt`Outline`}</span>
               <span className="shrink-0 rounded bg-muted/70 px-1.5 py-0.5 font-mono text-2xs tabular-nums text-muted-foreground">
                 {countLabel}
               </span>
@@ -349,14 +349,14 @@ export function MarkdownOutlineTrigger({
                         type="button"
                         variant="ghost"
                         size="icon-xs"
-                        aria-label={gt("Pin outline")}
+                        aria-label={gt`Pin outline`}
                         onClick={pinOutline}
                       />
                     }
                   >
                     <PinIcon className="size-3.5" />
                   </TooltipTrigger>
-                  <TooltipPopup side="left">{gt("Pin outline")}</TooltipPopup>
+                  <TooltipPopup side="left">{gt`Pin outline`}</TooltipPopup>
                 </Tooltip>
               ) : null}
             </div>
@@ -397,7 +397,7 @@ export function MarkdownOutlineSidebar({
   if (!outline.layout.dockedOpen) return null;
 
   const { layout, unpinOutline, hideDockedOutline } = outline;
-  const collapseLabel = layout.canUnpinInSidebar ? gt("Unpin outline") : gt("Hide outline");
+  const collapseLabel = layout.canUnpinInSidebar ? gt`Unpin outline` : gt`Hide outline`;
   const onCollapse = layout.canUnpinInSidebar ? unpinOutline : hideDockedOutline;
   const { topLevel, visibleHeadings, hasDeeperHeadings, hiddenCount } =
     selectVisibleOutlineHeadings(outline.headings, outline.showAllLevels);
@@ -425,7 +425,7 @@ export function MarkdownOutlineSidebar({
         measure();
         return observeResize(row, measure);
       }}
-      aria-label={gt("Document outline")}
+      aria-label={gt`Document outline`}
       data-markdown-outline-sidebar
       className="relative flex min-h-0 min-w-0 shrink-0 flex-col border-r border-border/60 bg-background"
       style={
@@ -437,7 +437,7 @@ export function MarkdownOutlineSidebar({
     >
       <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-xs font-medium text-foreground">{gt("Outline")}</span>
+          <span className="truncate text-xs font-medium text-foreground">{gt`Outline`}</span>
           <span className="shrink-0 rounded bg-muted/70 px-1.5 py-0.5 font-mono text-2xs tabular-nums text-muted-foreground">
             {countLabel}
           </span>
@@ -482,7 +482,7 @@ export function MarkdownOutlineSidebar({
       <RightPanelResizeHandle
         side="right"
         handlers={handlers}
-        label={gt("Resize outline")}
+        label={gt`Resize outline`}
         tabIndex={0}
         aria-valuenow={width}
         aria-valuemin={SIDEBAR_MIN_WIDTH}

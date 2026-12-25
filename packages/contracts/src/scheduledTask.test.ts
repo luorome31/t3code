@@ -175,7 +175,7 @@ describe("scheduled task compatibility", () => {
   };
 
   it("decodes old persisted task records without new fields", () => {
-    expect(decodeTask(legacyTask)).toEqual(legacyTask);
+    expect(decodeTask(legacyTask)).toEqual({ ...legacyTask, sendMode: "queue" });
     expect(decodeTask({ ...legacyTask, lastRunStatus: "skipped" }).lastRunStatus).toBe("skipped");
   });
 

@@ -17,7 +17,7 @@ import {
   type ScheduledTask,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 import {
   BotIcon,
   FolderInputIcon,
@@ -83,11 +83,11 @@ const botCreatePermissionsAtom = environmentAtomList(
   serverEnvironment.upsertBot.permissionAtom,
 );
 
-const BOT_AVATAR_THEME_LABELS: Readonly<Record<BotAvatarTheme, string>> = {
-  "gba-trainers": msg("GBA Trainers", { $context: "bot avatar theme profile" }),
-  "pixel-rpg": msg("16-Bit RPG", { $context: "bot avatar theme profile" }),
-  mascots: msg("Vector Mascots", { $context: "bot avatar theme profile" }),
-  "minimal-geo": msg("Minimal Geo", { $context: "bot avatar theme profile" }),
+const BOT_AVATAR_THEME_LABELS: Readonly<Record<BotAvatarTheme, string | Msg>> = {
+  "gba-trainers": msg({ context: "bot avatar theme profile" })`GBA Trainers`,
+  "pixel-rpg": msg({ context: "bot avatar theme profile" })`16-Bit RPG`,
+  mascots: msg({ context: "bot avatar theme profile" })`Vector Mascots`,
+  "minimal-geo": msg({ context: "bot avatar theme profile" })`Minimal Geo`,
 };
 
 export function BotsSettings() {
@@ -151,7 +151,7 @@ export function BotsSettings() {
         }
       >
         {scope.kind === "unavailable" ? (
-          <SettingsSection title={gt("Unavailable selection")}>
+          <SettingsSection title={gt`Unavailable selection`}>
             <SettingsRow title={scope.message} />
           </SettingsSection>
         ) : environments.length === 0 ? (
@@ -262,8 +262,8 @@ function BotEnvironmentSection({
       }
     >
       <SettingsRow
-        title={gt("Enable bots")}
-        description={gt("Let bots in this environment receive messages and run automations.")}
+        title={gt`Enable bots`}
+        description={gt`Let bots in this environment receive messages and run automations.`}
         control={
           <Switch
             checked={botsEnabled}
@@ -272,33 +272,31 @@ function BotEnvironmentSection({
               if (!canUpdateSettings) return;
               void updateSettings({ botsEnabled: Boolean(checked) });
             }}
-            aria-label={gt("Enable bots")}
+            aria-label={gt`Enable bots`}
           />
         }
       />
       <SettingsRow
-        title={gt("Show Bots in sidebar")}
-        description={gt("Show a collapsible Bots section in the sidebar for quick access.")}
+        title={gt`Show Bots in sidebar`}
+        description={gt`Show a collapsible Bots section in the sidebar for quick access.`}
         control={
           <Switch
             checked={sidebarBotsEnabled}
             onCheckedChange={(checked) => {
               void updateClientSettings({ sidebarBotsEnabled: Boolean(checked) });
             }}
-            aria-label={gt("Show Bots in sidebar")}
+            aria-label={gt`Show Bots in sidebar`}
           />
         }
       />
       <SettingsRow
-        title={gt("Bot avatar theme")}
-        description={gt(
-          "Default avatar style for bots without a custom image or explicit avatar override.",
-        )}
+        title={gt`Bot avatar theme`}
+        description={gt`Default avatar style for bots without a custom image or explicit avatar override.`}
         control={
           <div
             className="flex flex-wrap justify-end gap-1.5"
             role="radiogroup"
-            aria-label={gt("Bot avatar theme")}
+            aria-label={gt`Bot avatar theme`}
           >
             {BOT_AVATAR_THEME_IDS.map((themeId) => {
               const selected = botAvatarTheme === themeId;
@@ -347,26 +345,22 @@ function BotEnvironmentSection({
       />
       {!connected ? (
         <SettingsRow
-          title={gt("Environment disconnected")}
-          description={gt("Reconnect {label} to view its bots.", {
-            label: environment.label,
-          })}
+          title={gt`Environment disconnected`}
+          description={gt`Reconnect ${environment.label} to view its bots.`}
         />
       ) : !botsEnabled ? (
         <SettingsRow
-          title={gt("Bots are disabled")}
-          description={gt(
-            "Turn on Enable bots to show and run them. Existing files, memory, chats, and items are kept.",
-          )}
+          title={gt`Bots are disabled`}
+          description={gt`Turn on Enable bots to show and run them. Existing files, memory, chats, and items are kept.`}
         />
       ) : botsQuery.error ? (
-        <SettingsRow title={gt("Could not load bots")} description={botsQuery.error} />
+        <SettingsRow title={gt`Could not load bots`} description={botsQuery.error} />
       ) : !bots ? (
-        <SettingsRow title={gt("Loading bots…")} role="status" />
+        <SettingsRow title={gt`Loading bots…`} role="status" />
       ) : bots.length === 0 ? (
         <SettingsRow
-          title={gt("No bots")}
-          description={gt("Create a bot to give an agent a persistent home, purpose, and memory.")}
+          title={gt`No bots`}
+          description={gt`Create a bot to give an agent a persistent home, purpose, and memory.`}
         />
       ) : (
         bots.map((bot) => (
@@ -443,7 +437,7 @@ function BotRow({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not update bot"),
+          title: gt`Could not update bot`,
           description: String(squashAtomCommandFailure(result)),
         }),
       );
@@ -463,9 +457,9 @@ function BotRow({
       return;
     }
     const impactLines = [
-      gt('Delete "{name}"?', { name: bot.name }),
-      gt("Its home files (soul.md, memory.md) and background automations will be removed."),
-      gt("This cannot be undone."),
+      gt`Delete "${bot.name}"?`,
+      gt`Its home files (soul.md, memory.md) and background automations will be removed.`,
+      gt`This cannot be undone.`,
     ];
     const message = impactLines.join("\n");
     const confirmed =
@@ -495,7 +489,7 @@ function BotRow({
         status={
           <div className="flex flex-wrap items-center gap-2">
             <span>
-              {gt("Home: {project}", { project: project?.title ?? gt("Unknown project") })}
+              {gt`Home: ${project?.title ?? gt`Unknown project`}`}
             </span>
             {bot.allProjects === true ? (
               <Badge variant="secondary" size="sm">
@@ -503,7 +497,7 @@ function BotRow({
               </Badge>
             ) : additionalProjectCount > 0 ? (
               <Badge variant="outline" size="sm">
-                {gt("+{count} projects", { count: additionalProjectCount })}
+                {gt`+${additionalProjectCount} projects`}
               </Badge>
             ) : null}
             <span>·</span>
@@ -511,11 +505,11 @@ function BotRow({
             <Badge variant="outline">{messages(runtimeModeConfig[bot.runtimeMode].label)}</Badge>
             {itemCounts !== null && itemCounts.needsYou > 0 ? (
               <Badge variant="warning">
-                {gt("{count} needs you", { count: itemCounts.needsYou })}
+                {gt`${itemCounts.needsYou} needs you`}
               </Badge>
             ) : null}
             {itemCounts !== null && itemCounts.open > 0 ? (
-              <span>{gt("{count} open", { count: itemCounts.open })}</span>
+              <span>{gt`${itemCounts.open} open`}</span>
             ) : null}
           </div>
         }
@@ -541,7 +535,7 @@ function BotRow({
                     size="icon-sm"
                     variant="ghost"
                     disabled={busy || !canOperate}
-                    aria-label={gt("Actions for {name}", { name: bot.name })}
+                    aria-label={gt`Actions for ${bot.name}`}
                   />
                 }
               >
@@ -575,19 +569,11 @@ function BotRow({
         >
           <DialogPopup className="max-w-md">
             <DialogHeader>
-              <DialogTitle>{gt('Delete "{name}"?', { name: bot.name })}</DialogTitle>
+              <DialogTitle>{gt`Delete "${bot.name}"?`}</DialogTitle>
               <DialogDescription>
-                {gt(
-                  "{count} automation(s) ({active} active) belong to this bot: {titles}. By default, personal automations are paused and unlinked; group automations are deleted.",
-                  {
-                    count: automationImpact.totalCount,
-                    active: automationImpact.enabledCount,
-                    titles:
-                      automationImpact.sampleTitles.length > 0
+                {gt`${automationImpact.totalCount} automation(s) (${automationImpact.enabledCount} active) belong to this bot: ${automationImpact.sampleTitles.length > 0
                         ? automationImpact.sampleTitles.join(", ")
-                        : gt("Scheduled tasks"),
-                  },
-                )}
+                        : gt`Scheduled tasks`}. By default, personal automations are paused and unlinked; group automations are deleted.`}
               </DialogDescription>
             </DialogHeader>
             <DialogPanel>
@@ -615,7 +601,7 @@ function BotRow({
                   void executeDelete(keepAutomationsRunning ? "keep_running" : "pause")
                 }
               >
-                {busy ? gt("Deleting…") : gt("Delete bot")}
+                {busy ? gt`Deleting…` : gt`Delete bot`}
               </Button>
             </DialogFooter>
           </DialogPopup>

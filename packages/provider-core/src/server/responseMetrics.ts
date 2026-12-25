@@ -1,6 +1,6 @@
 import type { OrchestrationV2ProviderTurn, ProviderTurnId } from "@t3tools/contracts";
 import type * as Clock from "effect/Clock";
-import type { ProviderAdapterV2Event } from "./ProviderAdapter.ts";
+import type { ProviderAdapterEvent } from "./ProviderAdapter.ts";
 
 type Metrics = NonNullable<OrchestrationV2ProviderTurn["responseMetrics"]>;
 type Window = { start: number; end: number; samples: number; tokens: number };
@@ -92,7 +92,7 @@ export function makeProviderResponseMetrics(
       if (turn) turn.invalid = "incomplete_turn";
     },
     boundary,
-    observe(event: ProviderAdapterV2Event): ProviderAdapterV2Event {
+    observe(event: ProviderAdapterEvent): ProviderAdapterEvent {
       if (event.type === "provider_turn.updated") {
         const providerTurn = event.providerTurn;
         if (providerTurn.runAttemptId === null) return event;

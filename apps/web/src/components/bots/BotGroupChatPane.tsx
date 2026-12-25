@@ -89,11 +89,9 @@ import {
 function roomIssueMessage(issue: BotGroupRoomDraftIssue, gt: ReturnType<typeof useGT>): string {
   switch (issue) {
     case "name_required":
-      return gt("Add a room name.");
+      return gt`Add a room name.`;
     case "name_too_long":
-      return gt("Use at most {max} characters for the room name.", {
-        max: BOT_GROUP_NAME_MAX_CHARS,
-      });
+      return gt`Use at most ${BOT_GROUP_NAME_MAX_CHARS} characters for the room name.`;
   }
 }
 
@@ -246,7 +244,7 @@ export function BotGroupChatPane({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Could not update main chat"),
+            title: gt`Could not update main chat`,
             description: botActionErrorText(squashAtomCommandFailure(result)),
           }),
         );
@@ -265,7 +263,7 @@ export function BotGroupChatPane({
     ) {
       return;
     }
-    const message = `${gt('Delete room "{name}"?', { name: room.name })}\n${gt("Its messages are deleted, active runs in this room are interrupted, tasks for this room are deleted, and items in this room move to the whole group.")}`;
+    const message = `${gt`Delete room "${room.name}"?`}\n${gt`Its messages are deleted, active runs in this room are interrupted, tasks for this room are deleted, and items in this room move to the whole group.`}`;
     const confirmed =
       (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message);
     if (!confirmed) return;
@@ -276,7 +274,7 @@ export function BotGroupChatPane({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not delete room"),
+          title: gt`Could not delete room`,
           description: botActionErrorText(squashAtomCommandFailure(result)),
         }),
       );
@@ -313,14 +311,12 @@ export function BotGroupChatPane({
       return;
     }
     if (trimmed.length === 0) {
-      setComposerError(gt("Write a message before sending."));
+      setComposerError(gt`Write a message before sending.`);
       return;
     }
     if (trimmed.length > BOT_GROUP_MESSAGE_MAX_CHARS) {
       setComposerError(
-        gt("Keep room messages to at most {max} characters.", {
-          max: BOT_GROUP_MESSAGE_MAX_CHARS,
-        }),
+        gt`Keep room messages to at most ${BOT_GROUP_MESSAGE_MAX_CHARS} characters.`,
       );
       return;
     }
@@ -369,7 +365,7 @@ export function BotGroupChatPane({
       >
         <div
           role="tablist"
-          aria-label={gt("Group rooms")}
+          aria-label={gt`Group rooms`}
           className="flex min-w-0 items-center gap-1"
         >
           {orderedRoomViews.map((view) => {
@@ -410,7 +406,7 @@ export function BotGroupChatPane({
                       <button
                         type="button"
                         disabled={busyRoomId === room.id}
-                        aria-label={gt("Actions for {name}", { name: room.name })}
+                        aria-label={gt`Actions for ${room.name}`}
                         className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-60 transition-opacity hover:bg-accent hover:text-foreground group-hover/room-tab:opacity-100 focus-visible:opacity-100"
                       />
                     }
@@ -555,7 +551,7 @@ export function BotGroupChatPane({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                           <span className="truncate text-xs font-semibold text-foreground">
-                            {entry.senderBotId ? memberName(entry.senderBotId) : gt("Bot")}
+                            {entry.senderBotId ? memberName(entry.senderBotId) : gt`Bot`}
                           </span>
                           {senderSlug ? (
                             <span className="text-2xs text-muted-foreground">@{senderSlug}</span>
@@ -616,7 +612,7 @@ export function BotGroupChatPane({
                                 ? messages(BOT_RUN_STATUS_LABELS[delivery.status])
                                 : delivery.delivery
                                   ? messages(BOT_GROUP_DELIVERY_LABELS[delivery.delivery])
-                                  : gt("Queued")}
+                                  : gt`Queued`}
                             </Badge>
                           ))}
                         </div>
@@ -664,7 +660,7 @@ export function BotGroupChatPane({
                             ? messages(BOT_RUN_STATUS_LABELS[delivery.status])
                             : delivery.delivery
                               ? messages(BOT_GROUP_DELIVERY_LABELS[delivery.delivery])
-                              : gt("Queued")}
+                              : gt`Queued`}
                         </Badge>
                       ))}
                     </div>
@@ -699,9 +695,7 @@ export function BotGroupChatPane({
             })}
           </div>
           <span className="truncate">
-            {gt("{names} working…", {
-              names: activeMembers.map((state) => memberName(state.botId)).join(", "),
-            })}
+            {gt`${activeMembers.map((state) => memberName(state.botId)).join(", ")} working…`}
           </span>
         </div>
       ) : null}
@@ -758,13 +752,11 @@ export function BotGroupChatPane({
               rows={2}
               maxLength={BOT_GROUP_MESSAGE_MAX_CHARS}
               disabled={!selectedRoom || !canSendMessage || sending}
-              aria-label={gt("Message {room}", { room: selectedRoom?.name ?? group.name })}
+              aria-label={gt`Message ${selectedRoom?.name ?? group.name}`}
               placeholder={
                 group.settings.mentionOnly
-                  ? gt("Message #{room} (mention @name, @slug, or @all)…", {
-                      room: selectedRoom?.name ?? group.name,
-                    })
-                  : gt("Message #{room}…", { room: selectedRoom?.name ?? group.name })
+                  ? gt`Message #${selectedRoom?.name ?? group.name} (mention @name, @slug, or @all)…`
+                  : gt`Message #${selectedRoom?.name ?? group.name}…`
               }
               value={messageText}
               onChange={(event) => {
@@ -784,7 +776,7 @@ export function BotGroupChatPane({
               disabled={
                 !selectedRoom || !canSendMessage || sending || messageText.trim().length === 0
               }
-              aria-label={gt("Send message")}
+              aria-label={gt`Send message`}
               onClick={() => void sendMessage()}
             >
               <SendIcon className="size-3.5" />
@@ -795,14 +787,10 @@ export function BotGroupChatPane({
           <div className="flex flex-wrap items-center justify-between gap-2 text-2xs text-muted-foreground">
             <span>
               {mentionPreview.length > 0
-                ? gt("Will wake: {names}", {
-                    names: mentionPreview.map((id) => `@${memberName(id)}`).join(", "),
-                  })
+                ? gt`Will wake: ${mentionPreview.map((id) => `@${memberName(id)}`).join(", ")}`
                 : group.settings.mentionOnly
-                  ? gt("Mention-only mode: select @all or a member to wake bots.")
-                  : gt("Unmentioned messages wake up to {count} members.", {
-                      count: Math.min(members.length, BOT_GROUP_MAX_FANOUT),
-                    })}
+                  ? gt`Mention-only mode: select @all or a member to wake bots.`
+                  : gt`Unmentioned messages wake up to ${Math.min(members.length, BOT_GROUP_MAX_FANOUT)} members.`}
             </span>
             <span>
               <T>Enter to send · Shift+Enter for newline</T>
@@ -894,18 +882,18 @@ function BotGroupRoomEditorDialog({
     <Dialog open onOpenChange={(open) => (open ? undefined : !saving && onClose())}>
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{room ? gt("Edit room") : gt("New room")}</DialogTitle>
+          <DialogTitle>{room ? gt`Edit room` : gt`New room`}</DialogTitle>
           <DialogDescription>
             <T>Organize conversations for this bot group into focused rooms.</T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <fieldset disabled={saving} className="min-w-0 space-y-3">
-            <Field label={gt("Room name")} htmlFor="bot-group-room-name">
+            <Field label={gt`Room name`} htmlFor="bot-group-room-name">
               <Input
                 id="bot-group-room-name"
                 maxLength={BOT_GROUP_NAME_MAX_CHARS}
-                placeholder={gt("e.g. Triage")}
+                placeholder={gt`e.g. Triage`}
                 value={draft.name}
                 onChange={(event) => {
                   requestIdRef.current = null;
@@ -913,7 +901,7 @@ function BotGroupRoomEditorDialog({
                 }}
               />
             </Field>
-            <Field label={gt("Follow-up policy")} htmlFor="bot-group-room-followup">
+            <Field label={gt`Follow-up policy`} htmlFor="bot-group-room-followup">
               <Select
                 value={draft.followUpPolicy}
                 onValueChange={(value) => {
@@ -927,7 +915,7 @@ function BotGroupRoomEditorDialog({
                 <SelectTrigger size="sm" id="bot-group-room-followup">
                   <SelectValue>
                     {draft.followUpPolicy === "inherit"
-                      ? gt("Inherit group setting")
+                      ? gt`Inherit group setting`
                       : messages(
                           FOLLOW_UP_POLICY_LABELS[draft.followUpPolicy as BotFollowUpPolicy],
                         )}
@@ -937,7 +925,7 @@ function BotGroupRoomEditorDialog({
                   {followUpOptions.map((option) => (
                     <SelectItem key={option} value={option}>
                       {option === "inherit"
-                        ? gt("Inherit group setting")
+                        ? gt`Inherit group setting`
                         : messages(FOLLOW_UP_POLICY_LABELS[option])}
                     </SelectItem>
                   ))}
@@ -961,7 +949,7 @@ function BotGroupRoomEditorDialog({
             <T>Cancel</T>
           </DialogClose>
           <Button size="sm" disabled={saving} onClick={() => void submit()}>
-            {saving ? gt("Saving…") : room ? gt("Save room") : gt("Create room")}
+            {saving ? gt`Saving…` : room ? gt`Save room` : gt`Create room`}
           </Button>
         </DialogFooter>
       </DialogPopup>

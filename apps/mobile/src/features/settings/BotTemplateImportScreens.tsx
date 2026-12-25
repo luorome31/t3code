@@ -17,7 +17,7 @@ import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
+import { msg, T, useGT, useLocale, useMessages, type Msg } from "gt-react-native";
 import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -58,48 +58,48 @@ type BotTemplateImportRoutes = {
 };
 
 const IMPORT_LAYOUT_LABELS = {
-  orca: msg("Orca", { $context: "bot import folder layout" }),
-  openclaw: msg("OpenClaw", { $context: "bot import folder layout" }),
-  hermes: msg("Hermes", { $context: "bot import folder layout" }),
-  generic: msg("Generic", { $context: "bot import folder layout" }),
-  unknown: msg("Unknown", { $context: "bot import folder layout" }),
+  orca: msg({ context: "bot import folder layout" })`Orca`,
+  openclaw: msg({ context: "bot import folder layout" })`OpenClaw`,
+  hermes: msg({ context: "bot import folder layout" })`Hermes`,
+  generic: msg({ context: "bot import folder layout" })`Generic`,
+  unknown: msg({ context: "bot import folder layout" })`Unknown`,
 } as const;
 
 const IMPORT_FILE_KIND_LABELS = {
-  soul: msg("Soul", { $context: "bot import file kind" }),
-  memory: msg("Memory", { $context: "bot import file kind" }),
-  skill: msg("Skill", { $context: "bot import file kind" }),
+  soul: msg({ context: "bot import file kind" })`Soul`,
+  memory: msg({ context: "bot import file kind" })`Memory`,
+  skill: msg({ context: "bot import file kind" })`Skill`,
 } as const;
 
-const IMPORT_ENTRY_ACTION_LABELS: Record<BotImportEntryAction, string> = {
-  add: msg("Add", { $context: "bot import entry action" }),
-  update: msg("Update", { $context: "bot import entry action" }),
-  unchanged: msg("Unchanged", { $context: "bot import entry action" }),
-  conflict: msg("Conflict", { $context: "bot import entry action" }),
+const IMPORT_ENTRY_ACTION_LABELS: Record<BotImportEntryAction, string | Msg> = {
+  add: msg({ context: "bot import entry action" })`Add`,
+  update: msg({ context: "bot import entry action" })`Update`,
+  unchanged: msg({ context: "bot import entry action" })`Unchanged`,
+  conflict: msg({ context: "bot import entry action" })`Conflict`,
 };
 
-const TEMPLATE_CATEGORY_LABELS: Readonly<Record<string, string>> = {
-  review: msg("Review", { $context: "bot template category" }),
-  release: msg("Release", { $context: "bot template category" }),
-  triage: msg("Triage", { $context: "bot template category" }),
-  development: msg("Development", { $context: "bot template category" }),
-  maintenance: msg("Maintenance", { $context: "bot template category" }),
+const TEMPLATE_CATEGORY_LABELS: Readonly<Record<string, string | Msg>> = {
+  review: msg({ context: "bot template category" })`Review`,
+  release: msg({ context: "bot template category" })`Release`,
+  triage: msg({ context: "bot template category" })`Triage`,
+  development: msg({ context: "bot template category" })`Development`,
+  maintenance: msg({ context: "bot template category" })`Maintenance`,
 };
 
-const IMPORT_SKIP_REASON_LABELS: Readonly<Record<string, string>> = {
-  credential_file_skipped: msg("Credentials skipped", { $context: "bot import skip reason" }),
-  symlink_skipped: msg("Symlink skipped", { $context: "bot import skip reason" }),
-  not_a_file: msg("Not a file", { $context: "bot import skip reason" }),
-  file_too_large: msg("File too large", { $context: "bot import skip reason" }),
-  skill_limit_reached: msg("Skill limit reached", { $context: "bot import skip reason" }),
-  unsupported_file_type: msg("Unsupported file type", { $context: "bot import skip reason" }),
-  invalid_skill_name: msg("Invalid skill name", { $context: "bot import skip reason" }),
-  invalid_content: msg("Invalid content", { $context: "bot import skip reason" }),
-  invalid_skill: msg("Invalid skill", { $context: "bot import skip reason" }),
-  no_supported_skill_file: msg("No supported skill file", { $context: "bot import skip reason" }),
-  ambiguous_skill_folder: msg("Ambiguous skill folder", { $context: "bot import skip reason" }),
-  too_large_for_bot_home: msg("Too large for bot home", { $context: "bot import skip reason" }),
-  skill_too_large: msg("Skill file too large", { $context: "bot import skip reason" }),
+const IMPORT_SKIP_REASON_LABELS: Readonly<Record<string, string | Msg>> = {
+  credential_file_skipped: msg({ context: "bot import skip reason" })`Credentials skipped`,
+  symlink_skipped: msg({ context: "bot import skip reason" })`Symlink skipped`,
+  not_a_file: msg({ context: "bot import skip reason" })`Not a file`,
+  file_too_large: msg({ context: "bot import skip reason" })`File too large`,
+  skill_limit_reached: msg({ context: "bot import skip reason" })`Skill limit reached`,
+  unsupported_file_type: msg({ context: "bot import skip reason" })`Unsupported file type`,
+  invalid_skill_name: msg({ context: "bot import skip reason" })`Invalid skill name`,
+  invalid_content: msg({ context: "bot import skip reason" })`Invalid content`,
+  invalid_skill: msg({ context: "bot import skip reason" })`Invalid skill`,
+  no_supported_skill_file: msg({ context: "bot import skip reason" })`No supported skill file`,
+  ambiguous_skill_folder: msg({ context: "bot import skip reason" })`Ambiguous skill folder`,
+  too_large_for_bot_home: msg({ context: "bot import skip reason" })`Too large for bot home`,
+  skill_too_large: msg({ context: "bot import skip reason" })`Skill file too large`,
 };
 
 function errorText(cause: unknown, messages: ReturnType<typeof useMessages>): string {
@@ -129,11 +129,11 @@ function templateScheduleLabel(
   if (schedule.type === "interval") return formatScheduledTaskInterval(schedule.everyMs, m);
   const time = schedule.timeOfDay;
   if (schedule.weekdays === undefined || schedule.weekdays.length === 0) {
-    return gt("Every day at {time}", { time });
+    return gt`Every day at ${time}`;
   }
-  if (schedule.weekdays.length === 7) return gt("Every day at {time}", { time });
+  if (schedule.weekdays.length === 7) return gt`Every day at ${time}`;
   const days = schedule.weekdays.map((day) => weekdayLabel(day, locale)).join(", ");
-  return gt("{days} at {time}", { days, time });
+  return gt`${days} at ${time}`;
 }
 
 function SelectRow(props: {
@@ -171,7 +171,7 @@ function SelectRow(props: {
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("{label}, {value}", { label: props.label, value: props.value })}
+        accessibilityLabel={gt`${props.label}, ${props.value}`}
         className={`${className} active:opacity-70`}
       >
         <Text textRole="body" className="text-foreground">
@@ -306,7 +306,7 @@ export function SettingsBotTemplatesRouteScreen() {
         option.selection.model === activeModel.model,
     )?.label ??
     activeModel?.model ??
-    (modelOptions.length === 0 ? gt("No models available") : gt("Choose a model"));
+    (modelOptions.length === 0 ? gt`No models available` : gt`Choose a model`);
   const selectedTemplate = previewQuery.data?.template;
   const preview = previewQuery.data;
   const trimmedName = name.trim();
@@ -326,15 +326,15 @@ export function SettingsBotTemplatesRouteScreen() {
       return;
     }
     if (selectedTemplateId === null) {
-      setError(gt("Select a template."));
+      setError(gt`Select a template.`);
       return;
     }
     if (activeProject === null) {
-      setError(gt("Select a home project."));
+      setError(gt`Select a home project.`);
       return;
     }
     if (activeModel === null) {
-      setError(gt("Select a model."));
+      setError(gt`Select a model.`);
       return;
     }
     if (requestId.current?.scope !== filterScope) {
@@ -346,7 +346,7 @@ export function SettingsBotTemplatesRouteScreen() {
       requestId.current.id,
     );
     if (input === null) {
-      setError(gt("Check the template, name, home project, and model."));
+      setError(gt`Check the template, name, home project, and model.`);
       return;
     }
     setSaving(true);
@@ -367,7 +367,7 @@ export function SettingsBotTemplatesRouteScreen() {
   };
 
   return (
-    <SettingsScreen title={gt("Create from template")}>
+    <SettingsScreen title={gt`Create from template`}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -390,10 +390,10 @@ export function SettingsBotTemplatesRouteScreen() {
           </Text>
         ) : (
           <>
-            <SettingsSection title={gt("Destination")}>
+            <SettingsSection title={gt`Destination`}>
               <SelectRow
-                label={gt("Runs on")}
-                value={activeEnvironment?.label ?? gt("Unavailable environment")}
+                label={gt`Runs on`}
+                value={activeEnvironment?.label ?? gt`Unavailable environment`}
                 actions={targets.map((target) => ({
                   id: target.environmentId,
                   title: target.label,
@@ -411,10 +411,10 @@ export function SettingsBotTemplatesRouteScreen() {
               />
               <SelectRow
                 borderTop
-                label={gt("Home project")}
+                label={gt`Home project`}
                 value={
                   activeProject?.title ??
-                  (projects.length === 0 ? gt("No projects available") : gt("Choose project"))
+                  (projects.length === 0 ? gt`No projects available` : gt`Choose project`)
                 }
                 actions={projects.map((project) => ({
                   id: project.id,
@@ -434,10 +434,10 @@ export function SettingsBotTemplatesRouteScreen() {
                   <T>Name (optional)</T>
                 </Text>
                 <AppTextInput
-                  accessibilityLabel={gt("Bot name")}
+                  accessibilityLabel={gt`Bot name`}
                   value={name}
                   editable={!saving}
-                  placeholder={preview?.name ?? preview?.template.name ?? gt("Template name")}
+                  placeholder={preview?.name ?? preview?.template.name ?? gt`Template name`}
                   onChangeText={(value) => {
                     resetRequestId();
                     setName(value);
@@ -450,12 +450,12 @@ export function SettingsBotTemplatesRouteScreen() {
                   <T>Slug (optional)</T>
                 </Text>
                 <AppTextInput
-                  accessibilityLabel={gt("Bot slug")}
+                  accessibilityLabel={gt`Bot slug`}
                   value={slug}
                   editable={!saving}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  placeholder={gt("e.g. local-dev-maintainer")}
+                  placeholder={gt`e.g. local-dev-maintainer`}
                   onChangeText={(value) => {
                     resetRequestId();
                     setSlug(value);
@@ -465,12 +465,12 @@ export function SettingsBotTemplatesRouteScreen() {
                   <T>Avatar (optional)</T>
                 </Text>
                 <AppTextInput
-                  accessibilityLabel={gt("Bot avatar")}
+                  accessibilityLabel={gt`Bot avatar`}
                   value={avatar}
                   editable={!saving}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  placeholder={selectedTemplate?.avatar ?? gt("Emoji or image URL")}
+                  placeholder={selectedTemplate?.avatar ?? gt`Emoji or image URL`}
                   onChangeText={(value) => {
                     resetRequestId();
                     setAvatar(value);
@@ -479,7 +479,7 @@ export function SettingsBotTemplatesRouteScreen() {
               </View>
               <SelectRow
                 borderTop
-                label={gt("Model")}
+                label={gt`Model`}
                 value={activeModelLabel}
                 actions={modelOptions.map((option) => ({
                   id: option.key,
@@ -494,7 +494,7 @@ export function SettingsBotTemplatesRouteScreen() {
                 }}
               />
             </SettingsSection>
-            <SettingsSection title={gt("Templates")}>
+            <SettingsSection title={gt`Templates`}>
               {templatesQuery.error ? (
                 <Text className="p-4 text-base text-danger-foreground">{templatesQuery.error}</Text>
               ) : templatesQuery.data === null ? (
@@ -520,7 +520,7 @@ export function SettingsBotTemplatesRouteScreen() {
                           size="md"
                         />
                         <Text className="min-w-0 flex-1 text-base font-t3-medium text-foreground">
-                          {`${template.name} · ${gt("v{version}", { version: template.version })}${
+                          {`${template.name} · ${gt`v${template.version}`}${
                             template.category
                               ? ` · ${
                                   TEMPLATE_CATEGORY_LABELS[template.category]
@@ -536,9 +536,9 @@ export function SettingsBotTemplatesRouteScreen() {
                       <View className="flex-row">
                         <Button
                           size="compact"
-                          label={selected ? gt("Selected") : gt("Preview")}
+                          label={selected ? gt`Selected` : gt`Preview`}
                           disabled={saving}
-                          accessibilityLabel={gt("Preview {name}", { name: template.name })}
+                          accessibilityLabel={gt`Preview ${template.name}`}
                           onPress={() => {
                             resetRequestId();
                             setSelectedTemplateId(template.id);
@@ -561,7 +561,7 @@ export function SettingsBotTemplatesRouteScreen() {
                 <T>Loading template preview…</T>
               </Text>
             ) : (
-              <SettingsSection title={gt("Preview")}>
+              <SettingsSection title={gt`Preview`}>
                 <View className="gap-2 px-4 py-3">
                   <Text className="text-base font-t3-medium text-foreground">
                     {trimmedName.length > 0
@@ -577,11 +577,11 @@ export function SettingsBotTemplatesRouteScreen() {
                   {preview.files.map((file) => (
                     <View key={file.path} className="gap-1">
                       <Text className="text-sm text-foreground">
-                        {`${file.path} · ${gt("{bytes} B", { bytes: file.bytes })}`}
+                        {`${file.path} · ${gt`${file.bytes} B`}`}
                       </Text>
                       <ExpandableContent
-                        label={gt("Show file content")}
-                        expandedLabel={gt("Hide file content")}
+                        label={gt`Show file content`}
+                        expandedLabel={gt`Hide file content`}
                         content={file.content}
                         markdown={file.path.toLowerCase().endsWith(".md")}
                       />
@@ -609,11 +609,11 @@ export function SettingsBotTemplatesRouteScreen() {
                           >
                             <Text className="text-sm text-foreground">{task.title}</Text>
                             <Text className="text-sm text-foreground-muted">
-                              {`${templateScheduleLabel(task.schedule, gt, m, locale)} · ${gt("Paused")}`}
+                              {`${templateScheduleLabel(task.schedule, gt, m, locale)} · ${gt`Paused`}`}
                             </Text>
                             <ExpandableContent
-                              label={gt("Show prompt")}
-                              expandedLabel={gt("Hide prompt")}
+                              label={gt`Show prompt`}
+                              expandedLabel={gt`Hide prompt`}
                               content={task.prompt}
                             />
                           </View>
@@ -634,7 +634,7 @@ export function SettingsBotTemplatesRouteScreen() {
               <Button
                 tone="primary"
                 fullWidth
-                label={saving ? gt("Creating…") : gt("Create bot")}
+                label={saving ? gt`Creating…` : gt`Create bot`}
                 loading={saving}
                 disabled={
                   saving ||
@@ -729,7 +729,7 @@ export function SettingsBotImportRouteScreen() {
   const inspect = () => {
     if (inspecting || applying) return;
     if (trimmedPath.length === 0) {
-      setError(gt("Enter a folder path to inspect."));
+      setError(gt`Enter a folder path to inspect.`);
       return;
     }
     setError(null);
@@ -782,9 +782,7 @@ export function SettingsBotImportRouteScreen() {
           setChanged(true);
           setConfirmed(false);
           setError(
-            gt(
-              "The import folder changed since it was inspected. Inspect it again before applying.",
-            ),
+            gt`The import folder changed since it was inspected. Inspect it again before applying.`,
           );
         } else {
           setError(errorText(cause, m));
@@ -799,7 +797,7 @@ export function SettingsBotImportRouteScreen() {
   };
 
   return (
-    <SettingsScreen title={gt("Import bot folder")}>
+    <SettingsScreen title={gt`Import bot folder`}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -811,11 +809,8 @@ export function SettingsBotImportRouteScreen() {
       >
         <Text className="px-1 text-sm text-foreground-muted">
           {activeBot
-            ? gt(
-                "Load soul, memory, skills, and paused automations from a bot folder into {name}.",
-                { name: activeBot.name },
-              )
-            : gt("Load soul, memory, skills, and paused automations from a bot folder into a bot.")}
+            ? gt`Load soul, memory, skills, and paused automations from a bot folder into ${activeBot.name}.`
+            : gt`Load soul, memory, skills, and paused automations from a bot folder into a bot.`}
         </Text>
         {availableTargets.length === 0 ? (
           <Text className="px-2 text-base text-foreground-muted">
@@ -827,10 +822,10 @@ export function SettingsBotImportRouteScreen() {
           </Text>
         ) : (
           <>
-            <SettingsSection title={gt("Destination")}>
+            <SettingsSection title={gt`Destination`}>
               <SelectRow
-                label={gt("Runs on")}
-                value={activeEnvironment?.label ?? gt("Unavailable environment")}
+                label={gt`Runs on`}
+                value={activeEnvironment?.label ?? gt`Unavailable environment`}
                 actions={targets.map((target) => ({
                   id: target.environmentId,
                   title: target.label,
@@ -863,8 +858,8 @@ export function SettingsBotImportRouteScreen() {
               ) : (
                 <SelectRow
                   borderTop
-                  label={gt("Bot")}
-                  value={activeBot?.name ?? gt("Choose bot")}
+                  label={gt`Bot`}
+                  value={activeBot?.name ?? gt`Choose bot`}
                   actions={bots.map((bot) => ({ id: bot.id, title: bot.name }))}
                   disabled={applying}
                   onSelect={(id) => {
@@ -877,13 +872,13 @@ export function SettingsBotImportRouteScreen() {
                 />
               )}
             </SettingsSection>
-            <SettingsSection title={gt("Bot folder")}>
+            <SettingsSection title={gt`Bot folder`}>
               <View className="gap-2 px-4 py-3">
                 <Text className="text-sm text-foreground-muted">
                   <T>Bot folder path</T>
                 </Text>
                 <AppTextInput
-                  accessibilityLabel={gt("Bot folder path")}
+                  accessibilityLabel={gt`Bot folder path`}
                   value={path}
                   editable={!applying}
                   placeholder="/path/to/bot-folder"
@@ -899,7 +894,7 @@ export function SettingsBotImportRouteScreen() {
               <View className="border-t border-border-subtle px-4 py-3">
                 <Button
                   size="compact"
-                  label={inspecting ? gt("Inspecting…") : gt("Inspect")}
+                  label={inspecting ? gt`Inspecting…` : gt`Inspect`}
                   loading={inspecting}
                   disabled={applying || inspecting || trimmedPath.length === 0}
                   onPress={inspect}
@@ -921,7 +916,7 @@ export function SettingsBotImportRouteScreen() {
                 <T>Inspecting folder…</T>
               </Text>
             ) : (
-              <SettingsSection title={gt("Import plan")}>
+              <SettingsSection title={gt`Import plan`}>
                 <View className="gap-2 px-4 py-3">
                   <Text className="text-sm text-foreground">
                     {`${m(IMPORT_LAYOUT_LABELS[plan.layout])} · ${plan.sourcePath}`}
@@ -949,7 +944,7 @@ export function SettingsBotImportRouteScreen() {
                 ) : null}
                 <View className="gap-2 border-t border-border-subtle px-4 py-3">
                   <Text className="text-sm text-foreground-muted">
-                    {gt("Files to import ({count})", { count: plan.files.length })}
+                    {gt`Files to import (${plan.files.length})`}
                   </Text>
                   {plan.files.length === 0 ? (
                     <Text className="text-sm text-foreground-muted">
@@ -969,11 +964,11 @@ export function SettingsBotImportRouteScreen() {
                             }`}
                           </Text>
                           <Text className="text-sm text-foreground-muted">
-                            {`${file.sourcePath} · ${gt("{bytes} B", { bytes: file.bytes })}`}
+                            {`${file.sourcePath} · ${gt`${file.bytes} B`}`}
                           </Text>
                           <ExpandableContent
-                            label={gt("Show file content")}
-                            expandedLabel={gt("Hide file content")}
+                            label={gt`Show file content`}
+                            expandedLabel={gt`Hide file content`}
                             content={file.content}
                           />
                         </View>
@@ -983,7 +978,7 @@ export function SettingsBotImportRouteScreen() {
                 </View>
                 <View className="gap-2 border-t border-border-subtle px-4 py-3">
                   <Text className="text-sm text-foreground-muted">
-                    {gt("Tasks to create ({count})", { count: plan.tasks.length })}
+                    {gt`Tasks to create (${plan.tasks.length})`}
                   </Text>
                   {plan.tasks.length === 0 ? (
                     <Text className="text-sm text-foreground-muted">
@@ -1001,11 +996,11 @@ export function SettingsBotImportRouteScreen() {
                             {`${task.title}${diff ? ` · ${m(IMPORT_ENTRY_ACTION_LABELS[diff.action])}` : ""}`}
                           </Text>
                           <Text className="text-sm text-foreground-muted">
-                            {`${templateScheduleLabel(task.schedule, gt, m, locale)} · ${gt("Paused")}`}
+                            {`${templateScheduleLabel(task.schedule, gt, m, locale)} · ${gt`Paused`}`}
                           </Text>
                           <ExpandableContent
-                            label={gt("Show prompt")}
-                            expandedLabel={gt("Hide prompt")}
+                            label={gt`Show prompt`}
+                            expandedLabel={gt`Hide prompt`}
                             content={task.prompt}
                           />
                         </View>
@@ -1016,7 +1011,7 @@ export function SettingsBotImportRouteScreen() {
                 {plan.skipped.length > 0 ? (
                   <View className="gap-1 border-t border-border-subtle px-4 py-3">
                     <Text className="text-sm text-foreground-muted">
-                      {gt("Skipped entries ({count})", { count: plan.skipped.length })}
+                      {gt`Skipped entries (${plan.skipped.length})`}
                     </Text>
                     {botKeyedEntries(
                       plan.skipped,
@@ -1043,8 +1038,8 @@ export function SettingsBotImportRouteScreen() {
                     <SegmentedControl
                       variant="card"
                       options={[
-                        { value: "keep_local", label: gt("Keep local edits") },
-                        { value: "overwrite", label: gt("Overwrite local") },
+                        { value: "keep_local", label: gt`Keep local edits` },
+                        { value: "overwrite", label: gt`Overwrite local` },
                       ]}
                       selected={conflictStrategy}
                       onSelect={(value) => setConflictStrategy(value as BotImportConflictStrategy)}
@@ -1065,9 +1060,7 @@ export function SettingsBotImportRouteScreen() {
                   </Text>
                 ) : (
                   <SettingsSwitchRow
-                    label={gt(
-                      "I understand imported content is untrusted and confirm writing these files.",
-                    )}
+                    label={gt`I understand imported content is untrusted and confirm writing these files.`}
                     value={confirmed}
                     disabled={applying || inspecting || !canApply}
                     onValueChange={(value) => setConfirmed(value)}
@@ -1077,11 +1070,7 @@ export function SettingsBotImportRouteScreen() {
             )}
             {result ? (
               <Notice
-                message={`${gt("Import complete")} · ${gt("Files imported: {count}", {
-                  count: result.appliedFiles.length,
-                })} · ${gt("Paused tasks created: {count}", {
-                  count: result.createdTaskIds.length,
-                })}${result.appliedFiles.length > 0 ? ` · ${result.appliedFiles.join(", ")}` : ""}`}
+                message={`${gt`Import complete`} · ${gt`Files imported: ${result.appliedFiles.length}`} · ${gt`Paused tasks created: ${result.createdTaskIds.length}`}${result.appliedFiles.length > 0 ? ` · ${result.appliedFiles.join(", ")}` : ""}`}
               />
             ) : null}
             {error ? (
@@ -1091,7 +1080,7 @@ export function SettingsBotImportRouteScreen() {
                   <View className="px-1">
                     <Button
                       size="compact"
-                      label={gt("Inspect again")}
+                      label={gt`Inspect again`}
                       disabled={applying || inspecting}
                       onPress={() => {
                         setError(null);
@@ -1118,7 +1107,7 @@ export function SettingsBotImportRouteScreen() {
               <Button
                 tone="primary"
                 fullWidth
-                label={applying ? gt("Importing…") : gt("Apply import")}
+                label={applying ? gt`Importing…` : gt`Apply import`}
                 loading={applying}
                 disabled={
                   applying ||

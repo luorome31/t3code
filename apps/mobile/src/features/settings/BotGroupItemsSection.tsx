@@ -81,25 +81,19 @@ const STATUS_OPTIONS: ReadonlyArray<BotItemStatus> = [
 function itemIssueMessage(issue: BotGroupItemDraftIssue, gt: ReturnType<typeof useGT>): string {
   switch (issue) {
     case "title_required":
-      return gt("Add a title.");
+      return gt`Add a title.`;
     case "title_too_long":
-      return gt("Use at most {max} characters for the title.", { max: BOT_ITEM_TITLE_MAX_CHARS });
+      return gt`Use at most ${BOT_ITEM_TITLE_MAX_CHARS} characters for the title.`;
     case "body_too_long":
-      return gt("Use at most {max} characters for notes.", { max: BOT_ITEM_BODY_MAX_CHARS });
+      return gt`Use at most ${BOT_ITEM_BODY_MAX_CHARS} characters for notes.`;
     case "waiting_reason_required":
-      return gt("Explain what this item is waiting for.");
+      return gt`Explain what this item is waiting for.`;
     case "waiting_reason_too_long":
-      return gt("Use at most {max} characters for the waiting reason.", {
-        max: BOT_ITEM_WAITING_REASON_MAX_CHARS,
-      });
+      return gt`Use at most ${BOT_ITEM_WAITING_REASON_MAX_CHARS} characters for the waiting reason.`;
     case "too_many_replies":
-      return gt("Add at most {count} suggested replies.", {
-        count: BOT_ITEM_SUGGESTED_REPLIES_MAX,
-      });
+      return gt`Add at most ${BOT_ITEM_SUGGESTED_REPLIES_MAX} suggested replies.`;
     case "reply_too_long":
-      return gt("Keep each suggested reply to at most {max} characters.", {
-        max: BOT_ITEM_SUGGESTED_REPLY_MAX_CHARS,
-      });
+      return gt`Keep each suggested reply to at most ${BOT_ITEM_SUGGESTED_REPLY_MAX_CHARS} characters.`;
   }
 }
 
@@ -177,7 +171,7 @@ export function BotGroupItemsSection({
       : `@${memberNames.get(assignee.botId) ?? assignee.botId}`;
   const roomName = (roomId: BotGroupRoomId | undefined): string =>
     roomId === undefined
-      ? gt("Whole group")
+      ? gt`Whole group`
       : (rooms.find((room) => room.id === roomId)?.name ?? roomId);
   const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   const items = itemsQuery.data?.items ?? [];
@@ -193,7 +187,7 @@ export function BotGroupItemsSection({
     if (!guard(canEdit)) return;
     const input = botGroupItemStatusChangeInput(item, status);
     if (input === null) {
-      setActionError(gt("This item needs a waiting reason first."));
+      setActionError(gt`This item needs a waiting reason first.`);
       return;
     }
     setBusyKey(`item:${item.id}`);
@@ -208,9 +202,9 @@ export function BotGroupItemsSection({
   const confirmDelete = (item: BotGroupItem) => {
     if (!guard(canDelete)) return;
     Dialog.confirm({
-      title: gt('Delete "{title}"?', { title: item.title }),
-      message: gt("This also deletes its handoff history and cannot be undone."),
-      confirmText: gt("Delete"),
+      title: gt`Delete "${item.title}"?`,
+      message: gt`This also deletes its handoff history and cannot be undone.`,
+      confirmText: gt`Delete`,
       destructive: true,
       onConfirm: () => void remove(item),
     });
@@ -228,7 +222,7 @@ export function BotGroupItemsSection({
   };
 
   const saveItem = async (input: BotGroupItemUpsertInput): Promise<string | null | undefined> => {
-    if (!guard(canEdit)) return gt("You cannot edit group items.");
+    if (!guard(canEdit)) return gt`You cannot edit group items.`;
     setActionError(null);
     const result = await upsertItem({ environmentId, input });
     if (result._tag === "Failure") {
@@ -311,7 +305,7 @@ export function BotGroupItemsSection({
     for (const question of questions) {
       const value = (draftAnswers[question.id] ?? "").trim();
       if (value.length === 0) {
-        setActionError(gt("Answer all required questions before submitting."));
+        setActionError(gt`Answer all required questions before submitting.`);
         return;
       }
       answers[question.id] = value;
@@ -368,7 +362,7 @@ export function BotGroupItemsSection({
     note: string,
     clientRequestId: string,
   ): Promise<string | null | undefined> => {
-    if (!guard(canHandoff)) return gt("You cannot hand off group items.");
+    if (!guard(canHandoff)) return gt`You cannot hand off group items.`;
     setActionError(null);
     const trimmed = note.trim();
     const result = await handoffItem({
@@ -454,12 +448,10 @@ export function BotGroupItemsSection({
                   <>
                     {item.approvalSupportsFeedback === true ? (
                       <AppTextInput
-                        accessibilityLabel={gt("Decline feedback for {title}", {
-                          title: item.title,
-                        })}
+                        accessibilityLabel={gt`Decline feedback for ${item.title}`}
                         value={itemDeclineFeedback}
                         editable={canEdit && !busy}
-                        placeholder={gt("Optional feedback if declining…")}
+                        placeholder={gt`Optional feedback if declining…`}
                         onChangeText={(value) =>
                           setDeclineFeedback((current) => ({ ...current, [item.id]: value }))
                         }
@@ -515,12 +507,10 @@ export function BotGroupItemsSection({
                             </View>
                           ) : null}
                           <AppTextInput
-                            accessibilityLabel={gt("Answer for {question}", {
-                              question: question.header || question.question,
-                            })}
+                            accessibilityLabel={gt`Answer for ${question.header || question.question}`}
                             value={value}
                             editable={canEdit && !busy}
-                            placeholder={gt("Enter your answer…")}
+                            placeholder={gt`Enter your answer…`}
                             onChangeText={(next) =>
                               setUserInputDrafts((current) => ({
                                 ...current,
@@ -537,7 +527,7 @@ export function BotGroupItemsSection({
                     <Button
                       size="compact"
                       tone="primary"
-                      label={gt("Submit answers")}
+                      label={gt`Submit answers`}
                       disabled={!canEdit || busy}
                       onPress={() => void replyUserInput(item)}
                     />
@@ -547,9 +537,7 @@ export function BotGroupItemsSection({
             ) : null}
             {hasStaleRequest ? (
               <Notice
-                message={gt(
-                  "This runtime request is no longer active. Open the thread or resume to continue.",
-                )}
+                message={gt`This runtime request is no longer active. Open the thread or resume to continue.`}
               />
             ) : null}
             {!hasLiveRequest && !hasStaleRequest && item.suggestedReplies.length > 0 ? (
@@ -570,10 +558,10 @@ export function BotGroupItemsSection({
             {isManualWaiting ? (
               <View className="gap-2">
                 <AppTextInput
-                  accessibilityLabel={gt("Reply to {title}", { title: item.title })}
+                  accessibilityLabel={gt`Reply to ${item.title}`}
                   value={itemReplyDraft}
                   editable={canEdit && !busy}
-                  placeholder={gt("Write a reply…")}
+                  placeholder={gt`Write a reply…`}
                   onChangeText={(value) =>
                     setReplyDrafts((current) => ({ ...current, [item.id]: value }))
                   }
@@ -582,7 +570,7 @@ export function BotGroupItemsSection({
                   <Button
                     size="compact"
                     tone="primary"
-                    label={gt("Send reply")}
+                    label={gt`Send reply`}
                     disabled={!canEdit || busy}
                     onPress={() => void reply(item, itemReplyDraft)}
                   />
@@ -605,23 +593,23 @@ export function BotGroupItemsSection({
               {targetThreadId && onOpenThread ? (
                 <Button
                   size="compact"
-                  label={gt("View thread")}
+                  label={gt`View thread`}
                   disabled={busy}
                   onPress={() => onOpenThread(targetThreadId)}
                 />
               ) : null}
               <Button
                 size="compact"
-                label={gt("Edit")}
-                accessibilityLabel={gt("Edit {name}", { name: item.title })}
+                label={gt`Edit`}
+                accessibilityLabel={gt`Edit ${item.title}`}
                 disabled={!canEdit || busy}
                 onPress={() => setEditor({ kind: "item", item })}
               />
               {terminal ? (
                 <Button
                   size="compact"
-                  label={gt("Reopen")}
-                  accessibilityLabel={gt("Reopen {name}", { name: item.title })}
+                  label={gt`Reopen`}
+                  accessibilityLabel={gt`Reopen ${item.title}`}
                   disabled={!canEdit || busy}
                   onPress={() => void changeStatus(item, "open")}
                 />
@@ -630,8 +618,8 @@ export function BotGroupItemsSection({
                   {(item.status === "waiting" || item.status === "needs_you") && canResumeItem ? (
                     <Button
                       size="compact"
-                      label={gt("Resume")}
-                      accessibilityLabel={gt("Resume {name}", { name: item.title })}
+                      label={gt`Resume`}
+                      accessibilityLabel={gt`Resume ${item.title}`}
                       disabled={!canEdit || busy}
                       onPress={() => void resume(item)}
                     />
@@ -639,16 +627,16 @@ export function BotGroupItemsSection({
                   {item.status !== "in_progress" && !hasLiveRequest ? (
                     <Button
                       size="compact"
-                      label={gt("Mark in progress")}
-                      accessibilityLabel={gt("Mark {name} in progress", { name: item.title })}
+                      label={gt`Mark in progress`}
+                      accessibilityLabel={gt`Mark ${item.title} in progress`}
                       disabled={!canEdit || busy}
                       onPress={() => void changeStatus(item, "in_progress")}
                     />
                   ) : null}
                   <Button
                     size="compact"
-                    label={gt("Close item")}
-                    accessibilityLabel={gt("Close {name}", { name: item.title })}
+                    label={gt`Close item`}
+                    accessibilityLabel={gt`Close ${item.title}`}
                     disabled={!canEdit || busy}
                     onPress={() => void changeStatus(item, "closed")}
                   />
@@ -657,8 +645,8 @@ export function BotGroupItemsSection({
               {handoffTargets.length > 0 && canHandoff ? (
                 <Button
                   size="compact"
-                  label={gt("Hand off item")}
-                  accessibilityLabel={gt("Hand off {name}", { name: item.title })}
+                  label={gt`Hand off item`}
+                  accessibilityLabel={gt`Hand off ${item.title}`}
                   disabled={busy}
                   onPress={() => setEditor({ kind: "handoff", item })}
                 />
@@ -666,8 +654,8 @@ export function BotGroupItemsSection({
               <Button
                 size="compact"
                 tone="danger"
-                label={gt("Delete")}
-                accessibilityLabel={gt("Delete {name}", { name: item.title })}
+                label={gt`Delete`}
+                accessibilityLabel={gt`Delete ${item.title}`}
                 disabled={!canDelete || busy}
                 onPress={() => confirmDelete(item)}
               />
@@ -681,18 +669,18 @@ export function BotGroupItemsSection({
   return (
     <>
       {!canEdit ? (
-        <Notice message={gt("You don't have permission to edit items in this group.")} />
+        <Notice message={gt`You don't have permission to edit items in this group.`} />
       ) : null}
       <SettingsSection
-        title={gt("Items")}
+        title={gt`Items`}
         footer={
-          itemsQuery.data !== null && visibleItems.length === 0 ? gt("No items yet.") : undefined
+          itemsQuery.data !== null && visibleItems.length === 0 ? gt`No items yet.` : undefined
         }
       >
         <View className="px-4 py-3">
           <Button
             size="compact"
-            label={gt("New item")}
+            label={gt`New item`}
             icon="plus"
             disabled={!canEdit}
             onPress={() => setEditor({ kind: "item", item: null })}
@@ -733,11 +721,11 @@ export function BotGroupItemsSection({
       ) : null}
       {itemsQuery.data !== null && visibleItems.length > 0 ? (
         <>
-          {describeSection(gt("Needs you"), sections.needsYou, gt("Nothing needs your reply."))}
-          {describeSection(gt("In progress"), sections.inProgress, gt("No items in progress."))}
-          {describeSection(gt("Waiting"), sections.waiting, gt("No items are waiting."))}
-          {describeSection(gt("Planned"), sections.planned, gt("No planned items."))}
-          {describeSection(gt("Closed"), sections.closed, gt("No closed items."))}
+          {describeSection(gt`Needs you`, sections.needsYou, gt`Nothing needs your reply.`)}
+          {describeSection(gt`In progress`, sections.inProgress, gt`No items in progress.`)}
+          {describeSection(gt`Waiting`, sections.waiting, gt`No items are waiting.`)}
+          {describeSection(gt`Planned`, sections.planned, gt`No planned items.`)}
+          {describeSection(gt`Closed`, sections.closed, gt`No closed items.`)}
         </>
       ) : null}
       {actionError ? <Notice tone="danger" message={actionError} /> : null}
@@ -801,7 +789,7 @@ function BotGroupItemForm({
       item === null ? requestIdRef.current : undefined,
     );
     if (input === null) {
-      setError(gt("Could not save this item."));
+      setError(gt`Could not save this item.`);
       return;
     }
     setError(null);
@@ -816,24 +804,24 @@ function BotGroupItemForm({
     onSaved();
   };
   return (
-    <SettingsSection title={item === null ? gt("New item") : gt("Edit item")}>
+    <SettingsSection title={item === null ? gt`New item` : gt`Edit item`}>
       <View className="gap-2 px-4 py-3">
         <Text className="text-sm text-foreground-muted">
           <T>Title</T>
         </Text>
         <AppTextInput
-          accessibilityLabel={gt("Item title")}
+          accessibilityLabel={gt`Item title`}
           value={draft.title}
           maxLength={BOT_ITEM_TITLE_MAX_CHARS}
           editable={!saving}
-          placeholder={gt("e.g. Review failing CI")}
+          placeholder={gt`e.g. Review failing CI`}
           onChangeText={(title) => update({ title })}
         />
         <Text className="mt-2 text-sm text-foreground-muted">
           <T>Notes</T>
         </Text>
         <AppTextInput
-          accessibilityLabel={gt("Item notes")}
+          accessibilityLabel={gt`Item notes`}
           value={draft.body}
           maxLength={BOT_ITEM_BODY_MAX_CHARS}
           editable={!saving}
@@ -883,7 +871,7 @@ function BotGroupItemForm({
             </Text>
             <View className="flex-row flex-wrap gap-2">
               <SettingsChoiceChip
-                label={gt("Whole group")}
+                label={gt`Whole group`}
                 selected={draft.roomId.length === 0}
                 disabled={saving}
                 onPress={() => update({ roomId: "" })}
@@ -906,24 +894,24 @@ function BotGroupItemForm({
               <T>Waiting reason</T>
             </Text>
             <AppTextInput
-              accessibilityLabel={gt("Waiting reason")}
+              accessibilityLabel={gt`Waiting reason`}
               value={draft.waitingReason}
               maxLength={BOT_ITEM_WAITING_REASON_MAX_CHARS}
               editable={!saving}
-              placeholder={gt("What is blocking this item?")}
+              placeholder={gt`What is blocking this item?`}
               onChangeText={(waitingReason) => update({ waitingReason })}
             />
             <Text className="mt-2 text-sm text-foreground-muted">
               <T>Suggested replies</T>
             </Text>
             <AppTextInput
-              accessibilityLabel={gt("Suggested replies")}
+              accessibilityLabel={gt`Suggested replies`}
               value={draft.suggestedRepliesText}
               editable={!saving}
               multiline
               textAlignVertical="top"
               className="min-h-16"
-              placeholder={gt("One reply per line")}
+              placeholder={gt`One reply per line`}
               onChangeText={(suggestedRepliesText) => update({ suggestedRepliesText })}
             />
           </>
@@ -937,11 +925,11 @@ function BotGroupItemForm({
       <View className="flex-row flex-wrap gap-2 border-t border-border-subtle px-4 py-3">
         <Button
           tone="primary"
-          label={saving ? gt("Saving…") : item === null ? gt("Create item") : gt("Save item")}
+          label={saving ? gt`Saving…` : item === null ? gt`Create item` : gt`Save item`}
           loading={saving}
           onPress={() => void submit()}
         />
-        <Button label={gt("Cancel")} disabled={saving} onPress={onCancel} />
+        <Button label={gt`Cancel`} disabled={saving} onPress={onCancel} />
       </View>
     </SettingsSection>
   );
@@ -971,7 +959,7 @@ function BotGroupItemHandoffForm({
     target.kind === "user" ? "user" : target.botId;
   const targetLabel = (target: BotGroupItemAssignee): string =>
     target.kind === "user"
-      ? gt("You")
+      ? gt`You`
       : (members.find((member) => member.botId === target.botId)?.name ?? target.botId);
   const [selectedKey, setSelectedKey] = useState(() => {
     const first = targets[0];
@@ -999,7 +987,7 @@ function BotGroupItemHandoffForm({
     onSaved();
   };
   return (
-    <SettingsSection title={gt("Hand off item")}>
+    <SettingsSection title={gt`Hand off item`}>
       <View className="gap-2 px-4 py-3">
         <Text className="text-sm text-foreground-muted">{item.title}</Text>
         <Text className="mt-2 text-sm text-foreground-muted">
@@ -1027,14 +1015,14 @@ function BotGroupItemHandoffForm({
           <T>Note (optional)</T>
         </Text>
         <AppTextInput
-          accessibilityLabel={gt("Handoff note")}
+          accessibilityLabel={gt`Handoff note`}
           value={note}
           maxLength={BOT_HANDOFF_NOTE_MAX_CHARS}
           editable={!saving}
           multiline
           textAlignVertical="top"
           className="min-h-20"
-          placeholder={gt("Add context for whoever picks this up.")}
+          placeholder={gt`Add context for whoever picks this up.`}
           onChangeText={(value) => {
             requestIdRef.current = null;
             setError(null);
@@ -1055,12 +1043,12 @@ function BotGroupItemHandoffForm({
       <View className="flex-row flex-wrap gap-2 border-t border-border-subtle px-4 py-3">
         <Button
           tone="primary"
-          label={saving ? gt("Handing off…") : gt("Hand off")}
+          label={saving ? gt`Handing off…` : gt`Hand off`}
           loading={saving}
           disabled={selectedTarget === undefined}
           onPress={() => void submit()}
         />
-        <Button label={gt("Cancel")} disabled={saving} onPress={onCancel} />
+        <Button label={gt`Cancel`} disabled={saving} onPress={onCancel} />
       </View>
     </SettingsSection>
   );

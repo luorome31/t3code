@@ -1,13 +1,10 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ScheduledTaskId,
-  type ScheduledTask,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { SCHEDULED_TASK_CLIENT_CAPABILITIES } from "@t3tools/client-runtime/scheduled-task-capabilities";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -23,10 +20,16 @@ const { Children, mocks } = vi.hoisted(() => ({
   mocks: {
     upsert: vi.fn(),
     alert: vi.fn(),
+    confirm: vi.fn(),
+    preventRemove: null as ((event: { data: { action: unknown } }) => void) | null,
     tasks: [] as ScheduledTask[],
     taskListInputs: [] as unknown[],
     inputs: new Map<string, TextInputProps>(),
     serverConfig: null as unknown,
+    timePicker: null as {
+      value: Date;
+      onValueChange: (event: unknown, selected: Date) => void;
+    } | null,
   },
 }));
 vi.mock("react-native", () => ({
@@ -42,11 +45,18 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ isFocused: () => false }),
-  usePreventRemove: () => {},
+  usePreventRemove: (_prevent: boolean, callback: NonNullable<typeof mocks.preventRemove>) => {
+    mocks.preventRemove = callback;
+  },
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
-vi.mock("@expo/ui/community/datetime-picker", () => ({ DateTimePicker: () => null }));
-vi.mock("../../components/ui/Dialog", () => ({ alert: mocks.alert }));
+vi.mock("@expo/ui/community/datetime-picker", () => ({
+  DateTimePicker: (props: NonNullable<typeof mocks.timePicker>) => {
+    mocks.timePicker = props;
+    return null;
+  },
+}));
+vi.mock("../../components/ui/Dialog", () => ({ alert: mocks.alert, confirm: mocks.confirm }));
 vi.mock("../../components/ui/AppText", () => ({ AppText: Children }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/EnvironmentMachineSymbol", () => ({
@@ -124,7 +134,7 @@ vi.mock("../../state/entities", () => ({
   ],
   useServerConfigs: () => new Map(),
   useEnvironmentServerConfig: () => mocks.serverConfig,
-  useThreadShell: () => null,
+  useQuietThreadShell: () => null,
 }));
 vi.mock("./settings-environment-filter", () => ({
   useSettingsEnvironmentFilter: () => ({
@@ -194,7 +204,9 @@ beforeEach(() => {
   container = document.createElement("div");
   root = createRoot(container);
   mocks.alert.mockReset();
+  mocks.confirm.mockReset();
   mocks.upsert.mockReset();
+  mocks.timePicker = null;
   mocks.upsert.mockResolvedValue({ _tag: "Success" });
   mocks.taskListInputs = [];
   mocks.inputs.clear();
@@ -207,6 +219,7 @@ beforeEach(() => {
     schedule: { type: "fixed_time", timeOfDay: "05:00" },
     projectId: ProjectId.make("project"),
     threadId: null,
+    sendMode: "queue",
     workspaceStrategy: { type: "root" },
     modelSelection: {
       instanceId: ProviderInstanceId.make("codex"),
@@ -254,6 +267,14 @@ function changeText(label: string, value: string) {
   if (!props.onChangeText) throw new Error(`Text input is read-only: ${label}`);
   props.onChangeText(value);
 }
+it("lets Android Back close the discard question", () => {
+  act(() => mocks.preventRemove?.({ data: { action: { type: "GO_BACK" } } }));
+
+  // Android closes a confirm on Back, but an alert only when it is cancelable.
+  const alertOptions = mocks.alert.mock.lastCall?.[3];
+  expect(mocks.confirm.mock.calls.length + mocks.alert.mock.calls.length).toBe(1);
+  expect(mocks.confirm.mock.calls.length === 1 || alertOptions?.cancelable === true).toBe(true);
+});
 describe("scheduled task batched edits", () => {
   it("submits the selected interval when saved before React commits", async () => {
     await act(async () => {
@@ -313,6 +334,54 @@ describe("scheduled task batched edits", () => {
       environmentId: "target",
       draft: { projectId: "target-project", schedule: { mode: "interval" } },
     });
+  });
+
+  it("keeps a fixed time on a DST spring-forward day in the phone's zone", () => {
+    const editor = appAtomRegistry.get(scheduledTaskEditorSessionAtom)?.current;
+    if (!editor) throw new Error("Missing editor");
+    const previousZone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // 02:00 to 02:59 does not exist in New York on this day.
+    vi.setSystemTime(new Date("2026-03-08T12:00:00-04:00"));
+    try {
+      act(() =>
+        startScheduledTaskEditor({
+          ...editor,
+          draft: { ...editor.draft, schedule: { ...editor.draft.schedule, timeOfDay: "02:30" } },
+        }),
+      );
+      const timeRow = Array.from(container.querySelectorAll("button")).find((element) =>
+        element.textContent?.startsWith("Time"),
+      );
+      if (!timeRow) throw new Error("Missing time row");
+      const label = timeRow.textContent;
+      act(() => timeRow.click());
+      const picker = mocks.timePicker;
+      if (!picker) throw new Error("Missing time picker");
+      // Native pickers keep the value's date and set the chosen local hour and minute.
+      const picked = new Date(picker.value);
+      picked.setHours(2, 30);
+      act(() => picker.onValueChange({}, picked));
+      expect({
+        label,
+        pickerTime: [picker.value.getHours(), picker.value.getMinutes()],
+        saved: appAtomRegistry.get(scheduledTaskEditorSessionAtom)?.current?.draft.schedule
+          .timeOfDay,
+      }).toEqual({
+        label: `Time${new Date(Date.UTC(2000, 0, 1, 2, 30)).toLocaleTimeString([], {
+          hour: "numeric",
+          minute: "2-digit",
+          timeZone: "UTC",
+        })}`,
+        pickerTime: [2, 30],
+        saved: "02:30",
+      });
+    } finally {
+      vi.useRealTimers();
+      if (previousZone === undefined) delete process.env.TZ;
+      else process.env.TZ = previousZone;
+    }
   });
 
   it("negotiates capabilities and saves a cron schedule with a time zone", async () => {

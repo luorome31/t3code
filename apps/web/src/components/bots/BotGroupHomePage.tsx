@@ -269,12 +269,12 @@ export function BotGroupHomePage() {
       <WorkspacePageHeader electron={isElectron} className="border-b border-border/60">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <div className="md:hidden">
-            <SidebarTrigger aria-label={gt("Toggle main sidebar")} />
+            <SidebarTrigger aria-label={gt`Toggle main sidebar`} />
           </div>
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label={gt("Back")}
+            aria-label={gt`Back`}
             onClick={() => void navigateToMainApp()}
           >
             <ArrowLeftIcon className="size-4" />
@@ -283,7 +283,7 @@ export function BotGroupHomePage() {
             <button
               type="button"
               disabled={savingAvatar}
-              aria-label={gt("Change group avatar")}
+              aria-label={gt`Change group avatar`}
               onClick={() => setAvatarPickerOpen(true)}
               className="inline-flex shrink-0 cursor-pointer rounded-md outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
             >
@@ -295,15 +295,15 @@ export function BotGroupHomePage() {
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <h1 className="truncate text-sm font-semibold text-foreground">
-                {group ? group.name : gt("Bot group")}
+                {group ? group.name : gt`Bot group`}
               </h1>
               {group ? (
                 <>
                   <Badge variant="outline" size="sm">
-                    {group.settings.mentionOnly ? gt("@mention only") : gt("All members")}
+                    {group.settings.mentionOnly ? gt`@mention only` : gt`All members`}
                   </Badge>
                   <Badge variant="secondary" size="sm">
-                    {gt("{count} bots", { count: group.memberBotIds.length })}
+                    {gt`${group.memberBotIds.length} bots`}
                   </Badge>
                 </>
               ) : null}
@@ -325,7 +325,7 @@ export function BotGroupHomePage() {
             <Button
               size="xs"
               variant="ghost"
-              aria-label={gt("Edit group")}
+              aria-label={gt`Edit group`}
               onClick={() => setEditingGroup(true)}
             >
               <PencilIcon className="size-3.5" />
@@ -338,7 +338,7 @@ export function BotGroupHomePage() {
             <Button
               size="xs"
               variant={panelOpen ? "secondary" : "ghost"}
-              aria-label={gt("Toggle bot group panel")}
+              aria-label={gt`Toggle bot group panel`}
               aria-pressed={panelOpen}
               onClick={togglePanelOpen}
             >
@@ -451,7 +451,7 @@ export function BotGroupHomePage() {
                 <div
                   role="separator"
                   aria-orientation="vertical"
-                  aria-label={gt("Resize bot group panel")}
+                  aria-label={gt`Resize bot group panel`}
                   onPointerDown={handleResizePointerDown}
                   className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-border"
                 />

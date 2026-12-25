@@ -7,7 +7,7 @@ import type {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
-import type { ProviderAdapterV2Event } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterEvent } from "@t3tools/provider-core/server/ProviderAdapter";
 
 type Timing = NonNullable<OrchestrationV2ProviderTurn["responseTiming"]>;
 type Observation = NonNullable<OrchestrationV2TurnItem["outputObservation"]>;
@@ -45,7 +45,7 @@ export function makeResponseTimingCollector(owner: {
       executionStartedAtMs ??= nowMs;
       executionStartedMonotonicMs ??= monotonicMs;
     },
-    observe(event: ProviderAdapterV2Event, nowMs: number): ProviderAdapterV2Event {
+    observe(event: ProviderAdapterEvent, nowMs: number): ProviderAdapterEvent {
       if (executionStartedAtMs === undefined) return event;
       if (event.type === "provider_turn.updated") {
         const turn = event.providerTurn;

@@ -12,9 +12,9 @@ import type {
   ScheduledTask,
   ThreadId,
 } from "@t3tools/contracts";
-import { msg } from "gt-react-native";
+import { mSource, msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export interface BotHomeWorkSummary {
   readonly needsYou: number;
@@ -68,17 +68,17 @@ export function deriveBotHomeWorkSummary(input: {
 export function buildBotFirstChatPrompts(
   bot: Pick<Bot, "name" | "purpose">,
   projectTitle: string | null,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<string> {
   const purpose = bot.purpose.trim();
-  const project = projectTitle?.trim() || resolve(msg("this project"));
+  const project = projectTitle?.trim() || resolve(msg`this project`);
   return [
     purpose.length > 0
-      ? resolve(msg("Introduce yourself and outline how you will handle: {purpose}", { purpose }))
-      : resolve(msg("Introduce yourself and review the current state of {project}.", { project })),
-    resolve(msg("Check {project} for anything urgent that needs my attention.", { project })),
+      ? resolve(msg`Introduce yourself and outline how you will handle: ${purpose}`)
+      : resolve(msg`Introduce yourself and review the current state of ${project}.`),
+    resolve(msg`Check ${project} for anything urgent that needs my attention.`),
     resolve(
-      msg("Suggest 2–3 recurring automations that would be useful for {project}.", { project }),
+      msg`Suggest 2–3 recurring automations that would be useful for ${project}.`,
     ),
   ];
 }

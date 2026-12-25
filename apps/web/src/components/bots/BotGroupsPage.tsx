@@ -58,12 +58,12 @@ export function BotGroupsPage() {
       <WorkspacePageHeader electron={isElectron} className="border-b border-border/60">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <div className="md:hidden">
-            <SidebarTrigger aria-label={gt("Toggle main sidebar")} />
+            <SidebarTrigger aria-label={gt`Toggle main sidebar`} />
           </div>
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label={gt("Back")}
+            aria-label={gt`Back`}
             onClick={() => void navigateToMainApp()}
           >
             <ArrowLeftIcon className="size-4" />
@@ -151,7 +151,7 @@ function BotGroupsEnvironmentBlock({
   );
   const projectName = (projectId: string) =>
     projects.find((project) => project.environmentId === environmentId && project.id === projectId)
-      ?.title ?? gt("Unknown project");
+      ?.title ?? gt`Unknown project`;
 
   return (
     <section className="space-y-3">
@@ -236,7 +236,7 @@ function BotGroupsEnvironmentBlock({
                       {group.name}
                     </span>
                     <Badge variant="outline" size="sm">
-                      {gt("{count} members", { count: group.memberBotIds.length })}
+                      {gt`${group.memberBotIds.length} members`}
                     </Badge>
                     {group.settings.quietByDefault ? (
                       <Badge variant="secondary" size="sm">
@@ -245,7 +245,7 @@ function BotGroupsEnvironmentBlock({
                     ) : null}
                   </div>
                   <p className="truncate text-xs text-muted-foreground">
-                    {gt("Home: {project}", { project: projectName(group.homeProjectId) })}
+                    {gt`Home: ${projectName(group.homeProjectId)}`}
                     {memberNames.length > 0 ? ` · ${memberNames.join(", ")}` : ""}
                   </p>
                 </button>

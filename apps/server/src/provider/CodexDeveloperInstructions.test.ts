@@ -19,6 +19,10 @@ describe("buildCodexAdditionalContext", () => {
       { availability: undefined, profile: undefined },
       { availability: { browser: true, device: true }, profile: "default" as const },
       { availability: { browser: true, device: true }, profile: "bot_home" as const },
+      {
+        availability: { browser: true, device: true, nativeSubagents: false, homeWidgets: true },
+        profile: "default" as const,
+      },
     ])(
       "keeps every entry within Codex's per-entry cap with tools $availability and profile $profile",
       ({ availability, profile }) => {
@@ -57,16 +61,13 @@ describe("Codex orchestration context", () => {
       .map(([, entry]) => entry.value)
       .join("\n");
 
-    NodeAssert.ok(orchestration.includes("use your native tool when the child uses your provider"));
+    NodeAssert.ok(orchestration.includes("use your native tool for a child on your provider"));
     NodeAssert.ok(orchestration.includes("`run_in_background:false`"));
-    NodeAssert.ok(orchestration.includes("A native type on another provider's model"));
+    NodeAssert.ok(orchestration.includes("Use `delegate_task` for another provider's model"));
     NodeAssert.ok(
       orchestration.includes("Background agent: `delegate_task`, never a background `Agent`."),
     );
-    NodeAssert.ok(
-      orchestration.includes("Every new delegate review or re-check is a new `delegate_task`"),
-    );
-    NodeAssert.ok(orchestration.includes("never a `t3_thread_send`"));
+    NodeAssert.ok(orchestration.includes("a new `delegate_task` by default"));
     NodeAssert.ok(!orchestration.includes("inheritedOptions"));
     NodeAssert.ok(!orchestration.includes("Prefer native"));
     // The ACP terminal fallback is ACP-only; Codex agents never need it.

@@ -11,7 +11,6 @@ import {
   type BotThreadEntry,
 } from "@t3tools/client-runtime/bots";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { hasUnseenRunFailure } from "@t3tools/client-runtime/state/thread-settled";
 import type {
   Bot,
   BotGroup,
@@ -215,47 +214,4 @@ export function buildWorkspaceBotEnvironmentSections(input: {
   return sections;
 }
 
-/**
- * Quiet bot threads (automations, mentions, scheduled runs) stay out of the main Active list
- * unless they explicitly need user attention or are pinned/selected/have queued drafts.
- */
-export function shouldHideQuietBotThreadInActive(
-  thread: Pick<
-    EnvironmentThreadShell,
-    | "environmentId"
-    | "id"
-    | "pinnedAt"
-    | "hasPendingApprovals"
-    | "hasPendingUserInput"
-    | "pendingSubagentRequest"
-    | "pendingGuestMessageCount"
-    | "latestRun"
-    | "lastVisitedAt"
-    | "runtime"
-  >,
-  options: {
-    readonly quietBotThreadKeys?: ReadonlySet<string> | undefined;
-    readonly selectedThreadKey?: string | null | undefined;
-    readonly hasQueuedMessages?: boolean | undefined;
-  },
-): boolean {
-  const quietKeys = options.quietBotThreadKeys;
-  if (!quietKeys || quietKeys.size === 0) return false;
-  const scopedKey = `${thread.environmentId}:${thread.id}`;
-  if (!quietKeys.has(scopedKey)) return false;
-  if (thread.pinnedAt != null) return false;
-  if (options.selectedThreadKey === scopedKey) return false;
-  if (options.hasQueuedMessages === true) return false;
-  if (
-    thread.hasPendingApprovals ||
-    thread.hasPendingUserInput ||
-    thread.pendingSubagentRequest != null ||
-    (thread.pendingGuestMessageCount ?? 0) > 0
-  ) {
-    return false;
-  }
-  if (thread.runtime?.status === "failed" && hasUnseenRunFailure(thread)) {
-    return false;
-  }
-  return true;
-}
+export { shouldHideQuietBotThreadInActive } from "@t3tools/client-runtime/state/thread-list";

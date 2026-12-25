@@ -1,4 +1,6 @@
-import { type AntigravitySettings, UsageReadError } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { AntigravitySettings } from "@t3tools/contracts/settings";
+import { UsageReadError } from "@t3tools/contracts/usage";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import type {
@@ -12,6 +14,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Duration from "effect/Duration";
+import { directoryCandidateNames } from "@t3tools/shared/directoryEntries";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -41,7 +44,10 @@ export class AntigravityUsage extends Context.Service<
   {
     readonly scan: (input: {
       readonly instances: ReadonlyArray<ProviderUsageInstance<AntigravitySettings>>;
+      /** Configured instances that are off or not allowed; their T3-managed profiles stay unread. */
+      readonly unreadInstanceIds: ReadonlyArray<ProviderInstanceId>;
       readonly windowStartMs: number;
+      readonly retentionCutoffMs: number;
       readonly fromMemory?: boolean;
       readonly maxStaleMs?: number;
     }) => Effect.Effect<ReadonlyArray<ProviderUsageScan>, UsageReadError>;
@@ -156,6 +162,21 @@ const make = Effect.gen(function* () {
     return [...canonical];
   });
 
+  const profileDirectory = (instanceId: ProviderInstanceId) =>
+    resolveAntigravityInstanceDirectories(host.paths.stateDir, instanceId).pipe(
+      Effect.map((directories) => directories.profile),
+      Effect.provideService(Digest.Digest, digest),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError(
+        (cause) =>
+          new UsageReadError({
+            reason: "scanFailed",
+            detail: "Antigravity profile directory could not be resolved.",
+            cause,
+          }),
+      ),
+    );
+
   const buildScanned = (
     dirs: readonly string[],
     result: {
@@ -192,7 +213,9 @@ const make = Effect.gen(function* () {
 
   const scan: AntigravityUsage["Service"]["scan"] = Effect.fn("AntigravityUsage.scan")(function* ({
     instances,
+    unreadInstanceIds,
     windowStartMs,
+    retentionCutoffMs,
     fromMemory = false,
     maxStaleMs,
   }) {
@@ -201,23 +224,21 @@ const make = Effect.gen(function* () {
     yield* ensureLoaded;
     const roots: Array<string> = [];
     for (const instance of instances) roots.push(...(yield* dataRoots(instance.environment)));
-    for (const { instanceId } of instances.filter((instance) => instance.configured)) {
-      const directories = yield* resolveAntigravityInstanceDirectories(
-        host.paths.stateDir,
-        instanceId,
-      ).pipe(
-        Effect.provideService(Digest.Digest, digest),
-        Effect.provideService(Path.Path, path),
-        Effect.mapError(
-          (cause) =>
-            new UsageReadError({
-              reason: "scanFailed",
-              detail: "Antigravity profile directory could not be resolved.",
-              cause,
-            }),
-        ),
-      );
-      roots.push(path.join(directories.profile, "antigravity-acp"));
+    for (const { instanceId } of instances) {
+      roots.push(path.join(yield* profileDirectory(instanceId), "antigravity-acp"));
+    }
+    const unreadProfiles = new Set<string>();
+    for (const instanceId of unreadInstanceIds)
+      unreadProfiles.add(yield* profileDirectory(instanceId));
+    // Profiles of removed or renamed instances keep their history on disk; keep counting it.
+    const profilesDir = path.join(host.paths.stateDir, "providers", "antigravity");
+    const profiles = yield* fileSystem.readDirectoryEntries(profilesDir).pipe(
+      Effect.map(directoryCandidateNames),
+      Effect.orElseSucceed((): ReadonlyArray<string> => []),
+    );
+    for (const profile of profiles) {
+      const profileDir = path.join(profilesDir, profile);
+      if (!unreadProfiles.has(profileDir)) roots.push(path.join(profileDir, "antigravity-acp"));
     }
     const conversationDirs = new Set<string>();
     for (const root of roots) {
@@ -273,7 +294,12 @@ const make = Effect.gen(function* () {
           ).pipe(Effect.provideService(Path.Path, path));
           return buildScanned(dirs, cachedResult, false);
         }
-        const result = yield* readAntigravityUsage(dirs, windowStartMs, cache).pipe(
+        const result = yield* readAntigravityUsage(
+          dirs,
+          windowStartMs,
+          cache,
+          retentionCutoffMs,
+        ).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
         );
@@ -295,15 +321,25 @@ export const antigravityUsageReader: ProviderUsageReader<AntigravitySettings, An
   provider: "antigravity",
   rateModel: antigravityRateModel,
   awaitPersisted: () => AntigravityUsage.pipe(Effect.flatMap((usage) => usage.awaitPersisted)),
-  scan: ({ instances, windowStartMs, fromMemory, maxStaleMs }) =>
-    AntigravityUsage.pipe(
+  scan: ({ instances, settings, windowStartMs, retentionCutoffMs, fromMemory, maxStaleMs }) => {
+    const read = new Set(instances.map(({ instanceId }) => instanceId));
+    const unreadInstanceIds = Object.entries(settings.providerInstances)
+      .filter(
+        ([id, instance]) =>
+          instance.driver === "antigravity" && !read.has(ProviderInstanceId.make(id)),
+      )
+      .map(([id]) => ProviderInstanceId.make(id));
+    return AntigravityUsage.pipe(
       Effect.flatMap((usage) =>
         usage.scan({
           instances,
+          unreadInstanceIds,
           windowStartMs,
+          retentionCutoffMs,
           ...(fromMemory === undefined ? {} : { fromMemory }),
           ...(maxStaleMs === undefined ? {} : { maxStaleMs }),
         }),
       ),
-    ),
+    );
+  },
 };

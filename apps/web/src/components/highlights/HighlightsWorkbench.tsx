@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { plural, part, useGT, useMessages } from "gt-react";
 import { FileTextIcon, HighlighterIcon, MessageSquareIcon } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
 
@@ -64,8 +64,8 @@ export function useHighlightsWorkbench({
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<ReadonlySet<string>>(() => new Set());
   const streamRef = useRef<HTMLDivElement>(null);
-  const assistant = gt("Assistant message");
-  const missingThread = gt("Archived or offline thread");
+  const assistant = gt`Assistant message`;
+  const missingThread = gt`Archived or offline thread`;
   const visible = filterWorkbenchHighlights(items, filters, { assistant, missingThread });
   // Saving can change note status or search membership before focus reaches the insert button.
   const saved =
@@ -208,11 +208,11 @@ export function HighlightsWorkbench({
     filters.colors?.length,
   );
   const threadLabel = (item: WorkbenchHighlight) =>
-    item.thread?.title ?? gt("Archived or offline thread");
+    item.thread?.title ?? gt`Archived or offline thread`;
   const sourceLabel = (item: WorkbenchHighlight) =>
     item.highlight.source.kind === "markdown-file"
       ? item.highlight.source.relativePath
-      : gt("Assistant message");
+      : gt`Assistant message`;
   const jump = async (item: WorkbenchHighlight) => {
     if (!guard.canLeave() || !canJump(item)) return;
     const { threadRef, highlight } = item;
@@ -253,13 +253,13 @@ export function HighlightsWorkbench({
     }
   };
   const restoreFailed = () =>
-    toastManager.add({ type: "warning", title: gt("Could not undo this deletion") });
+    toastManager.add({ type: "warning", title: gt`Could not undo this deletion` });
   const undoToast = (title: string, restore: () => boolean) => {
     const id = toastManager.add({
       type: "info",
       title,
       actionProps: {
-        children: gt("Undo"),
+        children: gt`Undo`,
         onClick: () => {
           toastManager.close(id);
           if (!restore()) restoreFailed();
@@ -286,9 +286,13 @@ export function HighlightsWorkbench({
     if (removedCount > 0) {
       state.clearSelection();
       undoToast(
-        gt("{count, plural, one {Deleted # highlight} other {Deleted # highlights}}", {
-          count: removedCount,
-        }),
+        gt`${plural(
+          { count: removedCount },
+          {
+            one: part`Deleted ${{ count: removedCount }} highlight`,
+            other: part`Deleted ${{ count: removedCount }} highlights`,
+          },
+        )}`,
         () => {
           let restored = true;
           for (const { ref, removed } of restore) {
@@ -299,7 +303,7 @@ export function HighlightsWorkbench({
       );
     }
     if (removedCount < entries.length)
-      toastManager.add({ type: "warning", title: gt("Could not delete all selected highlights") });
+      toastManager.add({ type: "warning", title: gt`Could not delete all selected highlights` });
   };
   const removeNote = ({ threadRef, highlight }: WorkbenchHighlight, note: HighlightNote) => {
     const index = highlight.notes?.findIndex(({ id }) => id === note.id) ?? -1;
@@ -308,7 +312,7 @@ export function HighlightsWorkbench({
       !useHighlightStore.getState().removeHighlightNote(threadRef, highlight.id, note.id)
     )
       return false;
-    undoToast(gt("Deleted note"), () =>
+    undoToast(gt`Deleted note`, () =>
       useHighlightStore.getState().restoreHighlightNote(threadRef, highlight.id, note, index),
     );
     return true;
@@ -325,7 +329,7 @@ export function HighlightsWorkbench({
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border/60 px-3 py-1.5 text-xs text-muted-foreground">
         {ordered.length > 0 && (
           <Checkbox
-            aria-label={gt("Select all highlights")}
+            aria-label={gt`Select all highlights`}
             checked={selected.length === ordered.length}
             indeterminate={selected.length > 0 && selected.length !== ordered.length}
             onCheckedChange={state.selectAll}
@@ -333,11 +337,20 @@ export function HighlightsWorkbench({
         )}
         <span aria-live="polite">
           {ordered.length === items.length
-            ? gt("{count, plural, one {# highlight} other {# highlights}}", { count: items.length })
-            : gt(
-                "{total, plural, one {{count} of {total} highlight} other {{count} of {total} highlights}}",
-                { count: ordered.length, total: items.length },
-              )}
+            ? gt`${plural(
+                { count: items.length },
+                {
+                  one: part`${{ count: items.length }} highlight`,
+                  other: part`${{ count: items.length }} highlights`,
+                },
+              )}`
+            : gt`${plural(
+                { total: items.length },
+                {
+                  one: part`${{ count: ordered.length }} of ${{ total: items.length }} highlight`,
+                  other: part`${{ count: ordered.length }} of ${{ total: items.length }} highlights`,
+                },
+              )}`}
         </span>
         {hasFilter && (
           <div className="ms-auto">
@@ -351,7 +364,7 @@ export function HighlightsWorkbench({
                 })
               }
             >
-              {gt("Reset filters")}
+              {gt`Reset filters`}
             </Button>
           </div>
         )}
@@ -364,7 +377,7 @@ export function HighlightsWorkbench({
         {groups.length === 0 && (
           <div className="grid justify-items-center gap-2 rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
             <HighlighterIcon className="size-5" />
-            {hasFilter ? gt("No highlights match the filter") : gt("No highlights yet")}
+            {hasFilter ? gt`No highlights match the filter` : gt`No highlights yet`}
           </div>
         )}
         {groups.map((group) => {
@@ -443,15 +456,15 @@ export function HighlightsWorkbench({
       {selected.length > 0 && (
         <div
           role="region"
-          aria-label={gt("Batch actions")}
+          aria-label={gt`Batch actions`}
           className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t bg-card px-3 py-2"
         >
           <span className="text-xs font-medium">
-            {gt("{count} selected", { count: selected.length })}
+            {gt`${selected.length} selected`}
           </span>
           <HighlightColorPicker
             size="sm"
-            ariaLabel={gt("Recolor selected highlights")}
+            ariaLabel={gt`Recolor selected highlights`}
             onChange={(color) => recolor(selected, color)}
           />
           <div className="flex flex-wrap items-center gap-1">
@@ -465,13 +478,13 @@ export function HighlightsWorkbench({
                 if (onInsert(content, selected)) state.clearSelection();
               }}
             >
-              {gt("Merge into draft")}
+              {gt`Merge into draft`}
             </Button>
             <Button size="xs" variant="ghost-destructive" onClick={() => remove(selected)}>
-              {gt("Delete")}
+              {gt`Delete`}
             </Button>
             <Button size="xs" variant="ghost" onClick={state.clearSelection}>
-              {gt("Cancel")}
+              {gt`Cancel`}
             </Button>
           </div>
         </div>

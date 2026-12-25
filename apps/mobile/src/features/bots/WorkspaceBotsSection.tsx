@@ -3,7 +3,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import type { BotId, EnvironmentId, ScopedProjectRef } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { T, useGT } from "gt-react-native";
+import { part, plural, T, useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -184,9 +184,9 @@ export function WorkspaceBotsSection(props: {
                       </Text>
                       <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
                         {entry.scope === "personal"
-                          ? (entry.bot?.name ?? gt("Bot"))
-                          : (entry.group?.name ?? gt("Bot group"))}
-                        {entry.isStale ? ` · ${gt("Stale request")}` : ""}
+                          ? (entry.bot?.name ?? gt`Bot`)
+                          : (entry.group?.name ?? gt`Bot group`)}
+                        {entry.isStale ? ` · ${gt`Stale request`}` : ""}
                       </Text>
                     </View>
                     <SymbolView
@@ -231,7 +231,7 @@ export function WorkspaceBotsSection(props: {
           {totalNeedsYou > 0 ? (
             <View className="rounded-full bg-warning/20 px-1.5 py-0.5">
               <Text className="text-2xs font-t3-semibold tabular-nums text-warning-foreground">
-                {gt("{count} needs you", { count: totalNeedsYou })}
+                {gt`${totalNeedsYou} needs you`}
               </Text>
             </View>
           ) : null}
@@ -246,7 +246,7 @@ export function WorkspaceBotsSection(props: {
         <View className="flex-row items-center gap-1.5">
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("Bot groups")}
+            accessibilityLabel={gt`Bot groups`}
             onPress={() => navigation.navigate("SettingsBotGroups")}
             className="flex-row items-center gap-1 rounded-full bg-subtle px-2.5 py-1 active:opacity-70"
           >
@@ -257,12 +257,12 @@ export function WorkspaceBotsSection(props: {
               type="monochrome"
             />
             <Text className="text-xs font-t3-medium text-foreground-secondary">
-              {totalGroups > 0 ? gt("Groups · {count}", { count: totalGroups }) : gt("Groups")}
+              {totalGroups > 0 ? gt`Groups · ${totalGroups}` : gt`Groups`}
             </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("New bot")}
+            accessibilityLabel={gt`New bot`}
             onPress={() =>
               navigation.navigate("BotEditor", {
                 environmentId: String(primaryEnvironmentId),
@@ -280,7 +280,7 @@ export function WorkspaceBotsSection(props: {
           {props.onHideFromSidebar ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Hide from sidebar")}
+              accessibilityLabel={gt`Hide from sidebar`}
               onPress={props.onHideFromSidebar}
               className="h-6 w-6 items-center justify-center rounded-full bg-subtle active:opacity-70"
             >
@@ -311,9 +311,13 @@ export function WorkspaceBotsSection(props: {
                     {section.environmentLabel}
                   </Text>
                   <Text className="text-2xs text-foreground-muted">
-                    {gt("{count, plural, one {{count} bot} other {{count} bots}}", {
-                      count: section.bots.length,
-                    })}
+                    {gt`${plural(
+                      { count: section.bots.length },
+                      {
+                        one: part`${{ count: section.bots.length }} bot`,
+                        other: part`${{ count: section.bots.length }} bots`,
+                      },
+                    )}`}
                   </Text>
                 </View>
               ) : null}
@@ -378,9 +382,9 @@ export function WorkspaceBotsSection(props: {
                           </Text>
                           <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
                             {entry.scope === "personal"
-                              ? (entry.bot?.name ?? gt("Bot"))
-                              : (entry.group?.name ?? gt("Bot group"))}
-                            {entry.isStale ? ` · ${gt("Stale request")}` : ""}
+                              ? (entry.bot?.name ?? gt`Bot`)
+                              : (entry.group?.name ?? gt`Bot group`)}
+                            {entry.isStale ? ` · ${gt`Stale request`}` : ""}
                           </Text>
                         </View>
                         <SymbolView
@@ -433,10 +437,10 @@ function WorkspaceBotRow(props: {
   ).length;
   const subtitleParts = [
     row.slug ? `@${row.slug}` : null,
-    row.itemCounts.waiting > 0 ? gt("{count} waiting", { count: row.itemCounts.waiting }) : null,
-    activeCount > 0 ? gt("{count} working", { count: activeCount }) : null,
+    row.itemCounts.waiting > 0 ? gt`${row.itemCounts.waiting} waiting` : null,
+    activeCount > 0 ? gt`${activeCount} working` : null,
     row.itemCounts.open > 0 && row.itemCounts.needsYou === 0 && activeCount === 0
-      ? gt("{count} open", { count: row.itemCounts.open })
+      ? gt`${row.itemCounts.open} open`
       : null,
   ].filter(Boolean);
 
@@ -468,7 +472,7 @@ function WorkspaceBotRow(props: {
             ) : extraProjectCount > 0 ? (
               <View className="rounded-full bg-subtle px-1.5 py-0.5">
                 <Text className="text-2xs font-t3-medium text-foreground-muted">
-                  {gt("+{count} projects", { count: extraProjectCount })}
+                  {gt`+${extraProjectCount} projects`}
                 </Text>
               </View>
             ) : null}
@@ -514,12 +518,9 @@ function WorkspaceBotGroupRow(props: {
     .join(", ");
   const subtitle =
     row.members.length === 0
-      ? gt("No members yet")
+      ? gt`No members yet`
       : row.members.length > 3
-        ? gt("{names} +{extra}", {
-            names: memberPreviewNames,
-            extra: row.members.length - 3,
-          })
+        ? gt`${memberPreviewNames} +${row.members.length - 3}`
         : memberPreviewNames;
 
   return (

@@ -33,11 +33,11 @@ import { useRef, useState } from "react";
 
 import { composerSubmissionIntentForKey } from "../../composer-logic";
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
-import { m } from "../../i18n/messages";
+import { useHasSoftwareKeyboard } from "../../hooks/useSoftwareKeyboardOpen";
 import { randomUUID } from "../../lib/utils";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
-import { useProjects, useQuietThreadShell, useThreadShells } from "../../state/entities";
+import { useProjects, useQuietThreadShell, useQuietThreadShells } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import {
   EMPTY_SERVER_PROVIDERS,
@@ -69,8 +69,8 @@ import { BOT_FOLLOW_UP_POLICY_LABELS } from "./botPanelLabels";
 const EMPTY_SKILLS: ReadonlyArray<ServerProviderSkill> = [];
 
 const INTERACTION_MODE_LABELS = {
-  default: msg("Default", { $context: "bot interaction mode" }),
-  plan: msg("Plan", { $context: "bot interaction mode" }),
+  default: msg({ context: "bot interaction mode" })`Default`,
+  plan: msg({ context: "bot interaction mode" })`Plan`,
 } as const;
 
 const LONG_HOME_SESSION_ITEM_THRESHOLD = 24;
@@ -153,7 +153,7 @@ export function BotHomeChatPane({
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label={gt("Dismiss session hygiene hint")}
+                aria-label={gt`Dismiss session hygiene hint`}
                 onClick={() => setDismissedHygieneThreadId(activeHomeThreadId)}
               >
                 <XIcon className="size-3.5" />
@@ -209,7 +209,7 @@ function BotHomeActiveDispatchStrip({
     serverEnvironment.botsLive({ environmentId, input: {} }),
     messages,
   );
-  const threads = useThreadShells();
+  const threads = useQuietThreadShells();
 
   const grouped = groupBotItems(itemsQuery.data?.items ?? []);
   const activeCount = grouped.needsYou.length + grouped.inProgress.length + grouped.waiting.length;
@@ -233,22 +233,22 @@ function BotHomeActiveDispatchStrip({
       <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
         {grouped.needsYou.length > 0 ? (
           <Badge variant="warning" size="sm">
-            {gt("{count} needs you", { count: grouped.needsYou.length })}
+            {gt`${grouped.needsYou.length} needs you`}
           </Badge>
         ) : null}
         {grouped.inProgress.length > 0 ? (
           <Badge variant="info" size="sm">
-            {gt("{count} in progress", { count: grouped.inProgress.length })}
+            {gt`${grouped.inProgress.length} in progress`}
           </Badge>
         ) : null}
         {grouped.waiting.length > 0 ? (
           <Badge variant="outline" size="sm">
-            {gt("{count} waiting", { count: grouped.waiting.length })}
+            {gt`${grouped.waiting.length} waiting`}
           </Badge>
         ) : null}
         {runningWorkers.length > 0 && grouped.inProgress.length === 0 ? (
           <Badge variant="info" size="sm">
-            {gt("{count} running", { count: runningWorkers.length })}
+            {gt`${runningWorkers.length} running`}
           </Badge>
         ) : null}
         {primaryNeedsYou !== null ? (
@@ -295,6 +295,7 @@ function BotHomeFirstChatComposer({
   const messages = useMessages();
   const projects = useProjects();
   const clientSettings = useClientSettings();
+  const hasSoftwareKeyboard = useHasSoftwareKeyboard();
   const settings = useEnvironmentSettings(environmentId);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providers =
@@ -369,7 +370,7 @@ function BotHomeFirstChatComposer({
       if (!isAtomCommandInterrupted(response)) {
         const cause = squashAtomCommandFailure(response);
         setError(
-          cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : String(cause),
+          cause instanceof Error ? (thrownErrorMessage(cause, messages) ?? cause.message) : String(cause),
         );
       }
       return;
@@ -404,9 +405,9 @@ function BotHomeFirstChatComposer({
         const cause = squashAtomCommandFailure(result);
         setError(
           isBotError(cause) && cause.reason === "mode_ceiling"
-            ? gt("This connection limits the mode this bot can use.")
+            ? gt`This connection limits the mode this bot can use.`
             : cause instanceof Error
-              ? (thrownErrorMessage(cause, m) ?? cause.message)
+              ? (thrownErrorMessage(cause, messages) ?? cause.message)
               : String(cause),
         );
       }
@@ -422,6 +423,7 @@ function BotHomeFirstChatComposer({
       keybindings,
       context: { composerFocus: true, draftThreadRoute: true },
       isSoftwareKeyboardOpen: false,
+      hasSoftwareKeyboard,
       isDraftThread: true,
       sendShortcut: clientSettings.sendShortcut,
       prompt,
@@ -434,10 +436,10 @@ function BotHomeFirstChatComposer({
 
   const workspaceLabel =
     workspace.mode === "worktree"
-      ? gt("New worktree from {baseRef}", { baseRef: workspace.detail ?? "main" })
+      ? gt`New worktree from ${workspace.detail ?? "main"}`
       : workspace.mode === "existing_worktree"
-        ? gt("Specific checkout")
-        : gt("Project checkout");
+        ? gt`Specific checkout`
+        : gt`Project checkout`;
 
   return (
     <div className="scrollbar-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6 sm:px-6">
@@ -475,7 +477,7 @@ function BotHomeFirstChatComposer({
                 <T>Execution workspace</T>
               </div>
               <p className="mt-1.5 truncate text-sm font-medium text-foreground">
-                {workspace.projectTitle ?? gt("Unknown project")}
+                {workspace.projectTitle ?? gt`Unknown project`}
               </p>
               <p className="mt-0.5 truncate text-xs text-muted-foreground">{workspaceLabel}</p>
               {workspace.detail && workspace.mode !== "worktree" ? (
@@ -503,9 +505,7 @@ function BotHomeFirstChatComposer({
                   {messages(INTERACTION_MODE_LABELS[bot.interactionMode])}
                 </Badge>
                 <Badge variant="secondary" size="sm">
-                  {gt("While busy: {policy}", {
-                    policy: messages(BOT_FOLLOW_UP_POLICY_LABELS[followUpPolicy]),
-                  })}
+                  {gt`While busy: ${messages(BOT_FOLLOW_UP_POLICY_LABELS[followUpPolicy])}`}
                 </Badge>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
@@ -557,7 +557,7 @@ function BotHomeFirstChatComposer({
                 <div className="px-4 pt-3.5 pb-2">
                   <ComposerPromptEditorTiptap
                     draftKey={`bot-home-first:${environmentId}:${bot.id}`}
-                    ariaLabel={gt("Message {name}", { name: bot.name })}
+                    ariaLabel={gt`Message ${bot.name}`}
                     editorRef={editorRef}
                     richTextEnabled={clientSettings.composerRichTextEnabled}
                     value={prompt}
@@ -565,9 +565,7 @@ function BotHomeFirstChatComposer({
                     contextRecords={EMPTY_COMPOSER_CONTEXT_RECORDS}
                     skills={EMPTY_SKILLS}
                     disabled={sending || !canSend}
-                    placeholder={gt("Message {name} to start its home conversation…", {
-                      name: bot.name,
-                    })}
+                    placeholder={gt`Message ${bot.name} to start its home conversation…`}
                     onChange={(nextValue, nextCursor) => {
                       requestIdRef.current = null;
                       setPrompt(nextValue);
@@ -603,7 +601,7 @@ function BotHomeFirstChatComposer({
                     disabled={sending || !canSend || prompt.trim().length === 0}
                   >
                     <ArrowUpIcon className="size-4" />
-                    {sending ? gt("Starting…") : gt("Start chat")}
+                    {sending ? gt`Starting…` : gt`Start chat`}
                   </Button>
                 </div>
               </div>

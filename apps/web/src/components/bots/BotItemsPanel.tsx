@@ -81,11 +81,11 @@ export function BotItemDialog({
   const submit = () => {
     const trimmedTitle = title.trim();
     if (trimmedTitle.length === 0) {
-      setError(gt("Add a title."));
+      setError(gt`Add a title.`);
       return;
     }
     if (waiting && waitingReason.trim().length === 0) {
-      setError(gt("Explain what this item is waiting for."));
+      setError(gt`Explain what this item is waiting for.`);
       return;
     }
     const suggestedReplies = waiting
@@ -96,9 +96,7 @@ export function BotItemDialog({
       : [];
     if (suggestedReplies.length > BOT_ITEM_SUGGESTED_REPLIES_MAX) {
       setError(
-        gt("Add at most {count} suggested replies.", {
-          count: BOT_ITEM_SUGGESTED_REPLIES_MAX,
-        }),
+        gt`Add at most ${BOT_ITEM_SUGGESTED_REPLIES_MAX} suggested replies.`,
       );
       return;
     }
@@ -122,7 +120,7 @@ export function BotItemDialog({
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogPopup className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>{item === null ? gt("New item") : gt("Edit item")}</DialogTitle>
+          <DialogTitle>{item === null ? gt`New item` : gt`Edit item`}</DialogTitle>
           <DialogDescription>
             <T>Items track bot work and handoffs. Conversations stay in threads.</T>
           </DialogDescription>
@@ -136,7 +134,7 @@ export function BotItemDialog({
               <Input
                 id="bot-item-title"
                 value={title}
-                placeholder={gt("e.g. Review failing CI")}
+                placeholder={gt`e.g. Review failing CI`}
                 onChange={(event) => {
                   requestIdRef.current = null;
                   setTitle(event.target.value);
@@ -183,7 +181,7 @@ export function BotItemDialog({
                   <Input
                     id="bot-item-waiting-reason"
                     value={waitingReason}
-                    placeholder={gt("What is blocking this item?")}
+                    placeholder={gt`What is blocking this item?`}
                     onChange={(event) => {
                       requestIdRef.current = null;
                       setWaitingReason(event.target.value);
@@ -198,7 +196,7 @@ export function BotItemDialog({
                     id="bot-item-suggested-replies"
                     rows={2}
                     value={replies}
-                    placeholder={gt("One reply per line")}
+                    placeholder={gt`One reply per line`}
                     onChange={(event) => {
                       requestIdRef.current = null;
                       setReplies(event.target.value);
@@ -219,7 +217,7 @@ export function BotItemDialog({
             <T>Cancel</T>
           </DialogClose>
           <Button size="sm" disabled={busy} onClick={submit}>
-            {item === null ? gt("Create item") : gt("Save item")}
+            {item === null ? gt`Create item` : gt`Save item`}
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -257,7 +255,7 @@ export function BotItemHandoffDialog({
       <DialogPopup className="max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {to === "user" ? gt("Hand off to user") : gt("Hand off to bot")}
+            {to === "user" ? gt`Hand off to user` : gt`Hand off to bot`}
           </DialogTitle>
           <DialogDescription>{item.title}</DialogDescription>
         </DialogHeader>
@@ -275,14 +273,14 @@ export function BotItemHandoffDialog({
                   <SelectTrigger size="sm" id="bot-item-handoff-target-bot">
                     <SelectValue>
                       {selectedBot === currentBotValue
-                        ? gt("Current bot")
+                        ? gt`Current bot`
                         : (targetBots.find((candidate) => candidate.id === selectedBot)?.name ??
                           selectedBot)}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
                     {allowCurrentBot ? (
-                      <SelectItem value={currentBotValue}>{gt("Current bot")}</SelectItem>
+                      <SelectItem value={currentBotValue}>{gt`Current bot`}</SelectItem>
                     ) : null}
                     {targetBots.map((candidate) => (
                       <SelectItem key={candidate.id} value={candidate.id}>
@@ -301,7 +299,7 @@ export function BotItemHandoffDialog({
                 id="bot-item-handoff-note"
                 rows={3}
                 value={note}
-                placeholder={gt("Add context for whoever picks this up.")}
+                placeholder={gt`Add context for whoever picks this up.`}
                 onChange={(event) => setNote(event.target.value)}
               />
             </div>

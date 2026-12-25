@@ -112,6 +112,7 @@ describe("botHome.logic", () => {
         projectId,
         botId,
         threadId: null,
+        sendMode: "queue",
         workspaceStrategy: { type: "root" },
         modelSelection: selection,
         runtimeMode: "auto",

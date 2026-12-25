@@ -62,23 +62,19 @@ import { Switch } from "../ui/switch";
 function groupIssueMessage(issue: BotGroupDraftIssue, gt: ReturnType<typeof useGT>): string {
   switch (issue) {
     case "name_required":
-      return gt("Add a group name.");
+      return gt`Add a group name.`;
     case "name_too_long":
-      return gt("Use at most {max} characters for the group name.", {
-        max: BOT_GROUP_NAME_MAX_CHARS,
-      });
+      return gt`Use at most ${BOT_GROUP_NAME_MAX_CHARS} characters for the group name.`;
     case "project_required":
-      return gt("Pick a home project.");
+      return gt`Pick a home project.`;
     case "too_many_members":
-      return gt("A group can have at most {max} members.", { max: BOT_GROUP_MAX_MEMBERS });
+      return gt`A group can have at most ${BOT_GROUP_MAX_MEMBERS} members.`;
     case "duplicate_members":
-      return gt("Each bot can only be added once.");
+      return gt`Each bot can only be added once.`;
     case "unknown_member":
-      return gt("A selected member is no longer available. Remove it and save again.");
+      return gt`A selected member is no longer available. Remove it and save again.`;
     case "duplicate_member_names":
-      return gt(
-        "Member names must be unique within a group. Rename one of the selected bots first.",
-      );
+      return gt`Member names must be unique within a group. Rename one of the selected bots first.`;
   }
 }
 
@@ -166,7 +162,7 @@ export function BotGroupEditorDialog({
       return;
     }
     if (!projects.some((project) => project.id === selectedProjectId)) {
-      setError(gt("Pick a home project."));
+      setError(gt`Pick a home project.`);
       return;
     }
     if (group !== null) {
@@ -175,7 +171,7 @@ export function BotGroupEditorDialog({
         const names = removed
           .map((botId) => bots.find((bot) => bot.id === botId)?.name ?? botId)
           .join(", ");
-        const message = `${gt('Remove {names} from "{group}"?', { names, group: group.name })}\n${gt("Their active runs in this group are interrupted, items assigned to them move to you, and their group automations are paused.")}`;
+        const message = `${gt`Remove ${names} from "${group.name}"?`}\n${gt`Their active runs in this group are interrupted, items assigned to them move to you, and their group automations are paused.`}`;
         const confirmed =
           (await requestConfirmDialog(message, { variant: "destructive" })) ??
           window.confirm(message);
@@ -190,7 +186,7 @@ export function BotGroupEditorDialog({
       draft.editingId === null ? (createRequestId.current ?? undefined) : undefined,
     );
     if (input === null) {
-      setError(gt("Add a group name and home project."));
+      setError(gt`Add a group name and home project.`);
       return;
     }
     setError(null);
@@ -220,7 +216,7 @@ export function BotGroupEditorDialog({
     <Dialog open onOpenChange={(open) => (open ? undefined : !saving && onClose())}>
       <DialogPopup className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>{group ? gt("Edit group") : gt("New group")}</DialogTitle>
+          <DialogTitle>{group ? gt`Edit group` : gt`New group`}</DialogTitle>
           <DialogDescription>
             <T>Group local bots to share rooms, items, and automations.</T>
           </DialogDescription>
@@ -241,17 +237,17 @@ export function BotGroupEditorDialog({
                 allowCompositeReset
                 size="lg"
                 disabled={saving}
-                dialogTitle={gt("Choose group avatar")}
+                dialogTitle={gt`Choose group avatar`}
                 onChange={(nextAvatar) =>
                   setDraft((current) => ({ ...current, avatar: nextAvatar }))
                 }
               />
               <div className="min-w-0 flex-1">
-                <Field label={gt("Name")} htmlFor="bot-group-name">
+                <Field label={gt`Name`} htmlFor="bot-group-name">
                   <Input
                     id="bot-group-name"
                     maxLength={BOT_GROUP_NAME_MAX_CHARS}
-                    placeholder={gt("e.g. Launch crew")}
+                    placeholder={gt`e.g. Launch crew`}
                     value={draft.name}
                     onChange={(event) =>
                       setDraft((current) => ({ ...current, name: event.target.value }))
@@ -260,7 +256,7 @@ export function BotGroupEditorDialog({
                 </Field>
               </div>
             </div>
-            <Field label={gt("Home project")} htmlFor="bot-group-project">
+            <Field label={gt`Home project`} htmlFor="bot-group-project">
               <Select
                 value={selectedProjectId}
                 onValueChange={(projectId) =>
@@ -268,7 +264,7 @@ export function BotGroupEditorDialog({
                 }
               >
                 <SelectTrigger id="bot-group-project" size="sm">
-                  <SelectValue placeholder={gt("Select a project")}>
+                  <SelectValue placeholder={gt`Select a project`}>
                     {selectedProject?.title}
                   </SelectValue>
                 </SelectTrigger>
@@ -353,7 +349,7 @@ export function BotGroupEditorDialog({
                   }
                 />
               </div>
-              <Field label={gt("While busy")} htmlFor="bot-group-follow-up">
+              <Field label={gt`While busy`} htmlFor="bot-group-follow-up">
                 <Select
                   value={draft.followUpPolicy}
                   onValueChange={(value) =>
@@ -366,7 +362,7 @@ export function BotGroupEditorDialog({
                   <SelectTrigger size="sm" id="bot-group-follow-up">
                     <SelectValue>
                       {draft.followUpPolicy === "inherit"
-                        ? gt("Inherit (default steer)")
+                        ? gt`Inherit (default steer)`
                         : messages(FOLLOW_UP_POLICY_LABELS[draft.followUpPolicy])}
                     </SelectValue>
                   </SelectTrigger>
@@ -376,12 +372,12 @@ export function BotGroupEditorDialog({
                         <span className="min-w-0">
                           <span className="block truncate">
                             {option === "inherit"
-                              ? gt("Inherit (default steer)")
+                              ? gt`Inherit (default steer)`
                               : messages(FOLLOW_UP_POLICY_LABELS[option as BotFollowUpPolicy])}
                           </span>
                           <span className="block max-w-72 truncate text-xs text-muted-foreground">
                             {option === "inherit"
-                              ? gt("Use the member bot's own follow-up policy.")
+                              ? gt`Use the member bot's own follow-up policy.`
                               : messages(
                                   FOLLOW_UP_POLICY_DESCRIPTIONS[option as BotFollowUpPolicy],
                                 )}
@@ -414,7 +410,7 @@ export function BotGroupEditorDialog({
             disabled={saving || !canOperate || !connected}
             onClick={() => void submit()}
           >
-            {saving ? gt("Saving…") : group ? gt("Save group") : gt("Create group")}
+            {saving ? gt`Saving…` : group ? gt`Save group` : gt`Create group`}
           </Button>
         </DialogFooter>
       </DialogPopup>

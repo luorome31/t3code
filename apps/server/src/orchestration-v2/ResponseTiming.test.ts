@@ -10,7 +10,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
-import type { ProviderAdapterV2Event } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterEvent } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import { makeResponseTimingCollector } from "./ResponseTiming.ts";
 
@@ -152,7 +152,7 @@ describe("response timing", () => {
     h.collector.observe(h.text("a"), 200);
     h.collector.observe(h.text("ab"), 300);
     const base = h.text("").turnItem;
-    const tool: ProviderAdapterV2Event = {
+    const tool: ProviderAdapterEvent = {
       type: "turn_item.updated",
       driver: h.turnEvent.driver,
       turnItem: {

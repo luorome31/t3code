@@ -15,10 +15,10 @@ import {
   type ProviderInteractionMode,
   type RuntimeMode,
 } from "@t3tools/contracts";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, mSource, T, useGT, useMessages, type Msg } from "gt-react";
 import { useState } from "react";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
-import { m } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { randomUUID } from "../../lib/utils";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
@@ -36,28 +36,28 @@ import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../settings/settingsLayout";
 
-const FOLLOW_UP_LABELS: Record<BotFollowUpPolicy, string> = {
-  queue: msg("Queue", { $context: "bot busy follow-up policy" }),
-  steer: msg("Steer", { $context: "bot busy follow-up policy" }),
+const FOLLOW_UP_LABELS: Record<BotFollowUpPolicy, string | Msg> = {
+  queue: msg({ context: "bot busy follow-up policy" })`Queue`,
+  steer: msg({ context: "bot busy follow-up policy" })`Steer`,
 };
 
-const FOLLOW_UP_DESCRIPTIONS: Record<BotFollowUpPolicy, string> = {
-  queue: msg("Wait for the current turn to finish before handling a new message."),
-  steer: msg("Send a new message into the turn the bot is already running."),
+const FOLLOW_UP_DESCRIPTIONS: Record<BotFollowUpPolicy, string | Msg> = {
+  queue: msg`Wait for the current turn to finish before handling a new message.`,
+  steer: msg`Send a new message into the turn the bot is already running.`,
 };
 
-const INTERACTION_MODE_LABELS: Record<ProviderInteractionMode, string> = {
-  default: msg("Default", { $context: "bot interaction mode" }),
-  plan: msg("Plan", { $context: "bot interaction mode" }),
+const INTERACTION_MODE_LABELS: Record<ProviderInteractionMode, string | Msg> = {
+  default: msg({ context: "bot interaction mode" })`Default`,
+  plan: msg({ context: "bot interaction mode" })`Plan`,
 };
 
-const INTERACTION_MODE_DESCRIPTIONS: Record<ProviderInteractionMode, string> = {
-  default: msg("Let the bot act on requests directly."),
-  plan: msg("Have the bot plan before making changes."),
+const INTERACTION_MODE_DESCRIPTIONS: Record<ProviderInteractionMode, string | Msg> = {
+  default: msg`Let the bot act on requests directly.`,
+  plan: msg`Have the bot plan before making changes.`,
 };
 
-function errorText(cause: unknown) {
-  return cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : String(cause);
+function errorText(cause: unknown, resolve: MessageResolver = mSource) {
+  return cause instanceof Error ? (thrownErrorMessage(cause, resolve) ?? cause.message) : String(cause);
 }
 
 export function BotAgentControls({
@@ -138,10 +138,8 @@ export function BotAgentControls({
         const cause = squashAtomCommandFailure(result);
         setSwitchError(
           isBotError(cause) && cause.reason === "mode_ceiling"
-            ? gt(
-                "This connection limits the mode this bot can use. Choose a lower runtime or interaction mode.",
-              )
-            : errorText(cause),
+            ? gt`This connection limits the mode this bot can use. Choose a lower runtime or interaction mode.`
+            : errorText(cause, messages),
         );
       }
       return;
@@ -167,7 +165,7 @@ export function BotAgentControls({
     setPolicyBusy(false);
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
-        setPolicyError(errorText(squashAtomCommandFailure(result)));
+        setPolicyError(errorText(squashAtomCommandFailure(result), messages));
       }
       return;
     }
@@ -224,7 +222,7 @@ export function BotAgentControls({
               <SelectPopup>
                 {runtimeModeOptions.map((mode) => {
                   const option = runtimeModeConfig[mode];
-                  const denied = runtimeModeDenial(managedPolicy, mode, m);
+                  const denied = runtimeModeDenial(managedPolicy, mode, messages);
                   const Icon = option.icon;
                   return (
                     <SelectItem key={mode} value={mode} disabled={denied !== undefined}>

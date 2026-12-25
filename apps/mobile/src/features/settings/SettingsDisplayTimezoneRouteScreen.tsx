@@ -35,7 +35,7 @@ export function SettingsDisplayTimezoneRouteScreen() {
     : null;
   const options = useMemo(
     () => [
-      { id: SYSTEM_DISPLAY_TIME_ZONE, label: gt("Follow system") },
+      { id: SYSTEM_DISPLAY_TIME_ZONE, label: gt`Follow system` },
       ...displayTimeZoneOptions().map((zone) => ({ id: zone, label: zone })),
     ],
     [gt],
@@ -47,11 +47,11 @@ export function SettingsDisplayTimezoneRouteScreen() {
 
   return (
     <SettingsScreen
-      title={gt("Time zone")}
+      title={gt`Time zone`}
       search={{
         value: query,
         onChangeText: setQuery,
-        placeholder: gt("Search time zones"),
+        placeholder: gt`Search time zones`,
       }}
     >
       <ScrollView

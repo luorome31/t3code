@@ -32,7 +32,7 @@ export function useHighlightNoteGuard() {
   };
   const canLeave = useStableCallback(() => {
     if (!dirtyRef.current) return true;
-    toastManager.add({ type: "warning", title: gt("Save or cancel your note first") });
+    toastManager.add({ type: "warning", title: gt`Save or cancel your note first` });
     return false;
   });
   return { dirty, setDirty, canLeave };
@@ -68,7 +68,7 @@ export function HighlightNoteSurface({
   const initialFocus = () => popupRef.current?.querySelector("textarea") ?? popupRef.current;
   const finalFocus = () =>
     restoreFocus.current && target.trigger.isConnected ? target.trigger : false;
-  const title = gt("Highlight notes");
+  const title = gt`Highlight notes`;
   const content = (
     <>
       <blockquote className="mb-3 line-clamp-2 border-s-2 border-border ps-2.5 text-sm text-muted-foreground wrap-anywhere">
@@ -129,7 +129,7 @@ export function HighlightNoteSurface({
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label={gt("Close notes")}
+                aria-label={gt`Close notes`}
                 onClick={requestClose}
               >
                 <XIcon aria-hidden />
@@ -166,7 +166,7 @@ export function HighlightNoteSurface({
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label={gt("Close notes")}
+            aria-label={gt`Close notes`}
             onClick={requestClose}
           >
             <XIcon aria-hidden />

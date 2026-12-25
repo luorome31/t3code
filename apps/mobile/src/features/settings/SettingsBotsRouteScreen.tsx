@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { BOT_AVATAR_THEME_IDS } from "@t3tools/client-runtime/bot-avatars";
 import { DEFAULT_BOT_AVATAR_THEME, type BotAvatarTheme } from "@t3tools/contracts/settings";
 import { AsyncResult } from "effect/reactivity";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -51,11 +51,11 @@ type SettingsBotRoutes = {
   SettingsBotGroups: undefined;
 };
 
-const BOT_AVATAR_THEME_LABELS: Readonly<Record<BotAvatarTheme, string>> = {
-  "gba-trainers": msg("GBA Trainers", { $context: "bot avatar theme profile" }),
-  "pixel-rpg": msg("16-Bit RPG", { $context: "bot avatar theme profile" }),
-  mascots: msg("Vector Mascots", { $context: "bot avatar theme profile" }),
-  "minimal-geo": msg("Minimal Geo", { $context: "bot avatar theme profile" }),
+const BOT_AVATAR_THEME_LABELS: Readonly<Record<BotAvatarTheme, string | Msg>> = {
+  "gba-trainers": msg({ context: "bot avatar theme profile" })`GBA Trainers`,
+  "pixel-rpg": msg({ context: "bot avatar theme profile" })`16-Bit RPG`,
+  mascots: msg({ context: "bot avatar theme profile" })`Vector Mascots`,
+  "minimal-geo": msg({ context: "bot avatar theme profile" })`Minimal Geo`,
 };
 
 export function SettingsBotsRouteScreen() {
@@ -87,16 +87,16 @@ export function SettingsBotsRouteScreen() {
 
   return (
     <SettingsScreen
-      title={gt("Bots")}
+      title={gt`Bots`}
       menus={[
         environmentMenu,
         {
-          title: gt("Add bot"),
+          title: gt`Add bot`,
           icon: "plus",
           items: [
             {
               id: "create",
-              title: gt("New bot"),
+              title: gt`New bot`,
               disabled: !canCreateBot,
               onPress: () => {
                 if (canCreateBot) {
@@ -109,7 +109,7 @@ export function SettingsBotsRouteScreen() {
             },
             {
               id: "template",
-              title: gt("Create from template"),
+              title: gt`Create from template`,
               disabled: !canCreateBot,
               onPress: () => {
                 if (canCreateBot) navigation.navigate("SettingsBotTemplates");
@@ -117,7 +117,7 @@ export function SettingsBotsRouteScreen() {
             },
             {
               id: "import",
-              title: gt("Import bot folder"),
+              title: gt`Import bot folder`,
               disabled: !canCreateBot,
               onPress: () => {
                 if (canCreateBot) navigation.navigate("SettingsBotImport");
@@ -136,8 +136,8 @@ export function SettingsBotsRouteScreen() {
       >
         <SettingsSection>
           <SettingsSwitchRow
-            label={gt("Show Bots in sidebar")}
-            subtitle={gt("Show your Bots section above ordinary threads in the sidebar.")}
+            label={gt`Show Bots in sidebar`}
+            subtitle={gt`Show your Bots section above ordinary threads in the sidebar.`}
             value={showBotsInSidebar}
             onValueChange={(value) => {
               void savePreferences({ showBotsInSidebar: value });
@@ -193,10 +193,8 @@ export function SettingsBotsRouteScreen() {
           <View className="border-t border-border-subtle">
             <ListRow
               icon="robot"
-              label={gt("Bot groups")}
-              description={gt(
-                "Run several local bots in shared rooms with shared items and automations.",
-              )}
+              label={gt`Bot groups`}
+              description={gt`Run several local bots in shared rooms with shared items and automations.`}
               onPress={() => navigation.navigate("SettingsBotGroups")}
             />
           </View>
@@ -218,8 +216,8 @@ export function SettingsBotsRouteScreen() {
         ) : (
           <Text className="px-2 text-base text-foreground-muted">
             {availableTargets.length === 0
-              ? gt("Connect an environment to view bots.")
-              : gt("No environments match these filters. Change the filter above.")}
+              ? gt`Connect an environment to view bots.`
+              : gt`No environments match these filters. Change the filter above.`}
           </Text>
         )}
       </ScrollView>
@@ -237,6 +235,7 @@ function EnvironmentBots({
   readonly onOpenBot: (botId: BotId) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const environmentId = environment.environmentId;
   const botsEnabled = environment.serverConfig.settings.botsEnabled;
   const canUpdateSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
@@ -263,8 +262,8 @@ function EnvironmentBots({
       }
     >
       <SettingsSwitchRow
-        label={gt("Enable bots")}
-        subtitle={gt("Let bots in this environment receive messages and run automations.")}
+        label={gt`Enable bots`}
+        subtitle={gt`Let bots in this environment receive messages and run automations.`}
         value={botsEnabled}
         disabled={!canUpdateSettings}
         onValueChange={(value) => {
@@ -279,9 +278,7 @@ function EnvironmentBots({
       />
       {!botsEnabled ? (
         <Text className="p-4 text-base text-foreground-muted">
-          {gt(
-            "Turn on Enable bots to show and run them. Existing files, memory, chats, and items are kept.",
-          )}
+          {gt`Turn on Enable bots to show and run them. Existing files, memory, chats, and items are kept.`}
         </Text>
       ) : botsQuery.error ? (
         <Text className="p-4 text-base text-danger-foreground">{botsQuery.error}</Text>
@@ -291,7 +288,7 @@ function EnvironmentBots({
         </Text>
       ) : visibleBots.length === 0 ? (
         <Text className="p-4 text-base text-foreground-muted">
-          {projectIds === null ? gt("No bots yet.") : gt("No bots in this project.")}
+          {projectIds === null ? gt`No bots yet.` : gt`No bots in this project.`}
         </Text>
       ) : (
         visibleBots.map((bot, index) => {
@@ -303,6 +300,7 @@ function EnvironmentBots({
           const extraProjectCount = (bot.managedProjectIds ?? []).filter(
             (projectId) => projectId !== bot.homeProjectId,
           ).length;
+          const projectTitle = project?.title ?? m(msg("Unknown project"));
           return (
             <View
               key={bot.id}
@@ -311,22 +309,15 @@ function EnvironmentBots({
               <ListRow
                 leading={<BotAvatarBadge bot={bot} avatar={readBotAvatar(bot)} size="sm" />}
                 label={slug ? `${bot.name} (@${slug})` : bot.name}
-                description={purpose.length > 0 ? purpose : gt("No purpose set")}
+                description={purpose.length > 0 ? purpose : gt`No purpose set`}
                 meta={
                   <View className="gap-0.5">
                     <Text className="text-sm text-foreground-muted" numberOfLines={1}>
                       {bot.allProjects === true
-                        ? gt("Home: {project} · All projects", {
-                            project: project?.title ?? gt("Unknown project"),
-                          })
+                        ? gt`Home: ${projectTitle} · All projects`
                         : extraProjectCount > 0
-                          ? gt("Home: {project} · +{count} projects", {
-                              project: project?.title ?? gt("Unknown project"),
-                              count: extraProjectCount,
-                            })
-                          : gt("Home: {project}", {
-                              project: project?.title ?? gt("Unknown project"),
-                            })}
+                          ? gt`Home: ${projectTitle} · +${extraProjectCount} projects`
+                          : gt`Home: ${projectTitle}`}
                     </Text>
                     <Text className="text-sm text-foreground-muted" numberOfLines={1}>
                       {`${bot.modelSelection.instanceId} / ${bot.modelSelection.model}`}

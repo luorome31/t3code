@@ -30,6 +30,7 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as Persistence from "../platform/persistence.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
+import * as EnvironmentServers from "./environmentServers.ts";
 import { createServerEnvironmentAtoms } from "./server.ts";
 
 vi.mock("./session.ts", () => ({
@@ -60,6 +61,7 @@ const session = (client: WsRpcProtocolClient): RpcSession => ({
   subscribeServerConfig: () => Stream.empty,
   ready: Effect.void,
   probe: Effect.void,
+  awaitingReply: Effect.succeed(false),
   inboundFrames: Effect.succeed(0),
   closed: Effect.never,
 });
@@ -138,7 +140,7 @@ describe("bot phase 3 RPC refresh triggers", () => {
         retryNow: Effect.void,
       } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
       const runtime = Atom.runtime(
-        Layer.merge(
+        Layer.mergeAll(
           Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
             run: (_environmentId: EnvironmentId, effect: Effect.Effect<unknown, never, never>) =>
               Effect.provideService(
@@ -159,6 +161,16 @@ describe("bot phase 3 RPC refresh triggers", () => {
           Layer.succeed(Persistence.EnvironmentCacheStore, {
             loadServerConfig: () => Effect.succeedNone,
           } as unknown as Persistence.EnvironmentCacheStore["Service"]),
+          Layer.succeed(EnvironmentServers.EnvironmentServers, {
+            subscription: {},
+            projection: () => Stream.empty,
+            config: () => Stream.empty,
+            lifecycle: () => Stream.empty,
+            workspaceSnapshots: () => Stream.empty,
+            skillMentions: () => Stream.empty,
+            registrationToken: () => Effect.succeed(0),
+            recordProviderRefresh: () => Effect.void,
+          } as unknown as EnvironmentServers.EnvironmentServers["Service"]),
         ),
       );
       const atoms = createServerEnvironmentAtoms(runtime, {

@@ -91,8 +91,9 @@ function makeFixture(input?: {
   });
   const botStore = Layer.mock(BotStore.BotStore)(
     input?.bot == null
-      ? {}
+      ? { subscribe: () => Stream.empty }
       : {
+          subscribe: () => Stream.empty,
           find: (id: BotId) => Effect.succeed(id === input.bot?.id ? input.bot : null),
           recordRun: (record: BotStore.BotRunRecordInput) =>
             Effect.sync(() => {
@@ -148,6 +149,10 @@ function makeFixture(input?: {
     runnerCalls,
     schedulerSources,
     dueWork: () => captureDueWork,
+    buildService: () =>
+      Layer.build(layer).pipe(
+        Effect.flatMap((ctx) => Effect.provide(ScheduledTaskService.ScheduledTaskService, ctx)),
+      ),
     layer,
   };
 }
@@ -158,9 +163,7 @@ it.effect("runs exit-0 precheck in the project root and frames stdout into the p
     const fixture = makeFixture({
       run: () => Effect.succeed(output({ stdout: "all checks passed\n" })),
     });
-    const service = yield* ScheduledTaskService.ScheduledTaskService.pipe(
-      Effect.provide(fixture.layer),
-    );
+    const service = yield* fixture.buildService();
     const created = yield* service.upsert(
       yield* decodeUpsertInput({
         ...baseInput,
@@ -191,7 +194,7 @@ it.effect("runs exit-0 precheck in the project root and frames stdout into the p
     assert.equal(ran.task.lastPrecheck?.exitCode, 0);
     assert.equal(ran.task.lastPrecheck?.output, "all checks passed\n");
     assert.equal(ran.task.lastPrecheck?.outputTruncated, false);
-  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+  }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect(
@@ -214,9 +217,7 @@ it.effect(
             output({ code: ChildProcessSpawner.ExitCode(2), stdout: "failing check\n" }),
           ),
       });
-      const service = yield* ScheduledTaskService.ScheduledTaskService.pipe(
-        Effect.provide(fixture.layer),
-      );
+      const service = yield* fixture.buildService();
       const created = yield* service.upsert(
         yield* decodeUpsertInput({
           ...baseInput,
@@ -242,7 +243,7 @@ it.effect(
       assert.equal(fixture.botRuns[0]?.status, "skipped");
       assert.equal(fixture.botRuns[0]?.error, "Precheck command exited with code 2.");
       assert.equal(fixture.botRuns[0]?.sourceTaskId, created.task.id);
-    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+    }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect("records failures for precheck timeout and spawn errors without launching", () =>
@@ -265,9 +266,7 @@ it.effect("records failures for precheck timeout and spawn errors without launch
               }),
             ),
     });
-    const service = yield* ScheduledTaskService.ScheduledTaskService.pipe(
-      Effect.provide(fixture.layer),
-    );
+    const service = yield* fixture.buildService();
     const created = yield* service.upsert(
       yield* decodeUpsertInput({
         ...baseInput,
@@ -288,7 +287,7 @@ it.effect("records failures for precheck timeout and spawn errors without launch
     assert.equal(spawnFailed.task.lastRunStatus, "failed");
     assert.equal(spawnFailed.task.lastPrecheck?.status, "failed");
     assert.include(spawnFailed.task.lastRunError ?? "", "Precheck command failed to run");
-  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+  }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect("passes truncation bounds and records truncated precheck output", () =>
@@ -298,9 +297,7 @@ it.effect("passes truncation bounds and records truncated precheck output", () =
     const fixture = makeFixture({
       run: () => Effect.succeed(output({ stdout: truncated, stdoutTruncated: true })),
     });
-    const service = yield* ScheduledTaskService.ScheduledTaskService.pipe(
-      Effect.provide(fixture.layer),
-    );
+    const service = yield* fixture.buildService();
     const created = yield* service.upsert(
       yield* decodeUpsertInput({
         ...baseInput,
@@ -313,16 +310,14 @@ it.effect("passes truncation bounds and records truncated precheck output", () =
     assert.equal(ran.task.lastPrecheck?.outputTruncated, true);
     assert.equal(ran.task.lastPrecheck?.output, truncated);
     assert.include(fixture.launches[0]!.text, "[precheck output truncated]");
-  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+  }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect("clears precheck via upsert null and keeps old tasks decodable", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse("2026-11-02T12:00:00.000Z"));
     const fixture = makeFixture();
-    const service = yield* ScheduledTaskService.ScheduledTaskService.pipe(
-      Effect.provide(fixture.layer),
-    );
+    const service = yield* fixture.buildService();
     const created = yield* service.upsert(
       yield* decodeUpsertInput({
         ...baseInput,
@@ -341,7 +336,7 @@ it.effect("clears precheck via upsert null and keeps old tasks decodable", () =>
       }),
     );
     assert.isUndefined(edited.task.precheck);
-  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+  }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect(
@@ -358,9 +353,7 @@ it.effect(
             }),
           ),
       });
-      const service = yield* ScheduledTaskService.ScheduledTaskService.pipe(
-        Effect.provide(fixture.layer),
-      );
+      const service = yield* fixture.buildService();
       const sql = yield* SqlClient.SqlClient;
       const legacy = yield* service.upsert(
         yield* decodeUpsertInput({
@@ -462,16 +455,14 @@ it.effect(
         capabilities: ["precheck"],
       });
       assert.equal(currentEnabled.task.lastRunStatus, "skipped");
-    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+    }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect("skips a missed cron slot and catches up a cron run inside the grace window", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse("2026-07-01T08:00:00.000Z"));
     const fixture = makeFixture();
-    const service = yield* ScheduledTaskService.ScheduledTaskService.pipe(
-      Effect.provide(fixture.layer),
-    );
+    const service = yield* fixture.buildService();
     const missed = yield* service.upsert(
       yield* decodeUpsertInput({
         ...baseInput,
@@ -504,16 +495,14 @@ it.effect("skips a missed cron slot and catches up a cron run inside the grace w
     assert.equal(fixture.launches.length, 1);
     assert.equal(afterCatchUp?.lastRunStatus, "succeeded");
     assert.equal(afterCatchUp?.nextRunAt, "2026-07-03T10:00:00.000Z");
-  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+  }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect("enforces restricted precheck access against the effective stored task", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse("2026-11-02T12:00:00.000Z"));
     const fixture = makeFixture();
-    const service = yield* ScheduledTaskService.ScheduledTaskService.pipe(
-      Effect.provide(fixture.layer),
-    );
+    const service = yield* fixture.buildService();
     const created = yield* service.upsert(
       yield* decodeUpsertInput({
         ...baseInput,
@@ -564,7 +553,7 @@ it.effect("enforces restricted precheck access against the effective stored task
       explicitDenied.message,
       ScheduledTaskService.SCHEDULED_TASK_PRECHECK_ACCESS_MESSAGE,
     );
-  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+  }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect(
@@ -573,9 +562,7 @@ it.effect(
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-03-08T05:00:00.000Z"));
       const fixture = makeFixture();
-      const service = yield* ScheduledTaskService.ScheduledTaskService.pipe(
-        Effect.provide(fixture.layer),
-      );
+      const service = yield* fixture.buildService();
 
       // Spring-forward in America/New_York: 02:30 shifts forward to 03:30 EDT = 07:30Z.
       const created = yield* service.upsert(
@@ -680,7 +667,7 @@ it.effect(
         }),
       );
       assert.isUndefined(switched.task.missedRunGraceMinutes);
-    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+    }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect(
@@ -692,9 +679,7 @@ it.effect(
         run: () =>
           Effect.succeed(output({ code: ChildProcessSpawner.ExitCode(3), stdout: "not ready" })),
       });
-      const service = yield* ScheduledTaskService.ScheduledTaskService.pipe(
-        Effect.provide(fixture.layer),
-      );
+      const service = yield* fixture.buildService();
       const created = yield* service.upsert(
         yield* decodeUpsertInput({
           ...baseInput,
@@ -750,5 +735,5 @@ it.effect(
         capabilities: ["cron", "rrule", "precheck"],
       })).tasks.find((task) => task.id === created.task.id);
       assert.equal(afterScheduled?.lastRunStatus, "skipped");
-    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+    }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );

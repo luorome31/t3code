@@ -114,7 +114,7 @@ export function HighlightContextActions({
     <div
       ref={toolbarRef}
       role="group"
-      aria-label={gt("Highlight actions")}
+      aria-label={gt`Highlight actions`}
       className={`${sheet ? "absolute" : "fixed"} z-50 flex w-max flex-wrap items-center gap-1 [-webkit-app-region:no-drag]`}
       onKeyDown={(event) => {
         event.stopPropagation();
@@ -128,11 +128,11 @@ export function HighlightContextActions({
         <Button
           size="xs"
           variant="glass"
-          aria-label={gt("Cite highlight in composer")}
+          aria-label={gt`Cite highlight in composer`}
           onClick={onCite}
         >
           <QuoteIcon aria-hidden />
-          {gt("Cite", { $context: "verb, button that quotes the selected text" })}
+          {gt({ context: "verb, button that quotes the selected text" })`Cite`}
         </Button>
       ) : null}
       <Button
@@ -143,14 +143,14 @@ export function HighlightContextActions({
       >
         <StickyNoteIcon aria-hidden />
         {highlight.notes?.length
-          ? gt("Notes ({count, number})", { count: highlight.notes.length })
-          : gt("Add note")}
+          ? gt`Notes (${{ count: highlight.notes.length }})`
+          : gt`Add note`}
       </Button>
       <Button
         ref={triggerRef}
         size="xs"
         variant="glass"
-        aria-label={gt("Change highlight color: {color}", { color: m(color.label) })}
+        aria-label={gt`Change highlight color: ${m(color.label)}`}
         aria-expanded={expanded}
         aria-controls={expanded ? paletteId : undefined}
         onClick={() => setExpanded(!expanded)}
@@ -176,7 +176,7 @@ export function HighlightContextActions({
                 next !== highlight.color &&
                 !useHighlightStore.getState().recolorHighlight(threadRef, highlight.id, next)
               ) {
-                toastManager.add({ type: "warning", title: gt("Could not save this highlight") });
+                toastManager.add({ type: "warning", title: gt`Could not save this highlight` });
                 return;
               }
               closePalette();
@@ -187,7 +187,7 @@ export function HighlightContextActions({
       <Button
         size="xs"
         variant="glass"
-        aria-label={gt("More highlight actions")}
+        aria-label={gt`More highlight actions`}
         aria-expanded={more}
         onClick={() => setMore(!more)}
       >
@@ -196,7 +196,7 @@ export function HighlightContextActions({
       {more ? (
         <Button size="xs" variant="glass" onClick={onRemove}>
           <Trash2Icon aria-hidden />
-          {gt("Remove highlight")}
+          {gt`Remove highlight`}
         </Button>
       ) : null}
     </div>,

@@ -102,8 +102,8 @@ export function HighlightsFilterControls({
           type="search"
           size="compact"
           data-highlight-search=""
-          aria-label={gt("Search highlights and notes")}
-          placeholder={gt("Search highlights and notes")}
+          aria-label={gt`Search highlights and notes`}
+          placeholder={gt`Search highlights and notes`}
           value={filters.q ?? ""}
           maxLength={HIGHLIGHTS_QUERY_LIMIT}
           onChange={(event) => change({ ...filters, q: event.currentTarget.value })}
@@ -112,7 +112,7 @@ export function HighlightsFilterControls({
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label={gt("Clear search")}
+            aria-label={gt`Clear search`}
             onClick={() => change({ ...filters, q: "" })}
           >
             <XIcon />
@@ -122,57 +122,57 @@ export function HighlightsFilterControls({
       {scopeOptions && (
         <FilterOptions
           rail={rail}
-          label={gt("Scope")}
+          label={gt`Scope`}
           value={filters.scope ?? "all"}
           onChange={(scope) => change({ ...filters, scope })}
           options={[
-            { value: "thread", label: gt("Current thread"), disabled: !scopeOptions.thread },
-            { value: "project", label: gt("Current project"), disabled: !scopeOptions.project },
-            { value: "all", label: gt("All highlights") },
+            { value: "thread", label: gt`Current thread`, disabled: !scopeOptions.thread },
+            { value: "project", label: gt`Current project`, disabled: !scopeOptions.project },
+            { value: "all", label: gt`All highlights` },
           ]}
         />
       )}
       <div className={cn("flex flex-wrap gap-2", rail && "flex-col gap-4")}>
         <FilterOptions
           rail={rail}
-          label={gt("Group by")}
+          label={gt`Group by`}
           value={filters.group ?? "source"}
           onChange={(group) => change({ ...filters, group })}
           options={[
-            { value: "source", label: gt("By source") },
-            { value: "color", label: gt("By color") },
+            { value: "source", label: gt`By source` },
+            { value: "color", label: gt`By color` },
           ]}
         />
         <FilterOptions
           rail={rail}
-          label={gt("Note status")}
+          label={gt`Note status`}
           value={filters.view ?? "all"}
           onChange={(view) => change({ ...filters, view })}
           options={[
-            { value: "all", label: gt("All"), count: items.length },
-            { value: "noted", label: gt("With notes"), count: noted },
-            { value: "unnoted", label: gt("Needs note"), count: items.length - noted },
+            { value: "all", label: gt`All`, count: items.length },
+            { value: "noted", label: gt`With notes`, count: noted },
+            { value: "unnoted", label: gt`Needs note`, count: items.length - noted },
           ]}
         />
         <FilterOptions
           rail={rail}
-          label={gt("Source")}
+          label={gt`Source`}
           value={filters.source ?? "all"}
           onChange={(source) => change({ ...filters, source })}
           options={[
-            { value: "all", label: gt("All sources"), count: items.length },
-            { value: "messages", label: gt("Messages"), count: messages },
-            { value: "files", label: gt("Markdown files"), count: items.length - messages },
+            { value: "all", label: gt`All sources`, count: items.length },
+            { value: "messages", label: gt`Messages`, count: messages },
+            { value: "files", label: gt`Markdown files`, count: items.length - messages },
           ]}
         />
       </div>
       <div className={cn("flex flex-wrap items-center gap-1", rail && "flex-col items-stretch")}>
         {rail && (
-          <span className="px-2 text-xs font-medium text-muted-foreground">{gt("Color")}</span>
+          <span className="px-2 text-xs font-medium text-muted-foreground">{gt`Color`}</span>
         )}
         <div
           role="group"
-          aria-label={gt("Filter by color")}
+          aria-label={gt`Filter by color`}
           className={cn("flex flex-wrap gap-1", rail && "flex-col")}
         >
           {HIGHLIGHT_COLORS.map(({ id, label }) => {
@@ -185,7 +185,7 @@ export function HighlightsFilterControls({
                 size={rail ? "sm" : "compact"}
                 variant="outline"
                 pressed={selected}
-                aria-label={gt("Filter {color}", { color })}
+                aria-label={gt`Filter ${color}`}
                 title={color}
                 disabled={!selected && count === 0}
                 onPressedChange={(pressed) => {
@@ -212,7 +212,7 @@ export function HighlightsFilterControls({
         </div>
         {colors.size > 0 && (
           <Button size="xs" variant="ghost" onClick={() => change({ ...filters, colors: [] })}>
-            {gt("Clear colors")}
+            {gt`Clear colors`}
           </Button>
         )}
       </div>

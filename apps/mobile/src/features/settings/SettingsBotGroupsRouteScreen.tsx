@@ -17,7 +17,7 @@ import {
 } from "@t3tools/contracts";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { T, useGT, useMessages } from "gt-react-native";
+import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -63,25 +63,21 @@ import { settingsTargetsForProject } from "./settings-environment-filter.logic";
 function groupIssueMessage(issue: BotGroupDraftIssue, gt: ReturnType<typeof useGT>): string {
   switch (issue) {
     case "name_required":
-      return gt("Add a group name.");
+      return gt`Add a group name.`;
     case "name_too_long":
-      return gt("Use at most {max} characters for the group name.", {
-        max: BOT_GROUP_NAME_MAX_CHARS,
-      });
+      return gt`Use at most ${BOT_GROUP_NAME_MAX_CHARS} characters for the group name.`;
     case "project_required":
-      return gt("Pick a home project.");
+      return gt`Pick a home project.`;
     case "too_many_members":
-      return gt("A group can have at most {max} members.", { max: BOT_GROUP_MAX_MEMBERS });
+      return gt`A group can have at most ${BOT_GROUP_MAX_MEMBERS} members.`;
     case "duplicate_members":
-      return gt("Each bot can only be added once.");
+      return gt`Each bot can only be added once.`;
     case "unknown_member":
-      return gt("A selected member is no longer available. Remove it and save again.");
+      return gt`A selected member is no longer available. Remove it and save again.`;
     case "duplicate_member_names":
-      return gt(
-        "Member names must be unique within a group. Rename one of the selected bots first.",
-      );
+      return gt`Member names must be unique within a group. Rename one of the selected bots first.`;
     case "follow_up_required":
-      return gt("Pick Queue or Steer. A stored group policy cannot be cleared.");
+      return gt`Pick Queue or Steer. A stored group policy cannot be cleared.`;
   }
 }
 
@@ -100,7 +96,7 @@ export function SettingsBotGroupsRouteScreen() {
   const projectFilter = selectedProjectKey === null ? null : selectedGroup;
 
   return (
-    <SettingsScreen title={gt("Bot groups")} menus={[environmentMenu]}>
+    <SettingsScreen title={gt`Bot groups`} menus={[environmentMenu]}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -138,8 +134,8 @@ export function SettingsBotGroupsRouteScreen() {
         ) : (
           <Text className="px-2 text-base text-foreground-muted">
             {availableTargets.length === 0
-              ? gt("Connect an environment to view bot groups.")
-              : gt("No environments match these filters. Change the filter above.")}
+              ? gt`Connect an environment to view bot groups.`
+              : gt`No environments match these filters. Change the filter above.`}
           </Text>
         )}
       </ScrollView>
@@ -182,7 +178,7 @@ function EnvironmentGroups({
     group.memberBotIds.map((id) => bots.find((bot) => bot.id === id)?.name ?? id);
   const projectName = (projectId: string) =>
     projects.find((project) => project.environmentId === environmentId && project.id === projectId)
-      ?.title ?? gt("Unknown project");
+      ?.title ?? gt`Unknown project`;
   const describe = (cause: unknown) =>
     cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : String(cause);
 
@@ -206,11 +202,9 @@ function EnvironmentGroups({
   const confirmDelete = (group: BotGroup) => {
     if (busyId !== null || !canDelete) return;
     Dialog.confirm({
-      title: gt('Delete "{name}"?', { name: group.name }),
-      message: gt(
-        "Its member bots are removed, active runs are interrupted, its rooms, messages, shared items, and handoffs are deleted, and its group automations are deleted.",
-      ),
-      confirmText: gt("Delete"),
+      title: gt`Delete "${group.name}"?`,
+      message: gt`Its member bots are removed, active runs are interrupted, its rooms, messages, shared items, and handoffs are deleted, and its group automations are deleted.`,
+      confirmText: gt`Delete`,
       destructive: true,
       onConfirm: () => void remove(group),
     });
@@ -222,14 +216,14 @@ function EnvironmentGroups({
         title={environment.label}
         footer={
           groups !== null && groups.length === 0
-            ? gt("Create a group to coordinate bots in one shared room.")
+            ? gt`Create a group to coordinate bots in one shared room.`
             : undefined
         }
       >
         <View className="px-4 py-3">
           <Button
             size="compact"
-            label={gt("New group")}
+            label={gt`New group`}
             icon="plus"
             disabled={!canUpsert}
             onPress={onNew}
@@ -260,15 +254,13 @@ function EnvironmentGroups({
               };
             });
             const settingsSummary = [
-              gt("Home: {project}", { project: projectName(group.homeProjectId) }),
-              gt("{count} members", { count: group.memberBotIds.length }),
+              gt`Home: ${projectName(group.homeProjectId)}`,
+              gt`${group.memberBotIds.length} members`,
               group.settings.followUpPolicy != null
-                ? gt("Follow-up: {policy}", {
-                    policy: m(GROUP_FOLLOW_UP_POLICY_LABELS[group.settings.followUpPolicy]),
-                  })
+                ? gt`Follow-up: ${m(GROUP_FOLLOW_UP_POLICY_LABELS[group.settings.followUpPolicy])}`
                 : null,
-              group.settings.mentionOnly ? gt("Mention only") : null,
-              group.settings.quietByDefault ? gt("Quiet by default") : null,
+              group.settings.mentionOnly ? gt`Mention only` : null,
+              group.settings.quietByDefault ? gt`Quiet by default` : null,
             ]
               .filter((part): part is string => part !== null)
               .join(" · ");
@@ -279,9 +271,7 @@ function EnvironmentGroups({
                   <View className="min-w-0 flex-1 gap-1">
                     <Text className="text-base font-t3-medium text-foreground">{group.name}</Text>
                     <Text className="text-sm text-foreground-muted">
-                      {gt("Members: {members}", {
-                        members: names.length > 0 ? names.join(", ") : gt("No member bots"),
-                      })}
+                      {gt`Members: ${names.length > 0 ? names.join(", ") : m(msg("No member bots"))}`}
                     </Text>
                     <Text className="text-sm text-foreground-muted">{settingsSummary}</Text>
                   </View>
@@ -289,22 +279,22 @@ function EnvironmentGroups({
                 <View className="flex-row flex-wrap gap-2">
                   <Button
                     size="compact"
-                    label={gt("Open")}
-                    accessibilityLabel={gt("Open {name}", { name: group.name })}
+                    label={gt`Open`}
+                    accessibilityLabel={gt`Open ${group.name}`}
                     onPress={() => onOpen(group.id)}
                   />
                   <Button
                     size="compact"
-                    label={gt("Edit")}
-                    accessibilityLabel={gt("Edit {name}", { name: group.name })}
+                    label={gt`Edit`}
+                    accessibilityLabel={gt`Edit ${group.name}`}
                     disabled={!canUpsert}
                     onPress={() => onEdit(group.id)}
                   />
                   <Button
                     size="compact"
                     tone="danger"
-                    label={gt("Delete")}
-                    accessibilityLabel={gt("Delete {name}", { name: group.name })}
+                    label={gt`Delete`}
+                    accessibilityLabel={gt`Delete ${group.name}`}
                     disabled={!canDelete || busyId !== null}
                     loading={busyId === group.id}
                     onPress={() => confirmDelete(group)}
@@ -355,7 +345,7 @@ export function SettingsBotGroupEditRouteScreen({
     .sort((left, right) => Number(right.pinnedAt != null) - Number(left.pinnedAt != null));
 
   return (
-    <SettingsScreen title={groupId ? gt("Edit group") : gt("New group")}>
+    <SettingsScreen title={groupId ? gt`Edit group` : gt`New group`}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -441,7 +431,7 @@ function BotGroupEditor({
       draft.editingId === null ? createRequestId.current : undefined,
     );
     if (input === null) {
-      setError(gt("Add a group name and home project."));
+      setError(gt`Add a group name and home project.`);
       return;
     }
     setError(null);
@@ -471,7 +461,7 @@ function BotGroupEditor({
       return;
     }
     if (!projects.some((project) => project.id === draft.homeProjectId)) {
-      setError(gt("Pick a home project."));
+      setError(gt`Pick a home project.`);
       return;
     }
     if (group !== null) {
@@ -481,11 +471,9 @@ function BotGroupEditor({
           .map((botId) => bots.find((bot) => bot.id === botId)?.name ?? botId)
           .join(", ");
         Dialog.confirm({
-          title: gt('Remove {names} from "{group}"?', { names, group: group.name }),
-          message: gt(
-            "Their active runs in this group are interrupted, items assigned to them move to you, and their group automations are paused.",
-          ),
-          confirmText: gt("Remove"),
+          title: gt`Remove ${names} from "${group.name}"?`,
+          message: gt`Their active runs in this group are interrupted, items assigned to them move to you, and their group automations are paused.`,
+          confirmText: gt`Remove`,
           destructive: true,
           onConfirm: () => void performSave(draft),
         });
@@ -506,19 +494,19 @@ function BotGroupEditor({
   return (
     <>
       {!canManage ? (
-        <Notice message={gt("You don't have permission to manage bot groups.")} />
+        <Notice message={gt`You don't have permission to manage bot groups.`} />
       ) : null}
-      <SettingsSection title={gt("Group details")}>
+      <SettingsSection title={gt`Group details`}>
         <View className="gap-2 px-4 py-3">
           <Text className="text-sm text-foreground-muted">
             <T>Name</T>
           </Text>
           <AppTextInput
-            accessibilityLabel={gt("Group name")}
+            accessibilityLabel={gt`Group name`}
             value={draft.name}
             maxLength={BOT_GROUP_NAME_MAX_CHARS}
             editable={!disabled}
-            placeholder={gt("e.g. Launch crew")}
+            placeholder={gt`e.g. Launch crew`}
             onChangeText={(name) => updateDraft({ name })}
           />
           <View className="mt-2">
@@ -540,7 +528,7 @@ function BotGroupEditor({
               })}
               allowCompositeReset
               disabled={disabled}
-              inputAccessibilityLabel={gt("Group avatar")}
+              inputAccessibilityLabel={gt`Group avatar`}
               onChange={(avatar) => updateDraft({ avatar })}
             />
           </View>
@@ -567,8 +555,8 @@ function BotGroupEditor({
         </View>
       </SettingsSection>
       <SettingsSection
-        title={`${gt("Members")} · ${draft.memberBotIds.length}/${BOT_GROUP_MAX_MEMBERS}`}
-        footer={bots.length === 0 ? gt("No bots available. Create a bot first.") : undefined}
+        title={`${gt`Members`} · ${draft.memberBotIds.length}/${BOT_GROUP_MAX_MEMBERS}`}
+        footer={bots.length === 0 ? gt`No bots available. Create a bot first.` : undefined}
       >
         <View className="flex-row flex-wrap gap-2 px-4 py-3">
           {bots.map((bot) => {
@@ -587,19 +575,17 @@ function BotGroupEditor({
           })}
         </View>
       </SettingsSection>
-      <SettingsSection title={gt("Settings")}>
+      <SettingsSection title={gt`Settings`}>
         <SettingsSwitchRow
-          label={gt("Only respond to mentions")}
-          subtitle={gt("A room message without a member mention triggers no bot.")}
+          label={gt`Only respond to mentions`}
+          subtitle={gt`A room message without a member mention triggers no bot.`}
           value={draft.mentionOnly}
           disabled={disabled}
           onValueChange={(mentionOnly) => updateDraft({ mentionOnly })}
         />
         <SettingsSwitchRow
-          label={gt("Quiet by default")}
-          subtitle={gt(
-            "Keep group member worker threads quiet in the thread list and notifications unless they need attention.",
-          )}
+          label={gt`Quiet by default`}
+          subtitle={gt`Keep group member worker threads quiet in the thread list and notifications unless they need attention.`}
           value={draft.quietByDefault}
           disabled={disabled}
           onValueChange={(quietByDefault) => updateDraft({ quietByDefault })}
@@ -614,7 +600,7 @@ function BotGroupEditor({
                 key={option}
                 label={
                   option === "inherit"
-                    ? gt("Inherit (default steer)")
+                    ? gt`Inherit (default steer)`
                     : m(GROUP_FOLLOW_UP_POLICY_LABELS[option as BotFollowUpPolicy])
                 }
                 selected={draft.followUpPolicy === option}
@@ -625,7 +611,7 @@ function BotGroupEditor({
           </View>
           <Text className="text-sm text-foreground-muted">
             {draft.followUpPolicy === "inherit"
-              ? gt("Use the member bot's own follow-up policy.")
+              ? gt`Use the member bot's own follow-up policy.`
               : m(GROUP_FOLLOW_UP_POLICY_DESCRIPTIONS[draft.followUpPolicy as BotFollowUpPolicy])}
           </Text>
         </View>
@@ -643,7 +629,7 @@ function BotGroupEditor({
       <Button
         tone="primary"
         fullWidth
-        label={saving ? gt("Saving…") : group ? gt("Save group") : gt("Create group")}
+        label={saving ? gt`Saving…` : group ? gt`Save group` : gt`Create group`}
         loading={saving}
         disabled={disabled}
         onPress={save}

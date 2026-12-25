@@ -14,12 +14,11 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 import { BotIcon, SendIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
-import { m } from "../../i18n/messages";
 import { randomUUID } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope } from "../../state/session";
@@ -44,11 +43,11 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Textarea } from "../ui/textarea";
 import { BotAvatar } from "./BotAvatar";
 
-const DELIVERY_LABELS: Record<BotMentionResult["delivery"], string> = {
-  started: msg("Started", { $context: "bot mention delivery" }),
-  queued: msg("Queued", { $context: "bot mention delivery" }),
-  steered: msg("Steered", { $context: "bot mention delivery" }),
-  restarted: msg("Restarted", { $context: "bot mention delivery" }),
+const DELIVERY_LABELS: Record<BotMentionResult["delivery"], string | Msg> = {
+  started: msg({ context: "bot mention delivery" })`Started`,
+  queued: msg({ context: "bot mention delivery" })`Queued`,
+  steered: msg({ context: "bot mention delivery" })`Steered`,
+  restarted: msg({ context: "bot mention delivery" })`Restarted`,
 };
 
 export function BotMentionButton({
@@ -121,7 +120,7 @@ export function BotMentionButton({
       if (!isAtomCommandInterrupted(response)) {
         const cause = squashAtomCommandFailure(response);
         setError(
-          cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : String(cause),
+          cause instanceof Error ? (thrownErrorMessage(cause, messages) ?? cause.message) : String(cause),
         );
       }
       return;
@@ -141,7 +140,7 @@ export function BotMentionButton({
             <Button
               size="icon-sm"
               variant="ghost"
-              aria-label={gt("Mention a bot")}
+              aria-label={gt`Mention a bot`}
               disabled={!canMention}
               onClick={openDialog}
             />
@@ -205,7 +204,7 @@ export function BotMentionButton({
                   <Input
                     id="bot-mention-search"
                     value={query}
-                    placeholder={gt("Search bots")}
+                    placeholder={gt`Search bots`}
                     onChange={(event) => setQuery(event.target.value)}
                   />
                   {botsQuery.error ? (
@@ -248,7 +247,7 @@ export function BotMentionButton({
                     id="bot-mention-message"
                     rows={3}
                     value={text}
-                    placeholder={gt("What should this bot look into?")}
+                    placeholder={gt`What should this bot look into?`}
                     onChange={(event) => {
                       requestIdRef.current = null;
                       setText(event.target.value);
@@ -274,7 +273,7 @@ export function BotMentionButton({
                 onClick={() => void submit()}
               >
                 <SendIcon />
-                {busy ? gt("Sending…") : gt("Mention bot")}
+                {busy ? gt`Sending…` : gt`Mention bot`}
               </Button>
             )}
           </DialogFooter>

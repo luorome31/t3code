@@ -1,7 +1,16 @@
-import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
 import { DEFAULT_WEBHOOK_PROMPT } from "@t3tools/client-runtime/scheduled-task-webhook";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { EnvironmentId, ScheduledTaskId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { RuntimeMode, ProviderInteractionMode } from "@t3tools/contracts/providerPolicy";
 import {
-  EnvironmentId,
+  isValidIanaTimeZone,
+  parseCronExpression,
+  parseRruleExpression,
+} from "@t3tools/contracts/scheduleExpression";
+import {
+  isWebhookDedupeTemplate,
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MIN_SCHEDULED_TASK_INTERVAL_MS,
   SCHEDULED_TASK_PRECHECK_COMMAND_MAX_CHARS,
@@ -9,107 +18,93 @@ import {
   SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS,
   SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES,
   SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS,
-  isValidIanaTimeZone,
-  isWebhookDedupeTemplate,
-  parseCronExpression,
-  parseRruleExpression,
-  type ProjectId,
-  ScheduledTaskId,
+  scheduledTaskThreadMode,
   type ScheduledTask,
   type ScheduledTaskPrecheck,
   type ScheduledTaskPrecheckInput,
   type ScheduledTaskPrecheckResult,
   type ScheduledTaskSchedule,
   type ScheduledTaskThreadMode,
+  type ScheduledTaskSendMode,
   type ScheduledTaskUpsertSchedule,
-  scheduledTaskThreadMode,
-  type ModelSelection,
-  type RuntimeMode,
-  type ProviderInteractionMode,
-  type ServerSettings,
-  type ThreadId,
-} from "@t3tools/contracts";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+} from "@t3tools/contracts/scheduledTask";
 import {
   parseMaxDeliveryAge,
   parseWebhookFilterDrafts,
+  webhookDedupeDraft,
+  webhookDedupeDraftChanged,
   webhookFilterDrafts,
   webhookFilterDraftsChanged,
+  type WebhookDedupeDraft,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
-import { msg } from "gt-react";
+import { weekdayShortLabel as sharedWeekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
+import type { TimestampFormat } from "@t3tools/contracts/settings";
+import { type M, mSource, getLocale, msg, type Msg } from "gt-react";
 
-import {
-  resolveProjectSettings,
-  type LegacyProjectSettingsFields,
-} from "@t3tools/shared/projectSettings";
-import { getActiveLocale, m, type MessageResolver } from "../../i18n/messages";
-import type { ProviderInstanceEntry } from "../../providerInstances";
+import type { MessageResolver } from "../../i18n/messages";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+import { formatDateTimeTimestamp, formatTimeOfDay } from "../../timestampFormat";
 
 import type { ResolvedSettingsScope } from "./settingsScope";
 
 /** Abbreviated weekday name, 0 = Sunday. */
-export function weekdayShortLabel(day: number, locale: string = getActiveLocale()): string {
-  // 2024-01-07 was a Sunday.
-  return new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(
-    new Date(Date.UTC(2024, 0, 7 + day)),
-  );
+export function weekdayShortLabel(day: number, locale: string = getLocale()): string {
+  return sharedWeekdayShortLabel(day, locale);
 }
-
-const ONCE_FORMATTER = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
 
 export function scheduleLabel(
   schedule: ScheduledTaskSchedule,
+  timestampFormat: TimestampFormat,
   timeZone?: string,
   runAt?: string | null,
-  resolve: MessageResolver = m,
-  locale: string = getActiveLocale(),
+  resolve: MessageResolver = mSource,
+  locale: string = getLocale(),
 ): string {
-  if (schedule.type === "webhook") return resolve(msg("On webhook"));
+  if (schedule.type === "webhook") return resolve(msg`On webhook`);
   if (schedule.type === "once") {
-    return resolve(msg("Once, {time}", { time: ONCE_FORMATTER.format(new Date(schedule.runAt)) }));
+    return resolve(
+      msg`Once, ${{ time: formatDateTimeTimestamp(schedule.runAt, timestampFormat) }}`,
+    );
   }
   if (schedule.type === "interval") {
     const minutes = schedule.everyMs / 60_000;
     return Number.isInteger(minutes)
-      ? resolve(msg("Every {minutes} min", { minutes }))
-      : resolve(msg("Every {seconds} sec", { seconds: Math.round(schedule.everyMs / 1000) }));
+      ? resolve(msg`Every ${{ minutes }} min`)
+      : resolve(msg`Every ${{ seconds: Math.round(schedule.everyMs / 1000) }} sec`);
   }
   if (schedule.type === "cron") {
     const zone = scheduleTimeZoneLabel(schedule.timeZone ?? timeZone, runAt);
     return zone === undefined
-      ? resolve(msg("Cron {expression}", { expression: schedule.expression }))
-      : resolve(msg("Cron {expression} {zone}", { expression: schedule.expression, zone }));
+      ? resolve(msg`Cron ${schedule.expression}`)
+      : resolve(msg`Cron ${schedule.expression} ${zone}`);
   }
   if (schedule.type === "rrule") {
     const zone = scheduleTimeZoneLabel(schedule.timeZone ?? timeZone, runAt);
     return zone === undefined
-      ? resolve(msg("RRULE {expression}", { expression: schedule.expression }))
-      : resolve(msg("RRULE {expression} {zone}", { expression: schedule.expression, zone }));
+      ? resolve(msg`RRULE ${schedule.expression}`)
+      : resolve(msg`RRULE ${schedule.expression} ${zone}`);
   }
-  const weekdays = schedule.weekdays ?? [];
-  const time = schedule.timeOfDay;
+  const weekdays = [...new Set(schedule.weekdays ?? [])]
+    .filter((day) => day >= 0 && day <= 6)
+    .toSorted((a, b) => a - b);
+  const time = formatTimeOfDay(schedule.timeOfDay, timestampFormat);
   const zone = scheduleTimeZoneLabel(timeZone, runAt);
-  if (weekdays.length === 0) {
+  if (weekdays.length === 0 || weekdays.length === 7) {
     return zone === undefined
-      ? resolve(msg("Daily at {time}", { time }))
-      : resolve(msg("Daily at {time} {zone}", { time, zone }));
+      ? resolve(msg`Daily at ${{ time }}`)
+      : resolve(msg`Daily at ${{ time }} ${{ zone }}`);
   }
   if (weekdays.length === 5 && weekdays.every((day) => day >= 1 && day <= 5)) {
     return zone === undefined
-      ? resolve(msg("Weekdays at {time}", { time }))
-      : resolve(msg("Weekdays at {time} {zone}", { time, zone }));
+      ? resolve(msg`Weekdays at ${{ time }}`)
+      : resolve(msg`Weekdays at ${{ time }} ${{ zone }}`);
   }
-  const days = weekdays
-    .map((day) => (day >= 0 && day <= 6 ? weekdayShortLabel(day, locale) : ""))
-    .join(", ");
+  const days = weekdays.map((day) => weekdayShortLabel(day, locale)).join(", ");
   return zone === undefined
-    ? resolve(msg("{days} at {time}", { days, time }))
-    : resolve(msg("{days} at {time} {zone}", { days, time, zone }));
+    ? resolve(msg`${{ days }} at ${{ time }}`)
+    : resolve(msg`${{ days }} at ${{ time }} ${{ zone }}`);
 }
 
 export function matchesScheduledTaskScope(
@@ -126,13 +121,21 @@ export function matchesScheduledTaskScope(
   return true;
 }
 
-export function validateScheduledTasksSearch(raw: Record<string, unknown>) {
+const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
+const decodeScheduledTaskId = Schema.decodeUnknownOption(ScheduledTaskId);
+
+export function validateScheduledTasksSearch(raw: Record<string, unknown>): {
+  environmentId?: EnvironmentId | undefined;
+  taskId?: ScheduledTaskId | undefined;
+} {
+  // A present but invalid key decodes to explicit undefined so the router's search merge cannot
+  // keep the raw value; an absent key stays absent so retainSettingsScope still carries the scope.
   return {
-    ...(typeof raw.environmentId === "string" && raw.environmentId.trim()
-      ? { environmentId: EnvironmentId.make(raw.environmentId) }
+    ...(Object.hasOwn(raw, "environmentId")
+      ? { environmentId: Option.getOrUndefined(decodeEnvironmentId(raw.environmentId)) }
       : {}),
-    ...(typeof raw.taskId === "string" && raw.taskId.trim()
-      ? { taskId: ScheduledTaskId.make(raw.taskId) }
+    ...(Object.hasOwn(raw, "taskId")
+      ? { taskId: Option.getOrUndefined(decodeScheduledTaskId(raw.taskId)) }
       : {}),
   };
 }
@@ -140,7 +143,7 @@ export function validateScheduledTasksSearch(raw: Record<string, unknown>) {
 export type ScheduleMode = "fixed" | "once" | "interval" | "webhook" | "cron" | "rrule";
 export type WorkspaceMode = "root" | "worktree" | "existing_worktree";
 
-export interface DraftState {
+export interface DraftState extends WebhookDedupeDraft {
   readonly editingId: string | null;
   readonly title: string;
   readonly prompt: string;
@@ -158,16 +161,18 @@ export interface DraftState {
   readonly weekdays: ReadonlySet<number>;
   readonly projectId: string;
   readonly threadId: string;
+  /** The thread the form opened with, so a save can tell a cleared destination from an unbound one. */
+  readonly savedThreadId: string;
   readonly threadMode: ScheduledTaskThreadMode;
+  readonly sendMode: ScheduledTaskSendMode;
   readonly workspaceMode: WorkspaceMode;
   readonly baseRef: string;
   readonly startFromOrigin: boolean;
   readonly existingWorktreePath: string;
-  readonly modelKey: string;
+  readonly modelSelection: ModelSelection | null;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
-  /** Retain the source selection's provider options when the picker leaves instanceId:model unchanged. */
-  readonly baseModelSelection: ModelSelection | null;
+  readonly gateScript: string;
   readonly signatureEnabled: boolean;
   readonly signatureHeader: string;
   readonly signatureEncoding: "hex" | "base64";
@@ -175,9 +180,6 @@ export interface DraftState {
   /** Write-only: empty keeps the secret already stored on the server. */
   readonly signatureSecret: string;
   readonly maxDeliveryAgeMinutes: string;
-  readonly replayKey: string;
-  readonly coalesceKey: string;
-  readonly coalesceWindowSeconds: string;
   readonly filters: ReadonlyArray<WebhookFilterDraft>;
   /** The filter rows the form opened with. */
   readonly savedFilters: ReadonlyArray<WebhookFilterDraft>;
@@ -212,15 +214,17 @@ export function emptyScheduledTaskDraft(projectId = ""): DraftState {
     weekdays: new Set([1, 2, 3, 4, 5]),
     projectId,
     threadId: "",
+    savedThreadId: "",
     threadMode: "new_thread",
+    sendMode: "queue",
     workspaceMode: "worktree",
     baseRef: "",
     startFromOrigin: true,
     existingWorktreePath: "",
-    modelKey: "",
+    modelSelection: null,
     runtimeMode: "full-access",
     interactionMode: "default",
-    baseModelSelection: null,
+    gateScript: "",
     signatureEnabled: false,
     ...WEBHOOK_SIGNATURE_DEFAULTS,
     signatureSecret: "",
@@ -282,38 +286,38 @@ export interface ScheduledTaskDraftError {
 }
 
 const timeZoneError = (resolve: MessageResolver): ScheduledTaskDraftError => ({
-  title: resolve(msg("Invalid time zone")),
+  title: resolve(msg`Invalid time zone`),
   description: resolve(
-    msg("Enter an IANA time zone, such as America/New_York, or leave it blank."),
+    msg`Enter an IANA time zone, such as America/New_York, or leave it blank.`,
   ),
 });
 
 export function scheduleDraftErrors(
   draft: DraftState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): Array<ScheduledTaskDraftError> {
   const invalidRunTime = (description: string) => [
-    { title: resolve(msg("Invalid run time")), description },
+    { title: resolve(msg`Invalid run time`), description },
   ];
   if (draft.scheduleMode === "once") {
     const runAt = new Date(draft.runAt);
-    if (Number.isNaN(runAt.getTime())) return invalidRunTime(resolve(msg("Pick a date and time.")));
+    if (Number.isNaN(runAt.getTime())) return invalidRunTime(resolve(msg`Pick a date and time.`));
     // A time skipped by a daylight saving change parses to a different clock time.
     if (toDateTimeLocalValue(runAt) !== draft.runAt)
-      return invalidRunTime(resolve(msg("That time does not exist in your time zone.")));
+      return invalidRunTime(resolve(msg`That time does not exist in your time zone.`));
     return [];
   }
   if (draft.scheduleMode === "fixed" && !draft.timeOfDay)
-    return invalidRunTime(resolve(msg("Pick a time.")));
+    return invalidRunTime(resolve(msg`Pick a time.`));
   if (draft.scheduleMode === "cron") {
     const expression = draft.cronExpression.trim();
-    if (!expression) return invalidRunTime(resolve(msg("Pick a valid schedule.")));
+    if (!expression) return invalidRunTime(resolve(msg`Pick a valid schedule.`));
     if (parseCronExpression(expression) === null)
       return [
         {
-          title: resolve(msg("Invalid cron expression")),
+          title: resolve(msg`Invalid cron expression`),
           description: resolve(
-            msg("Use 5 fields: minute hour day-of-month month day-of-week, such as 0 9 * * 1-5."),
+            msg`Use 5 fields: minute hour day-of-month month day-of-week, such as 0 9 * * 1-5.`,
           ),
         },
       ];
@@ -323,15 +327,13 @@ export function scheduleDraftErrors(
   }
   if (draft.scheduleMode === "rrule") {
     const expression = draft.rruleExpression.trim();
-    if (!expression) return invalidRunTime(resolve(msg("Pick a valid schedule.")));
+    if (!expression) return invalidRunTime(resolve(msg`Pick a valid schedule.`));
     if (parseRruleExpression(expression) === null)
       return [
         {
-          title: resolve(msg("Invalid RRULE expression")),
+          title: resolve(msg`Invalid RRULE expression`),
           description: resolve(
-            msg(
-              "Use FREQ=DAILY|WEEKLY|MONTHLY|YEARLY with INTERVAL, BYMONTH, BYMONTHDAY, BYDAY, BYHOUR, BYMINUTE, or WKST. WEEKLY needs BYDAY.",
-            ),
+            msg`Use FREQ=DAILY|WEEKLY|MONTHLY|YEARLY with INTERVAL, BYMONTH, BYMONTHDAY, BYDAY, BYHOUR, BYMINUTE, or WKST. WEEKLY needs BYDAY.`,
           ),
         },
       ];
@@ -352,8 +354,8 @@ export function scheduleDraftErrors(
     ) {
       return [
         {
-          title: resolve(msg("Invalid interval")),
-          description: resolve(msg("Enter minutes, at least 1.")),
+          title: resolve(msg`Invalid interval`),
+          description: resolve(msg`Enter minutes, at least 1.`),
         },
       ];
     }
@@ -363,51 +365,49 @@ export function scheduleDraftErrors(
   if (parseMaxDeliveryAge(draft.maxDeliveryAgeMinutes) === undefined)
     return [
       {
-        title: resolve(msg("Invalid age limit")),
+        title: resolve(msg`Invalid age limit`),
         description: resolve(
-          msg("Enter whole minutes from 1 to {max}, or leave it blank.", {
-            max: MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
-          }),
+          msg`Enter whole minutes from 1 to ${{ max: MAX_WEBHOOK_DELIVERY_AGE_MINUTES }}, or leave it blank.`,
         ),
       },
     ];
   const errors: Array<{ title: string; description: string }> = [];
   for (const [description, value] of [
-    [msg("Duplicate request key must contain a valid request placeholder."), draft.replayKey],
-    [msg("Coalesce key must contain a valid request placeholder."), draft.coalesceKey],
+    [msg`Duplicate request key must contain a valid request placeholder.`, draft.replayKey],
+    [msg`Coalesce key must contain a valid request placeholder.`, draft.coalesceKey],
   ] as const) {
     if (value.trim() && !isWebhookDedupeTemplate(value.trim()))
       errors.push({
-        title: resolve(msg("Invalid webhook settings")),
+        title: resolve(msg`Invalid webhook settings`),
         description: resolve(description),
       });
   }
   const window = draft.coalesceWindowSeconds.trim();
   if (window && (!Number.isInteger(Number(window)) || Number(window) < 10 || Number(window) > 3600))
     errors.push({
-      title: resolve(msg("Invalid webhook settings")),
-      description: resolve(msg("Coalesce window must be whole seconds from 10 to 3600.")),
+      title: resolve(msg`Invalid webhook settings`),
+      description: resolve(msg`Coalesce window must be whole seconds from 10 to 3600.`),
     });
   return errors;
 }
 
 export function precheckDraftErrors(
   draft: DraftState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): Array<ScheduledTaskDraftError> {
   if (!draft.precheckEnabled) return [];
   const errors: Array<ScheduledTaskDraftError> = [];
   const command = draft.precheckCommand.trim();
   if (command.length === 0) {
     errors.push({
-      title: resolve(msg("Precheck is incomplete")),
-      description: resolve(msg("Enter a command to run before each run, or turn precheck off.")),
+      title: resolve(msg`Precheck is incomplete`),
+      description: resolve(msg`Enter a command to run before each run, or turn precheck off.`),
     });
   } else if (command.length > SCHEDULED_TASK_PRECHECK_COMMAND_MAX_CHARS) {
     errors.push({
-      title: resolve(msg("Invalid precheck command")),
+      title: resolve(msg`Invalid precheck command`),
       description: resolve(
-        msg("Use at most {max} characters.", { max: SCHEDULED_TASK_PRECHECK_COMMAND_MAX_CHARS }),
+        msg`Use at most ${SCHEDULED_TASK_PRECHECK_COMMAND_MAX_CHARS} characters.`,
       ),
     });
   }
@@ -421,12 +421,9 @@ export function precheckDraftErrors(
       timeout > SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS
     ) {
       errors.push({
-        title: resolve(msg("Invalid precheck timeout")),
+        title: resolve(msg`Invalid precheck timeout`),
         description: resolve(
-          msg("Enter whole milliseconds from {min} to {max}, or leave blank.", {
-            min: SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS,
-            max: SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS,
-          }),
+          msg`Enter whole milliseconds from ${SCHEDULED_TASK_PRECHECK_MIN_TIMEOUT_MS} to ${SCHEDULED_TASK_PRECHECK_MAX_TIMEOUT_MS}, or leave blank.`,
         ),
       });
     }
@@ -441,12 +438,9 @@ export function precheckDraftErrors(
       output > SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES
     ) {
       errors.push({
-        title: resolve(msg("Invalid precheck output limit")),
+        title: resolve(msg`Invalid precheck output limit`),
         description: resolve(
-          msg("Enter whole bytes from {min} to {max}, or leave blank.", {
-            min: SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES,
-            max: SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES,
-          }),
+          msg`Enter whole bytes from ${SCHEDULED_TASK_PRECHECK_MIN_OUTPUT_BYTES} to ${SCHEDULED_TASK_PRECHECK_MAX_OUTPUT_BYTES}, or leave blank.`,
         ),
       });
     }
@@ -489,39 +483,35 @@ export function precheckInputPatch(
 
 export function precheckConfigSummary(
   precheck: ScheduledTaskPrecheck,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return resolve(
-    msg("Precheck: {command} · timeout {timeoutMs} ms · max output {maxOutputBytes} bytes", {
-      command: precheck.command,
-      timeoutMs: precheck.timeoutMs,
-      maxOutputBytes: precheck.maxOutputBytes,
-    }),
+    msg`Precheck: ${precheck.command} · timeout ${precheck.timeoutMs} ms · max output ${precheck.maxOutputBytes} bytes`,
   );
 }
 
 export function precheckResultLabel(
   result: Pick<ScheduledTaskPrecheckResult, "status" | "exitCode">,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
-  if (result.status === "succeeded") return resolve(msg("Precheck passed"));
+  if (result.status === "succeeded") return resolve(msg`Precheck passed`);
   if (result.status === "skipped") {
     return result.exitCode === null
-      ? resolve(msg("Precheck skipped"))
-      : resolve(msg("Precheck skipped (exit {code})", { code: result.exitCode }));
+      ? resolve(msg`Precheck skipped`)
+      : resolve(msg`Precheck skipped (exit ${result.exitCode})`);
   }
-  return resolve(msg("Precheck failed"));
+  return resolve(msg`Precheck failed`);
 }
 
-const WEBHOOK_DELIVERY_LABELS: Record<string, string> = {
-  dispatch_failed: msg("Run failed"),
-  duplicate: msg("Duplicate", { $context: "webhook delivery outcome" }),
-  coalesced: msg("Coalesced"),
-  filtered: msg("Filtered", { $context: "webhook delivery outcome" }),
-  rejected_signature: msg("Bad signature"),
-  disabled: msg("Task paused"),
-  rate_limited: msg("Rate limited"),
-  expired: msg("Too old"),
+const WEBHOOK_DELIVERY_LABELS: Record<string, string | Msg> = {
+  dispatch_failed: msg`Run failed`,
+  duplicate: msg({ context: "webhook delivery outcome" })`Duplicate`,
+  coalesced: msg`Coalesced`,
+  filtered: msg({ context: "webhook delivery outcome" })`Filtered`,
+  rejected_signature: msg`Bad signature`,
+  disabled: msg`Task paused`,
+  rate_limited: msg`Rate limited`,
+  expired: msg`Too old`,
 };
 
 export function webhookDeliveryLabel(
@@ -529,19 +519,23 @@ export function webhookDeliveryLabel(
     readonly outcome: string;
     readonly pendingWindow?: boolean | undefined;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ) {
   if (delivery.outcome === "accepted") {
     return delivery.pendingWindow
-      ? resolve(msg("Opened window"))
-      : resolve(msg("Ran", { $context: "webhook delivery outcome" }));
+      ? resolve(msg`Opened window`)
+      : resolve(msg({ context: "webhook delivery outcome" })`Ran`);
   }
   const label = WEBHOOK_DELIVERY_LABELS[delivery.outcome];
   return label ? resolve(label) : delivery.outcome.replaceAll("_", " ");
 }
 
-export function scheduleFromDraft(draft: DraftState): ScheduledTaskUpsertSchedule | null {
-  if (scheduleDraftErrors(draft).length > 0) return null;
+export function scheduleFromDraft(
+  draft: DraftState,
+  m: M = mSource,
+  sendWebhookSettings = false,
+): ScheduledTaskUpsertSchedule | null {
+  if (scheduleDraftErrors(draft, m).length > 0) return null;
   if (draft.scheduleMode === "once") {
     const saved = draft.savedRunAt ? new Date(draft.savedRunAt) : null;
     if (saved !== null && toDateTimeLocalValue(saved) === draft.runAt)
@@ -568,8 +562,10 @@ export function scheduleFromDraft(draft: DraftState): ScheduledTaskUpsertSchedul
       ? Number(draft.coalesceWindowSeconds)
       : undefined;
     if (maxDeliveryAgeMinutes === undefined) return null;
-    const parsedFilters = parseWebhookFilterDrafts(draft.filters);
-    if (!("filters" in parsedFilters)) return null;
+    const sendFilters =
+      sendWebhookSettings || webhookFilterDraftsChanged(draft.savedFilters, draft.filters);
+    const parsedFilters = sendFilters ? parseWebhookFilterDrafts(draft.filters) : null;
+    if (parsedFilters !== null && !("filters" in parsedFilters)) return null;
     const secret = draft.signatureSecret.trim();
     return {
       type: "webhook",
@@ -582,7 +578,7 @@ export function scheduleFromDraft(draft: DraftState): ScheduledTaskUpsertSchedul
           }
         : null,
       maxDeliveryAgeMinutes,
-      ...(replayKey || coalesceKey || coalesceWindowSeconds !== undefined
+      ...(sendWebhookSettings || webhookDedupeDraftChanged(draft)
         ? {
             dedupe: {
               ...(replayKey ? { replayKey } : {}),
@@ -590,11 +586,9 @@ export function scheduleFromDraft(draft: DraftState): ScheduledTaskUpsertSchedul
               ...(coalesceWindowSeconds === undefined ? {} : { coalesceWindowSeconds }),
             },
           }
-        : { dedupe: {} }),
-      // Only edited filters are sent; the server keeps the stored ones otherwise.
-      ...(webhookFilterDraftsChanged(draft.savedFilters, draft.filters)
-        ? { filters: parsedFilters.filters }
         : {}),
+      // Only edited filters are sent; the server keeps the stored ones otherwise.
+      ...(parsedFilters !== null ? { filters: parsedFilters.filters } : {}),
     };
   }
   if (draft.scheduleMode === "cron") {
@@ -627,6 +621,15 @@ export function scheduleFromDraft(draft: DraftState): ScheduledTaskUpsertSchedul
   };
 }
 
+function workspaceDraft(strategy: ScheduledTask["workspaceStrategy"]) {
+  return {
+    workspaceMode: strategy.type,
+    baseRef: strategy.type === "worktree" ? strategy.baseRef : "",
+    startFromOrigin: strategy.type === "worktree" ? (strategy.startFromOrigin ?? false) : true,
+    existingWorktreePath: strategy.type === "existing_worktree" ? strategy.worktreePath : "",
+  } satisfies Partial<DraftState>;
+}
+
 export function taskToDraft(task: ScheduledTask): DraftState {
   const schedule = task.schedule;
   const filters = webhookFilterDrafts(schedule.type === "webhook" ? schedule.filters : undefined);
@@ -657,21 +660,14 @@ export function taskToDraft(task: ScheduledTask): DraftState {
     weekdays,
     projectId: task.projectId,
     threadId: task.threadId ?? "",
+    savedThreadId: task.threadId ?? "",
     threadMode: scheduledTaskThreadMode(task),
-    workspaceMode: task.workspaceStrategy.type,
-    baseRef: task.workspaceStrategy.type === "worktree" ? task.workspaceStrategy.baseRef : "",
-    startFromOrigin:
-      task.workspaceStrategy.type === "worktree"
-        ? (task.workspaceStrategy.startFromOrigin ?? false)
-        : true,
-    existingWorktreePath:
-      task.workspaceStrategy.type === "existing_worktree"
-        ? task.workspaceStrategy.worktreePath
-        : "",
-    modelKey: `${task.modelSelection.instanceId}:${task.modelSelection.model}`,
+    sendMode: task.sendMode,
+    ...workspaceDraft(task.workspaceStrategy),
+    modelSelection: task.modelSelection,
     runtimeMode: task.runtimeMode,
     interactionMode: task.interactionMode,
-    baseModelSelection: task.modelSelection,
+    gateScript: task.gateScript ?? "",
     ...(schedule.type === "webhook" && schedule.signature !== null
       ? {
           signatureEnabled: true,
@@ -681,12 +677,7 @@ export function taskToDraft(task: ScheduledTask): DraftState {
         }
       : { signatureEnabled: false, ...WEBHOOK_SIGNATURE_DEFAULTS }),
     signatureSecret: "",
-    replayKey: schedule.type === "webhook" ? (schedule.dedupe?.replayKey ?? "") : "",
-    coalesceKey: schedule.type === "webhook" ? (schedule.dedupe?.coalesceKey ?? "") : "",
-    coalesceWindowSeconds:
-      schedule.type === "webhook" && schedule.dedupe?.coalesceWindowSeconds !== undefined
-        ? String(schedule.dedupe.coalesceWindowSeconds)
-        : "",
+    ...webhookDedupeDraft(schedule.type === "webhook" ? schedule.dedupe : undefined),
     maxDeliveryAgeMinutes:
       schedule.type === "webhook" && schedule.maxDeliveryAgeMinutes != null
         ? String(schedule.maxDeliveryAgeMinutes)
@@ -698,18 +689,6 @@ export function taskToDraft(task: ScheduledTask): DraftState {
     precheckTimeoutMs: task.precheck === undefined ? "" : String(task.precheck.timeoutMs),
     precheckMaxOutputBytes: task.precheck === undefined ? "" : String(task.precheck.maxOutputBytes),
     savedPrecheck: task.precheck ?? null,
-  };
-}
-
-export function moveDraftToThread(
-  draft: DraftState,
-  thread: { readonly id: ThreadId; readonly projectId: ProjectId },
-): DraftState {
-  return {
-    ...draft,
-    threadId: thread.id,
-    projectId: thread.projectId,
-    threadMode: draft.threadMode === "new_thread" ? "continue" : draft.threadMode,
   };
 }
 
@@ -725,65 +704,23 @@ export function unbindDraftFromThread(draft: DraftState): DraftState {
   };
 }
 
-export function changeDraftProject(draft: DraftState, projectId: string): DraftState {
+/** Back in the task's own project, its saved thread and workspace return; a read-only picker can't offer them. */
+export function changeDraftProject(
+  draft: DraftState,
+  projectId: string,
+  saved: Pick<ScheduledTask, "projectId" | "threadId" | "workspaceStrategy"> | null = null,
+): DraftState {
   if (projectId === draft.projectId) return draft;
-  return { ...unbindDraftFromThread(draft), projectId };
-}
-
-/** Threads a task can move to. The current one is left out; the picker always shows it. */
-export function scheduledTaskDestinationThreads(
-  threads: ReadonlyArray<EnvironmentThreadShell>,
-  target: {
-    readonly environmentId: EnvironmentId;
-    readonly projectId: string;
-    readonly currentThreadId: ThreadId | null;
-    readonly query: string;
-  },
-): ReadonlyArray<EnvironmentThreadShell> {
-  const search = target.query.trim().toLocaleLowerCase();
-  return filterSearchableThreads(threads)
-    .filter(
-      (thread) =>
-        thread.environmentId === target.environmentId &&
-        thread.projectId === target.projectId &&
-        thread.id !== target.currentThreadId &&
-        thread.title.toLocaleLowerCase().includes(search),
-    )
-    .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt));
-}
-
-export function scheduledTaskDefaultModel(
-  settings: ServerSettings,
-  project: (LegacyProjectSettingsFields & { readonly id: ProjectId }) | null,
-  entries: readonly ProviderInstanceEntry[],
-): ModelSelection | null {
-  const available = entries.filter(
-    (entry) =>
-      entry.enabled &&
-      entry.installed &&
-      entry.isAvailable &&
-      entry.snapshot.auth.status !== "unauthenticated",
-  );
-  const configured = resolveProjectSettings(settings, project?.id ?? null, project).settings
-    .defaultModelSelection;
-  for (const selection of [configured, settings.defaultModelSelection]) {
-    if (
-      selection &&
-      available.some(
-        (entry) =>
-          entry.instanceId === selection.instanceId &&
-          entry.models.find((model) => model.slug === selection.model)?.isLegacy !== true,
-      )
-    )
-      return selection;
+  if (saved && projectId === saved.projectId) {
+    const restored = {
+      ...draft,
+      ...workspaceDraft(saved.workspaceStrategy),
+      projectId,
+      threadId: saved.threadId ?? "",
+    };
+    return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
-  const models = available.flatMap((entry) =>
-    entry.models
-      .filter((model) => !model.isLegacy)
-      .map((model) => ({ instanceId: entry.instanceId, model })),
-  );
-  const fallback = models.find(({ model }) => model.isDefault) ?? models[0];
-  return fallback ? { instanceId: fallback.instanceId, model: fallback.model.slug } : null;
+  return { ...unbindDraftFromThread(draft), projectId, baseRef: "", existingWorktreePath: "" };
 }
 
 /**
@@ -806,4 +743,23 @@ export function defaultScheduledTaskProjectId<
       (scopedToProject ? scopedProjects[0] : undefined)
     )?.id ?? ""
   );
+}
+
+/** formatRelativeTimeLabel handles only the past; upcoming runs need future labels. */
+export function scheduledRelativeLabel(
+  value: string | null,
+  nowMs: number,
+  resolve: MessageResolver = mSource,
+): string {
+  if (!value) return resolve(msg`Not scheduled`);
+  const diffMs = new Date(value).getTime() - nowMs;
+  if (diffMs <= 0) {
+    return formatRelativeTimeLabel(value, resolve, nowMs) || resolve(msg`Not scheduled`);
+  }
+  const minutes = Math.ceil(diffMs / 60_000);
+  if (minutes < 2) return resolve(msg`in under a minute`);
+  if (minutes < 60) return resolve(msg`in ${{ minutes }}m`);
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return resolve(msg`in ${{ hours }}h`);
+  return resolve(msg`in ${{ days: Math.round(hours / 24) }}d`);
 }

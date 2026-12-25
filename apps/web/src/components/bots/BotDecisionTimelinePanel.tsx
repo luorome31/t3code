@@ -5,7 +5,7 @@ import {
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { BotId, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { msg, T, useGT, useLocale, useMessages } from "gt-react";
+import { msg, T, useGT, useLocale, useMessages, type Msg } from "gt-react";
 import {
   ArrowRightLeftIcon,
   ArrowUpRightIcon,
@@ -24,19 +24,19 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 
 type TimelineFilter = "all" | "decisions" | "files" | "handoffs";
 
-const REVISION_SOURCE_LABELS: Record<string, string> = {
-  agent: msg("Bot", { $context: "bot revision source" }),
-  bot: msg("Bot", { $context: "bot revision source" }),
-  upkeep: msg("Upkeep", { $context: "bot revision source" }),
-  user: msg("You", { $context: "bot revision source" }),
-  import: msg("Import", { $context: "bot revision source" }),
-  template: msg("Template", { $context: "bot revision source" }),
+const REVISION_SOURCE_LABELS: Record<string, string | Msg> = {
+  agent: msg({ context: "bot revision source" })`Bot`,
+  bot: msg({ context: "bot revision source" })`Bot`,
+  upkeep: msg({ context: "bot revision source" })`Upkeep`,
+  user: msg({ context: "bot revision source" })`You`,
+  import: msg({ context: "bot revision source" })`Import`,
+  template: msg({ context: "bot revision source" })`Template`,
 };
 
-const HANDOFF_STATUS_LABELS: Record<string, string> = {
-  delivered: msg("Delivered", { $context: "bot handoff status" }),
-  queued: msg("Queued", { $context: "bot handoff status" }),
-  failed: msg("Failed", { $context: "bot handoff status" }),
+const HANDOFF_STATUS_LABELS: Record<string, string | Msg> = {
+  delivered: msg({ context: "bot handoff status" })`Delivered`,
+  queued: msg({ context: "bot handoff status" })`Queued`,
+  failed: msg({ context: "bot handoff status" })`Failed`,
 };
 
 function matchesFilter(entry: BotDecisionTimelineEntry, filter: TimelineFilter): boolean {
@@ -99,8 +99,8 @@ export function BotDecisionTimelinePanel({
   });
 
   const formatParticipant = (label: string) => {
-    if (label === "user") return gt("You");
-    if (label === "bot") return gt("Bot");
+    if (label === "user") return gt`You`;
+    if (label === "bot") return gt`Bot`;
     return label;
   };
 
@@ -138,7 +138,7 @@ export function BotDecisionTimelinePanel({
           </p>
         </div>
         <ToggleGroup
-          aria-label={gt("Filter decisions and memory log")}
+          aria-label={gt`Filter decisions and memory log`}
           value={[filter]}
           onValueChange={(values) => {
             const next = values[0];
@@ -196,7 +196,7 @@ export function BotDecisionTimelinePanel({
                         variant={entry.answeredRuntimeRequest ? "success" : "secondary"}
                         size="sm"
                       >
-                        {entry.answeredRuntimeRequest ? gt("Approved / Answered") : gt("Reply")}
+                        {entry.answeredRuntimeRequest ? gt`Approved / Answered` : gt`Reply`}
                       </Badge>
                     </div>
                     <div className="flex items-center gap-2">
@@ -206,7 +206,7 @@ export function BotDecisionTimelinePanel({
                   </div>
                   {entry.prompt ? (
                     <p className="text-xs text-muted-foreground">
-                      {gt("Prompt: {prompt}", { prompt: entry.prompt })}
+                      {gt`Prompt: ${entry.prompt}`}
                     </p>
                   ) : null}
                   <p className="text-sm text-foreground">{entry.replyText}</p>
@@ -229,8 +229,8 @@ export function BotDecisionTimelinePanel({
                     )}
                     <span className="text-sm font-medium">
                       {entry.kind === "memory"
-                        ? gt("MEMORY.md · Revision #{revision}", { revision: entry.revision })
-                        : gt("SOUL.md · Revision #{revision}", { revision: entry.revision })}
+                        ? gt`MEMORY.md · Revision #${entry.revision}`
+                        : gt`SOUL.md · Revision #${entry.revision}`}
                     </span>
                     <Badge variant="outline" size="sm">
                       {sourceLabel ? messages(sourceLabel) : entry.source}
@@ -255,10 +255,7 @@ export function BotDecisionTimelinePanel({
                     <ArrowRightLeftIcon className="size-3.5 shrink-0 text-muted-foreground" />
                     <span className="truncate text-sm font-medium">{entry.itemTitle}</span>
                     <span className="text-xs text-muted-foreground">
-                      {gt("{from} → {to}", {
-                        from: formatParticipant(entry.fromLabel),
-                        to: formatParticipant(entry.toLabel),
-                      })}
+                      {gt`${formatParticipant(entry.fromLabel)} → ${formatParticipant(entry.toLabel)}`}
                     </span>
                     {entry.status ? (
                       <Badge

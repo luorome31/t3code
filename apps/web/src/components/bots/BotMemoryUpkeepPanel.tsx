@@ -59,13 +59,11 @@ function proposalIssueText(
 ): string {
   switch (issue) {
     case "empty":
-      return gt("The memory proposal cannot be empty.");
+      return gt`The memory proposal cannot be empty.`;
     case "too_long":
-      return gt("The memory proposal exceeds {limit} characters.", {
-        limit: BOT_MEMORY_MAX_CHARS.toLocaleString(),
-      });
+      return gt`The memory proposal exceeds ${BOT_MEMORY_MAX_CHARS.toLocaleString()} characters.`;
     case "has_nul":
-      return gt("The memory proposal contains unsupported characters.");
+      return gt`The memory proposal contains unsupported characters.`;
     default:
       return "";
   }
@@ -152,9 +150,7 @@ export function BotMemoryUpkeepPanel({
   const describeFailure = (cause: unknown) => {
     if (isBotRevisionConflictError(cause)) {
       setConflict(true);
-      return gt(
-        "memory.md changed since you loaded it. Reload the latest memory before applying again.",
-      );
+      return gt`memory.md changed since you loaded it. Reload the latest memory before applying again.`;
     }
     return botActionErrorText(cause);
   };
@@ -211,9 +207,7 @@ export function BotMemoryUpkeepPanel({
     ) {
       return;
     }
-    const message = `${gt("Apply this memory proposal?")}\n${gt(
-      "memory.md will be rewritten and soul.md will not change.",
-    )}`;
+    const message = `${gt`Apply this memory proposal?`}\n${gt`memory.md will be rewritten and soul.md will not change.`}`;
     const confirmed = (await requestConfirmDialog(message)) ?? window.confirm(message);
     if (!confirmed) return;
     const clientRequestId = applyRequestId.current ?? randomUUID();
@@ -251,9 +245,7 @@ export function BotMemoryUpkeepPanel({
   const undo = async () => {
     if (busy || conflict || !canUndo || !canUndoRevision || memory === null) return;
     if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
-    const message = `${gt("Undo the last memory upkeep?")}\n${gt(
-      "memory.md will be restored from the previous revision.",
-    )}`;
+    const message = `${gt`Undo the last memory upkeep?`}\n${gt`memory.md will be restored from the previous revision.`}`;
     const confirmed = (await requestConfirmDialog(message)) ?? window.confirm(message);
     if (!confirmed) return;
     setBusy("undo");
@@ -293,7 +285,7 @@ export function BotMemoryUpkeepPanel({
           onClick={() => void runCheck()}
         >
           <PlayIcon />
-          {busy === "run" ? gt("Checking…") : gt("Run check")}
+          {busy === "run" ? gt`Checking…` : gt`Run check`}
         </Button>
       </div>
       {upkeepQuery.error ? (
@@ -313,7 +305,7 @@ export function BotMemoryUpkeepPanel({
             view={view}
             onEdited={() => setConfigNotice(null)}
             onSaved={() => {
-              setConfigNotice(gt("Memory upkeep settings saved."));
+              setConfigNotice(gt`Memory upkeep settings saved.`);
               upkeepQuery.refresh();
             }}
           />
@@ -325,23 +317,17 @@ export function BotMemoryUpkeepPanel({
                 </Badge>
                 {lastRun.at ? (
                   <span>
-                    {gt("Last run {time}", {
-                      time: dateFormat.format(new Date(lastRun.at)),
-                    })}
+                    {gt`Last run ${dateFormat.format(new Date(lastRun.at))}`}
                   </span>
                 ) : null}
                 {view.status.lastAppliedRevision !== undefined ? (
                   <span>
-                    {gt("Last applied revision {revision}", {
-                      revision: view.status.lastAppliedRevision,
-                    })}
+                    {gt`Last applied revision ${view.status.lastAppliedRevision}`}
                   </span>
                 ) : null}
                 {view.nextRunAt ? (
                   <span>
-                    {gt("Next run {time}", {
-                      time: dateFormat.format(new Date(view.nextRunAt)),
-                    })}
+                    {gt`Next run ${dateFormat.format(new Date(view.nextRunAt))}`}
                   </span>
                 ) : null}
               </>
@@ -369,12 +355,12 @@ export function BotMemoryUpkeepPanel({
             </Badge>
             <span>
               {runResult.reason === "proposal_required"
-                ? gt("A memory proposal is needed.")
+                ? gt`A memory proposal is needed.`
                 : runResult.reason === "no_new_conversations"
-                  ? gt("No new conversations to summarize.")
+                  ? gt`No new conversations to summarize.`
                   : runResult.applied
-                    ? gt("Memory proposal applied.")
-                    : gt("No changes were applied.")}
+                    ? gt`Memory proposal applied.`
+                    : gt`No changes were applied.`}
             </span>
           </div>
           {runReasonCode ? (
@@ -394,10 +380,10 @@ export function BotMemoryUpkeepPanel({
             </h4>
             <p className="text-xs text-muted-foreground">
               {memory
-                ? gt("Current memory is revision {revision}.", { revision: memory.revision })
+                ? gt`Current memory is revision ${memory.revision}.`
                 : memoryQuery.error
                   ? null
-                  : gt("Loading current memory…")}
+                  : gt`Loading current memory…`}
             </p>
           </div>
           <Button
@@ -430,7 +416,7 @@ export function BotMemoryUpkeepPanel({
           </div>
         ) : null}
         <BotFormField
-          label={gt("Proposed memory.md")}
+          label={gt`Proposed memory.md`}
           htmlFor="bot-upkeep-proposal"
           hint={`${proposalCount.toLocaleString()} / ${BOT_MEMORY_MAX_CHARS.toLocaleString()}`}
         >
@@ -438,7 +424,7 @@ export function BotMemoryUpkeepPanel({
             id="bot-upkeep-proposal"
             rows={6}
             readOnly={!canApply}
-            placeholder={gt("Paste or write the proposed memory.md content…")}
+            placeholder={gt`Paste or write the proposed memory.md content…`}
             value={proposal}
             onChange={(event) => {
               applyRequestId.current = null;
@@ -471,7 +457,7 @@ export function BotMemoryUpkeepPanel({
             disabled={busy !== null || conflict || !canUndo || !canUndoRevision}
             onClick={() => void undo()}
           >
-            {busy === "undo" ? gt("Undoing…") : gt("Undo last upkeep")}
+            {busy === "undo" ? gt`Undoing…` : gt`Undo last upkeep`}
           </Button>
           <Button
             size="sm"
@@ -485,7 +471,7 @@ export function BotMemoryUpkeepPanel({
             }
             onClick={() => void applyProposal()}
           >
-            {busy === "apply" ? gt("Applying…") : gt("Apply proposal")}
+            {busy === "apply" ? gt`Applying…` : gt`Apply proposal`}
           </Button>
         </div>
       </div>
@@ -497,11 +483,9 @@ export function BotMemoryUpkeepPanel({
             </Badge>
             <span>
               {applyResult.applied && applyResult.memory
-                ? gt("Memory updated to revision {revision}.", {
-                    revision: applyResult.memory.revision,
-                  })
+                ? gt`Memory updated to revision ${applyResult.memory.revision}.`
                 : applyResult.status === "succeeded"
-                  ? gt("No changes were applied.")
+                  ? gt`No changes were applied.`
                   : ""}
             </span>
           </div>
@@ -521,10 +505,7 @@ export function BotMemoryUpkeepPanel({
               <T>Memory restored</T>
             </Badge>
             <span>
-              {gt("Restored revision {from} as revision {to}.", {
-                from: undoResult.restoredFromRevision,
-                to: undoResult.memory.revision,
-              })}
+              {gt`Restored revision ${undoResult.restoredFromRevision} as revision ${undoResult.memory.revision}.`}
             </span>
           </p>
         </div>
@@ -572,7 +553,7 @@ export function BotMemoryUpkeepPanel({
                 className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 px-2.5 py-1.5 text-xs"
               >
                 <span className="font-medium">
-                  {gt("Revision {revision}", { revision: revision.revision })}
+                  {gt`Revision ${revision.revision}`}
                 </span>
                 <span className="text-muted-foreground">
                   {messages(BOT_HOME_FILE_REVISION_SOURCE_LABELS[revision.source])} ·{" "}
@@ -641,13 +622,10 @@ function BotUpkeepConfigForm({
 
   const scheduleSummary =
     !draft.enabled || draft.frequency === "off"
-      ? gt("Memory upkeep is off.")
+      ? gt`Memory upkeep is off.`
       : draft.frequency === "daily"
-        ? gt("Runs daily at {time}.", { time: formatBotHour(draft.hour) })
-        : gt("Runs every {weekday} at {time}.", {
-            weekday: weekdayShortLabel(draft.weekday, locale),
-            time: formatBotHour(draft.hour),
-          });
+        ? gt`Runs daily at ${formatBotHour(draft.hour)}.`
+        : gt`Runs every ${weekdayShortLabel(draft.weekday, locale)} at ${formatBotHour(draft.hour)}.`;
 
   return (
     <div className="space-y-3">
@@ -661,14 +639,14 @@ function BotUpkeepConfigForm({
         <Switch
           checked={draft.enabled}
           disabled={saving || !canSet}
-          aria-label={gt("Enable memory upkeep")}
+          aria-label={gt`Enable memory upkeep`}
           onCheckedChange={(checked) =>
             setDraft((current) => ({ ...current, enabled: checked === true }))
           }
         />
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
-        <BotFormField label={gt("Frequency")} htmlFor="bot-upkeep-frequency">
+        <BotFormField label={gt`Frequency`} htmlFor="bot-upkeep-frequency">
           <Select
             value={draft.frequency}
             disabled={saving || !canSet}
@@ -691,7 +669,7 @@ function BotUpkeepConfigForm({
             </SelectPopup>
           </Select>
         </BotFormField>
-        <BotFormField label={gt("Hour")} htmlFor="bot-upkeep-hour">
+        <BotFormField label={gt`Hour`} htmlFor="bot-upkeep-hour">
           <Select
             value={String(draft.hour)}
             disabled={saving || !canSet}
@@ -710,7 +688,7 @@ function BotUpkeepConfigForm({
           </Select>
         </BotFormField>
         {draft.frequency === "weekly" ? (
-          <BotFormField label={gt("Weekday")} htmlFor="bot-upkeep-weekday">
+          <BotFormField label={gt`Weekday`} htmlFor="bot-upkeep-weekday">
             <Select
               value={String(draft.weekday)}
               disabled={saving || !canSet}
@@ -743,7 +721,7 @@ function BotUpkeepConfigForm({
           disabled={saving || !canSet || issue !== null || !changed}
           onClick={() => void save()}
         >
-          {saving ? gt("Saving…") : gt("Save")}
+          {saving ? gt`Saving…` : gt`Save`}
         </Button>
       </div>
       {error ? (

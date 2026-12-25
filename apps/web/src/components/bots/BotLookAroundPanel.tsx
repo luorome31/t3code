@@ -18,7 +18,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { ScheduledRelativeLabel } from "../settings/ScheduledTasksSettings";
+import { ScheduledRelativeLabel } from "../settings/ScheduledRelativeLabel";
 import { weekdayShortLabel } from "../settings/scheduledTasksSettings.logic";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -50,15 +50,15 @@ const INTERVAL_HOURS = Array.from({ length: 12 }, (_, index) => index + 1);
 function lookAroundIssueText(issue: BotLookAroundDraftIssue, gt: ReturnType<typeof useGT>): string {
   switch (issue) {
     case "no_weekdays":
-      return gt("Pick at least one weekday.");
+      return gt`Pick at least one weekday.`;
     case "end_before_start":
-      return gt("End time must be at or after the start time.");
+      return gt`End time must be at or after the start time.`;
     case "invalid_hour":
-      return gt("Pick a valid start and end hour.");
+      return gt`Pick a valid start and end hour.`;
     case "invalid_interval":
-      return gt("Pick an interval between 1 and 12 hours.");
+      return gt`Pick an interval between 1 and 12 hours.`;
     case "invalid_weekday":
-      return gt("Pick valid weekdays.");
+      return gt`Pick valid weekdays.`;
   }
 }
 
@@ -136,7 +136,7 @@ export function BotLookAroundPanel({
           onClick={() => void runNow()}
         >
           <PlayIcon />
-          {running ? gt("Running…") : gt("Run now")}
+          {running ? gt`Running…` : gt`Run now`}
         </Button>
       </div>
       {lookAroundQuery.error ? (
@@ -156,7 +156,7 @@ export function BotLookAroundPanel({
             view={view}
             onEdited={() => setConfigNotice(null)}
             onSaved={() => {
-              setConfigNotice(gt("Look around settings saved."));
+              setConfigNotice(gt`Look around settings saved.`);
               lookAroundQuery.refresh();
             }}
           />
@@ -168,12 +168,12 @@ export function BotLookAroundPanel({
                 </Badge>
                 {lastRun.at ? (
                   <span>
-                    {gt("Last run {time}", { time: dateFormat.format(new Date(lastRun.at)) })}
+                    {gt`Last run ${dateFormat.format(new Date(lastRun.at))}`}
                   </span>
                 ) : null}
                 {view.status.lastSuggestionCount !== undefined ? (
                   <span>
-                    {gt("{count} suggestions", { count: view.status.lastSuggestionCount })}
+                    {gt`${view.status.lastSuggestionCount} suggestions`}
                   </span>
                 ) : null}
                 {view.nextRunAt ? (
@@ -207,12 +207,10 @@ export function BotLookAroundPanel({
             {runResult.status === "succeeded" ? (
               <span>
                 {runResult.suggestionIds.length === 0
-                  ? gt("No new suggestions.")
+                  ? gt`No new suggestions.`
                   : runResult.suggestionIds.length === 1
-                    ? gt("1 suggestion created.")
-                    : gt("{count} suggestions created.", {
-                        count: runResult.suggestionIds.length,
-                      })}
+                    ? gt`1 suggestion created.`
+                    : gt`${runResult.suggestionIds.length} suggestions created.`}
               </span>
             ) : null}
           </div>
@@ -300,7 +298,7 @@ function BotLookAroundConfigForm({
         <Switch
           checked={draft.enabled}
           disabled={saving || !canSet}
-          aria-label={gt("Enable look around")}
+          aria-label={gt`Enable look around`}
           onCheckedChange={(checked) =>
             setDraft((current) => ({ ...current, enabled: checked === true }))
           }
@@ -314,7 +312,7 @@ function BotLookAroundConfigForm({
           multiple
           variant="outline"
           size="sm"
-          aria-label={gt("Look around weekdays")}
+          aria-label={gt`Look around weekdays`}
           value={draft.weekdays.map(String)}
           disabled={saving || !canSet}
           onValueChange={(values) => {
@@ -333,7 +331,7 @@ function BotLookAroundConfigForm({
         </ToggleGroup>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
-        <BotFormField label={gt("From")} htmlFor="bot-look-around-start">
+        <BotFormField label={gt`From`} htmlFor="bot-look-around-start">
           <Select
             value={String(draft.startHour)}
             disabled={saving || !canSet}
@@ -353,7 +351,7 @@ function BotLookAroundConfigForm({
             </SelectPopup>
           </Select>
         </BotFormField>
-        <BotFormField label={gt("To")} htmlFor="bot-look-around-end">
+        <BotFormField label={gt`To`} htmlFor="bot-look-around-end">
           <Select
             value={String(draft.endHour)}
             disabled={saving || !canSet}
@@ -373,7 +371,7 @@ function BotLookAroundConfigForm({
             </SelectPopup>
           </Select>
         </BotFormField>
-        <BotFormField label={gt("Every")} htmlFor="bot-look-around-interval">
+        <BotFormField label={gt`Every`} htmlFor="bot-look-around-interval">
           <Select
             value={String(draft.intervalHours)}
             disabled={saving || !canSet}
@@ -382,16 +380,16 @@ function BotLookAroundConfigForm({
             }
           >
             <SelectTrigger size="sm" id="bot-look-around-interval">
-              <SelectValue>{gt("{count} hours", { count: draft.intervalHours })}</SelectValue>
+              <SelectValue>{gt`${draft.intervalHours} hours`}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
               {INTERVAL_HOURS.map((hours) => (
                 <SelectItem
                   key={hours}
                   value={String(hours)}
-                  label={gt("{count} hours", { count: hours })}
+                  label={gt`${hours} hours`}
                 >
-                  {gt("{count} hours", { count: hours })}
+                  {gt`${hours} hours`}
                 </SelectItem>
               ))}
             </SelectPopup>
@@ -405,17 +403,14 @@ function BotLookAroundConfigForm({
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">
-          {gt("Active {start}–{end}", {
-            start: formatHourOption(draft.startHour),
-            end: formatHourOption(draft.endHour),
-          })}
+          {gt`Active ${formatHourOption(draft.startHour)}–${formatHourOption(draft.endHour)}`}
         </span>
         <Button
           size="sm"
           disabled={saving || !canSet || issue !== null || !changed}
           onClick={() => void save()}
         >
-          {saving ? gt("Saving…") : gt("Save")}
+          {saving ? gt`Saving…` : gt`Save`}
         </Button>
       </div>
       {error ? (

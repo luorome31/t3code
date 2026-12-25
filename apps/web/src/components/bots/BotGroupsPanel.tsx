@@ -62,7 +62,7 @@ export function BotGroupsSection({
   });
   const projectName = (projectId: string) =>
     projects.find((project) => project.environmentId === environmentId && project.id === projectId)
-      ?.title ?? gt("Unknown project");
+      ?.title ?? gt`Unknown project`;
   const memberBots = (group: BotGroup) =>
     group.memberBotIds
       .map((id) => bots.find((bot) => bot.id === id))
@@ -77,7 +77,7 @@ export function BotGroupsSection({
     ) {
       return;
     }
-    const message = `${gt('Delete "{name}"?', { name: group.name })}\n${gt("Its member bots are removed, active runs are interrupted, its rooms, messages, shared items, and handoffs are deleted, and its group automations are deleted.")}`;
+    const message = `${gt`Delete "${group.name}"?`}\n${gt`Its member bots are removed, active runs are interrupted, its rooms, messages, shared items, and handoffs are deleted, and its group automations are deleted.`}`;
     const confirmed =
       (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message);
     if (!confirmed) return;
@@ -92,10 +92,8 @@ export function BotGroupsSection({
   return (
     <>
       <SettingsRow
-        title={gt("Bot groups")}
-        description={gt(
-          "Run several local bots in shared rooms with shared items and automations.",
-        )}
+        title={gt`Bot groups`}
+        description={gt`Run several local bots in shared rooms with shared items and automations.`}
         control={
           <Button
             size="xs"
@@ -114,13 +112,13 @@ export function BotGroupsSection({
         }
       />
       {groupsQuery.error ? (
-        <SettingsRow title={gt("Could not load bot groups")} description={groupsQuery.error} />
+        <SettingsRow title={gt`Could not load bot groups`} description={groupsQuery.error} />
       ) : !groupsQuery.data ? (
-        <SettingsRow title={gt("Loading bot groups…")} role="status" />
+        <SettingsRow title={gt`Loading bot groups…`} role="status" />
       ) : groups === undefined || groups.length === 0 ? (
         <SettingsRow
-          title={gt("No bot groups")}
-          description={gt("Create a group to coordinate bots in one shared room.")}
+          title={gt`No bot groups`}
+          description={gt`Create a group to coordinate bots in one shared room.`}
         />
       ) : (
         groups.map((group) => (
@@ -132,18 +130,15 @@ export function BotGroupsSection({
                 <span className="truncate">{group.name}</span>
               </span>
             }
-            description={gt("Members: {members}", {
-              members:
-                memberNames(group).length > 0
+            description={gt`Members: ${memberNames(group).length > 0
                   ? memberNames(group).join(", ")
-                  : gt("No member bots"),
-            })}
+                  : gt`No member bots`}`}
             status={
               <div className="flex flex-wrap items-center gap-2">
-                <span>{gt("Home: {project}", { project: projectName(group.homeProjectId) })}</span>
+                <span>{gt`Home: ${projectName(group.homeProjectId)}`}</span>
                 <span>·</span>
                 <Badge variant="outline">
-                  {gt("{count} members", { count: group.memberBotIds.length })}
+                  {gt`${group.memberBotIds.length} members`}
                 </Badge>
                 {group.settings.mentionOnly ? (
                   <Badge variant="outline">
@@ -162,7 +157,7 @@ export function BotGroupsSection({
                 <Button
                   size="xs"
                   variant="outline"
-                  aria-label={gt("Open {name}", { name: group.name })}
+                  aria-label={gt`Open ${group.name}`}
                   onClick={() =>
                     void navigate({
                       to: "/bots/groups/$environmentId/$groupId",
@@ -179,7 +174,7 @@ export function BotGroupsSection({
                         size="icon-sm"
                         variant="ghost"
                         disabled={busyId === group.id || (!canUpsert && !canDelete)}
-                        aria-label={gt("Actions for {name}", { name: group.name })}
+                        aria-label={gt`Actions for ${group.name}`}
                       />
                     }
                   >
@@ -206,7 +201,7 @@ export function BotGroupsSection({
         ))
       )}
       {actionError ? (
-        <SettingsRow title={gt("Could not delete bot group")} description={actionError} />
+        <SettingsRow title={gt`Could not delete bot group`} description={actionError} />
       ) : null}
       {creating ? (
         <BotGroupEditorDialog

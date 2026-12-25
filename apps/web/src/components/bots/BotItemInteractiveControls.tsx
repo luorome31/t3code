@@ -95,8 +95,8 @@ export function BotItemInteractiveControls({
                 size="sm"
                 disabled={disabled}
                 value={declineFeedback}
-                placeholder={gt("Optional feedback if declining…")}
-                aria-label={gt("Decline feedback")}
+                placeholder={gt`Optional feedback if declining…`}
+                aria-label={gt`Decline feedback`}
                 onChange={(event) => setDeclineFeedback(event.target.value)}
               />
             ) : null}
@@ -187,7 +187,7 @@ export function BotItemInteractiveControls({
                       size="sm"
                       disabled={disabled}
                       value={textValue}
-                      placeholder={gt("Type an answer…")}
+                      placeholder={gt`Type an answer…`}
                       aria-label={question.header}
                       onChange={(event) => {
                         const nextValue = event.target.value;
@@ -306,8 +306,8 @@ export function BotItemInteractiveControls({
                 size="sm"
                 disabled={disabled}
                 value={replyText}
-                placeholder={gt("Optional note or reply…")}
-                aria-label={gt("Reply to item")}
+                placeholder={gt`Optional note or reply…`}
+                aria-label={gt`Reply to item`}
                 onChange={(event) => setReplyText(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey && replyText.trim().length > 0) {
@@ -362,8 +362,8 @@ export function BotItemInteractiveControls({
             size="sm"
             disabled={disabled}
             value={replyText}
-            placeholder={gt("Write a reply…")}
-            aria-label={gt("Reply to item")}
+            placeholder={gt`Write a reply…`}
+            aria-label={gt`Reply to item`}
             onChange={(event) => setReplyText(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && replyText.trim().length > 0) {

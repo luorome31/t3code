@@ -48,14 +48,12 @@ export function HighlightToolbarActions({
         disabled={disabled}
         aria-label={
           !supported
-            ? gt("Highlights are not supported in this browser")
+            ? gt`Highlights are not supported in this browser`
             : tooLong
-              ? gt("Selection is too long to highlight (maximum {count} characters)", {
-                  count: MAX_HIGHLIGHT_TEXT_LENGTH,
-                })
+              ? gt`Selection is too long to highlight (maximum ${MAX_HIGHLIGHT_TEXT_LENGTH} characters)`
               : hasExistingHighlight
-                ? gt("Remove highlight")
-                : gt("Highlight selection")
+                ? gt`Remove highlight`
+                : gt`Highlight selection`
         }
         onClick={hasExistingHighlight ? onRemove : undefined}
       >
@@ -65,12 +63,12 @@ export function HighlightToolbarActions({
           <HighlighterIcon aria-hidden="true" className="size-3.5" />
         )}
         {!supported
-          ? gt("Unavailable")
+          ? gt`Unavailable`
           : hasExistingHighlight
-            ? gt("Remove highlight")
+            ? gt`Remove highlight`
             : tooLong
-              ? gt("Too long")
-              : gt("Highlight")}
+              ? gt`Too long`
+              : gt`Highlight`}
       </Button>
     );
   }
@@ -93,11 +91,11 @@ export function HighlightToolbarActions({
           type="button"
           size="xs"
           variant="glass"
-          aria-label={gt("Highlight selection")}
+          aria-label={gt`Highlight selection`}
           onClick={() => onAdd(threadDefaultColor)}
         >
           <HighlighterIcon aria-hidden="true" className="size-3.5" />
-          {gt("Highlight")}
+          {gt`Highlight`}
         </Button>
         <Tooltip>
           <TooltipTrigger
@@ -106,7 +104,7 @@ export function HighlightToolbarActions({
                 type="button"
                 size="xs"
                 variant="glass"
-                aria-label={gt("Thread highlight color")}
+                aria-label={gt`Thread highlight color`}
                 aria-expanded={paletteOpen}
                 onClick={() => setPaletteOpen(!paletteOpen)}
               />
@@ -122,16 +120,16 @@ export function HighlightToolbarActions({
               className={cn("size-3 transition-transform", paletteOpen && "rotate-180")}
             />
           </TooltipTrigger>
-          <TooltipPopup>{gt("Thread highlight color")}</TooltipPopup>
+          <TooltipPopup>{gt`Thread highlight color`}</TooltipPopup>
         </Tooltip>
         {paletteOpen ? (
           <div className="border-l border-border/60 pl-1">
             <HighlightColorPicker
               size="sm"
               value={threadDefaultColor}
-              ariaLabel={gt("Thread highlight palette")}
+              ariaLabel={gt`Thread highlight palette`}
               swatchAriaLabel={(color) =>
-                gt("Highlight selection as {color} and set the thread default", { color })
+                gt`Highlight selection as ${color} and set the thread default`
               }
               onChange={(color) => {
                 setThreadDefaultColor(threadRef, color);
@@ -146,14 +144,14 @@ export function HighlightToolbarActions({
   }
 
   return (
-    <div className="flex items-center gap-1" role="group" aria-label={gt("Highlight color")}>
+    <div className="flex items-center gap-1" role="group" aria-label={gt`Highlight color`}>
       {HIGHLIGHT_COLORS.map((color) => (
         <Tooltip key={color.id}>
           <TooltipTrigger
             render={
               <button
                 type="button"
-                aria-label={gt("Highlight selection as {color}", { color: m(color.label) })}
+                aria-label={gt`Highlight selection as ${m(color.label)}`}
                 onClick={() => onAdd(color.id)}
                 className="size-4.5 cursor-pointer rounded-full border-2 border-border outline-none transition-[box-shadow,scale] hover:scale-105 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 style={{ backgroundColor: `var(${color.cssVariable})` }}

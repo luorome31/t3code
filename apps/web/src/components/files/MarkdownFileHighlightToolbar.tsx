@@ -254,15 +254,12 @@ export function MarkdownFileHighlightToolbar({
           type: "warning",
           title:
             result.reason === "too_long"
-              ? gt("Selection is too long to highlight")
+              ? gt`Selection is too long to highlight`
               : result.reason === "limit"
-                ? gt(
-                    "Highlight limit reached ({count} per thread). Remove a highlight to add another.",
-                    { count: MAX_HIGHLIGHTS_PER_THREAD },
-                  )
+                ? gt`Highlight limit reached (${MAX_HIGHLIGHTS_PER_THREAD} per thread). Remove a highlight to add another.`
                 : result.reason === "storage"
-                  ? gt("Could not save this highlight")
-                  : gt("This text is already highlighted"),
+                  ? gt`Could not save this highlight`
+                  : gt`This text is already highlighted`,
         });
         return;
       }
@@ -273,7 +270,7 @@ export function MarkdownFileHighlightToolbar({
       <div
         ref={toolbarRef}
         role="group"
-        aria-label={gt("Selection actions")}
+        aria-label={gt`Selection actions`}
         className="fixed z-50 flex max-w-[calc(100vw-1rem)] items-center gap-1"
         style={{ left: selection.position.x, top: selection.position.y }}
         onPointerDown={(event) => event.preventDefault()}

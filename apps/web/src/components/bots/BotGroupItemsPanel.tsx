@@ -60,25 +60,19 @@ const STATUS_OPTIONS: ReadonlyArray<BotItemStatus> = [
 function itemIssueMessage(issue: BotGroupItemDraftIssue, gt: ReturnType<typeof useGT>): string {
   switch (issue) {
     case "title_required":
-      return gt("Add a title.");
+      return gt`Add a title.`;
     case "title_too_long":
-      return gt("Use at most {max} characters for the title.", { max: BOT_ITEM_TITLE_MAX_CHARS });
+      return gt`Use at most ${BOT_ITEM_TITLE_MAX_CHARS} characters for the title.`;
     case "body_too_long":
-      return gt("Use at most {max} characters for notes.", { max: BOT_ITEM_BODY_MAX_CHARS });
+      return gt`Use at most ${BOT_ITEM_BODY_MAX_CHARS} characters for notes.`;
     case "waiting_reason_required":
-      return gt("Explain what this item is waiting for.");
+      return gt`Explain what this item is waiting for.`;
     case "waiting_reason_too_long":
-      return gt("Use at most {max} characters for the waiting reason.", {
-        max: BOT_ITEM_WAITING_REASON_MAX_CHARS,
-      });
+      return gt`Use at most ${BOT_ITEM_WAITING_REASON_MAX_CHARS} characters for the waiting reason.`;
     case "too_many_replies":
-      return gt("Add at most {count} suggested replies.", {
-        count: BOT_ITEM_SUGGESTED_REPLIES_MAX,
-      });
+      return gt`Add at most ${BOT_ITEM_SUGGESTED_REPLIES_MAX} suggested replies.`;
     case "reply_too_long":
-      return gt("Keep each suggested reply to at most {max} characters.", {
-        max: BOT_ITEM_SUGGESTED_REPLY_MAX_CHARS,
-      });
+      return gt`Keep each suggested reply to at most ${BOT_ITEM_SUGGESTED_REPLY_MAX_CHARS} characters.`;
   }
 }
 
@@ -136,7 +130,7 @@ export function BotGroupItemDialog({
       item === null ? requestIdRef.current : undefined,
     );
     if (input === null) {
-      setError(gt("Could not save this item."));
+      setError(gt`Could not save this item.`);
       return;
     }
     setError(null);
@@ -154,7 +148,7 @@ export function BotGroupItemDialog({
     <Dialog open onOpenChange={(open) => (open ? undefined : !saving && onClose())}>
       <DialogPopup className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>{item === null ? gt("New item") : gt("Edit item")}</DialogTitle>
+          <DialogTitle>{item === null ? gt`New item` : gt`Edit item`}</DialogTitle>
           <DialogDescription>
             <T>Shared group items track work and handoffs between members and you.</T>
           </DialogDescription>
@@ -169,7 +163,7 @@ export function BotGroupItemDialog({
                 id="bot-group-item-title"
                 maxLength={BOT_ITEM_TITLE_MAX_CHARS}
                 value={draft.title}
-                placeholder={gt("e.g. Review failing CI")}
+                placeholder={gt`e.g. Review failing CI`}
                 onChange={(event) => update({ title: event.target.value })}
               />
             </div>
@@ -247,12 +241,12 @@ export function BotGroupItemDialog({
                   <SelectTrigger size="sm" id="bot-group-item-room">
                     <SelectValue>
                       {draft.roomId.length === 0
-                        ? gt("Whole group")
+                        ? gt`Whole group`
                         : (rooms.find((room) => room.id === draft.roomId)?.name ?? draft.roomId)}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
-                    <SelectItem value={WHOLE_GROUP_ROOM_VALUE}>{gt("Whole group")}</SelectItem>
+                    <SelectItem value={WHOLE_GROUP_ROOM_VALUE}>{gt`Whole group`}</SelectItem>
                     {rooms.map((room) => (
                       <SelectItem key={room.id} value={room.id}>
                         {room.name}
@@ -272,7 +266,7 @@ export function BotGroupItemDialog({
                     id="bot-group-item-waiting-reason"
                     maxLength={BOT_ITEM_WAITING_REASON_MAX_CHARS}
                     value={draft.waitingReason}
-                    placeholder={gt("What is blocking this item?")}
+                    placeholder={gt`What is blocking this item?`}
                     onChange={(event) => update({ waitingReason: event.target.value })}
                   />
                 </div>
@@ -284,7 +278,7 @@ export function BotGroupItemDialog({
                     id="bot-group-item-suggested-replies"
                     rows={2}
                     value={draft.suggestedRepliesText}
-                    placeholder={gt("One reply per line")}
+                    placeholder={gt`One reply per line`}
                     onChange={(event) => update({ suggestedRepliesText: event.target.value })}
                   />
                 </div>
@@ -302,7 +296,7 @@ export function BotGroupItemDialog({
             <T>Cancel</T>
           </DialogClose>
           <Button size="sm" disabled={saving} onClick={() => void submit()}>
-            {saving ? gt("Saving…") : item === null ? gt("Create item") : gt("Save item")}
+            {saving ? gt`Saving…` : item === null ? gt`Create item` : gt`Save item`}
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -331,7 +325,7 @@ export function BotGroupItemHandoffDialog({
     target.kind === "user" ? "user" : target.botId;
   const targetLabel = (target: BotGroupItemAssignee): string =>
     target.kind === "user"
-      ? gt("You")
+      ? gt`You`
       : (members.find((member) => member.botId === target.botId)?.name ?? target.botId);
   const [selectedKey, setSelectedKey] = useState(() => {
     const first = targets[0];
@@ -403,7 +397,7 @@ export function BotGroupItemHandoffDialog({
                 rows={3}
                 maxLength={BOT_HANDOFF_NOTE_MAX_CHARS}
                 value={note}
-                placeholder={gt("Add context for whoever picks this up.")}
+                placeholder={gt`Add context for whoever picks this up.`}
                 onChange={(event) => {
                   requestIdRef.current = null;
                   setNote(event.target.value);
@@ -432,7 +426,7 @@ export function BotGroupItemHandoffDialog({
             disabled={saving || selectedTarget === undefined}
             onClick={() => void submit()}
           >
-            {saving ? gt("Handing off…") : gt("Hand off")}
+            {saving ? gt`Handing off…` : gt`Hand off`}
           </Button>
         </DialogFooter>
       </DialogPopup>

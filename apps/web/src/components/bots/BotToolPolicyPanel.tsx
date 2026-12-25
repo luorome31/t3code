@@ -42,17 +42,17 @@ const POLICY_MODES = ["inherit", "override"] as const;
 function toolPolicyIssueText(issue: BotToolPolicyDraftIssue, gt: ReturnType<typeof useGT>): string {
   switch (issue) {
     case "capability_conflict":
-      return gt("A capability cannot be both allowed and denied.");
+      return gt`A capability cannot be both allowed and denied.`;
     case "override_requires_capability":
-      return gt("An override policy must allow at least one capability or all capabilities.");
+      return gt`An override policy must allow at least one capability or all capabilities.`;
     case "too_many_tools":
-      return gt("Add at most 200 allowed tools.");
+      return gt`Add at most 200 allowed tools.`;
     case "tool_name_too_long":
-      return gt("A tool name is too long.");
+      return gt`A tool name is too long.`;
     case "too_many_mcp_servers":
-      return gt("Add at most 50 allowed MCP servers.");
+      return gt`Add at most 50 allowed MCP servers.`;
     case "mcp_server_too_long":
-      return gt("An MCP server name is too long.");
+      return gt`An MCP server name is too long.`;
   }
 }
 
@@ -101,7 +101,7 @@ export function BotToolPolicyPanel({
           result={result}
           onEdited={() => setNotice(null)}
           onSaved={() => {
-            setNotice(gt("Tool policy saved."));
+            setNotice(gt`Tool policy saved.`);
             policyQuery.refresh();
           }}
         />
@@ -184,7 +184,7 @@ function BotToolPolicyEditor({
           <T>Mode</T>
         </p>
         <ToggleGroup
-          aria-label={gt("Tool policy mode")}
+          aria-label={gt`Tool policy mode`}
           value={[draft.mode]}
           disabled={saving || !canSet}
           onValueChange={(values) => {
@@ -216,13 +216,13 @@ function BotToolPolicyEditor({
         <Switch
           checked={draft.readOnly}
           disabled={saving || !canSet}
-          aria-label={gt("Read-only tool policy")}
+          aria-label={gt`Read-only tool policy`}
           onCheckedChange={(checked) =>
             setDraft((current) => ({ ...current, readOnly: checked === true }))
           }
         />
       </div>
-      <BotFormField label={gt("Allowed capabilities")} htmlFor="bot-policy-allowed-mode">
+      <BotFormField label={gt`Allowed capabilities`} htmlFor="bot-policy-allowed-mode">
         <Select
           value={draft.allowedCapabilitiesMode}
           disabled={saving || !canSet}
@@ -237,13 +237,13 @@ function BotToolPolicyEditor({
           <SelectTrigger size="sm" id="bot-policy-allowed-mode">
             <SelectValue>
               {draft.allowedCapabilitiesMode === "all"
-                ? gt("All capabilities")
-                : gt("Selected capabilities")}
+                ? gt`All capabilities`
+                : gt`Selected capabilities`}
             </SelectValue>
           </SelectTrigger>
           <SelectPopup>
-            <SelectItem value="all">{gt("All capabilities")}</SelectItem>
-            <SelectItem value="custom">{gt("Selected capabilities")}</SelectItem>
+            <SelectItem value="all">{gt`All capabilities`}</SelectItem>
+            <SelectItem value="custom">{gt`Selected capabilities`}</SelectItem>
           </SelectPopup>
         </Select>
       </BotFormField>
@@ -310,24 +310,24 @@ function BotToolPolicyEditor({
         </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <BotFormField label={gt("Allowed tools")} htmlFor="bot-policy-allowed-tools">
+        <BotFormField label={gt`Allowed tools`} htmlFor="bot-policy-allowed-tools">
           <Textarea
             id="bot-policy-allowed-tools"
             rows={2}
             readOnly={!canSet || saving}
-            placeholder={gt("One tool name per line")}
+            placeholder={gt`One tool name per line`}
             value={draft.allowedTools}
             onChange={(event) =>
               setDraft((current) => ({ ...current, allowedTools: event.target.value }))
             }
           />
         </BotFormField>
-        <BotFormField label={gt("Allowed MCP servers")} htmlFor="bot-policy-allowed-servers">
+        <BotFormField label={gt`Allowed MCP servers`} htmlFor="bot-policy-allowed-servers">
           <Textarea
             id="bot-policy-allowed-servers"
             rows={2}
             readOnly={!canSet || saving}
-            placeholder={gt("One server name per line")}
+            placeholder={gt`One server name per line`}
             value={draft.allowedMcpServers}
             onChange={(event) =>
               setDraft((current) => ({ ...current, allowedMcpServers: event.target.value }))
@@ -358,7 +358,7 @@ function BotToolPolicyEditor({
           <span className="text-muted-foreground">
             <T>Allowed:</T>
           </span>{" "}
-          {effectiveAllowed.length > 0 ? effectiveAllowed : gt("None")}
+          {effectiveAllowed.length > 0 ? effectiveAllowed : gt`None`}
         </p>
         {effective.deniedCapabilities.length > 0 ? (
           <p className="text-xs">
@@ -430,7 +430,7 @@ function BotToolPolicyEditor({
           disabled={saving || !canSet || issue !== null || !changed}
           onClick={() => void save()}
         >
-          {saving ? gt("Saving…") : gt("Save policy")}
+          {saving ? gt`Saving…` : gt`Save policy`}
         </Button>
       </div>
       {error ? (

@@ -17,7 +17,7 @@ import {
   type BotMascotAccessory,
   type BotMascotId,
 } from "@t3tools/client-runtime/bot-avatars";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, useColorScheme, View } from "react-native";
 
@@ -35,105 +35,105 @@ import {
 import { useBotAvatarTheme } from "./botAvatarThemeContext";
 import { BOT_AVATAR_PRESETS } from "./botPresentation";
 
-const THEME_LABELS: Readonly<Record<BotAvatarThemeId, string>> = {
-  "gba-trainers": msg("GBA Trainers", { $context: "bot avatar theme profile" }),
-  "pixel-rpg": msg("16-Bit RPG", { $context: "bot avatar theme profile" }),
-  mascots: msg("Vector Mascots", { $context: "bot avatar theme profile" }),
-  "minimal-geo": msg("Minimal Geo", { $context: "bot avatar theme profile" }),
+const THEME_LABELS: Readonly<Record<BotAvatarThemeId, string | Msg>> = {
+  "gba-trainers": msg({ context: "bot avatar theme profile" })`GBA Trainers`,
+  "pixel-rpg": msg({ context: "bot avatar theme profile" })`16-Bit RPG`,
+  mascots: msg({ context: "bot avatar theme profile" })`Vector Mascots`,
+  "minimal-geo": msg({ context: "bot avatar theme profile" })`Minimal Geo`,
 };
 
-const THEMED_CHARACTER_LABELS: Readonly<Record<string, string>> = {
-  red: msg("Red", { $context: "gba trainer avatar" }),
-  blue: msg("Blue", { $context: "gba trainer avatar" }),
-  leaf: msg("Leaf", { $context: "gba trainer avatar" }),
-  misty: msg("Misty", { $context: "gba trainer avatar" }),
-  brock: msg("Brock", { $context: "gba trainer avatar" }),
-  ethan: msg("Ethan", { $context: "gba trainer avatar" }),
-  brendan: msg("Brendan", { $context: "gba trainer avatar" }),
-  may: msg("May", { $context: "gba trainer avatar" }),
-  steven: msg("Steven", { $context: "gba trainer avatar" }),
-  cynthia: msg("Cynthia", { $context: "gba trainer avatar" }),
-  dawn: msg("Dawn", { $context: "gba trainer avatar" }),
-  n: msg("N", { $context: "gba trainer avatar" }),
-  lillie: msg("Lillie", { $context: "gba trainer avatar" }),
-  lance: msg("Lance", { $context: "gba trainer avatar" }),
-  oak: msg("Prof. Oak", { $context: "gba trainer avatar" }),
-  rocket: msg("Rocket", { $context: "gba trainer avatar" }),
-  knight: msg("Knight", { $context: "pixel rpg avatar" }),
-  mage: msg("Mage", { $context: "pixel rpg avatar" }),
-  ranger: msg("Ranger", { $context: "pixel rpg avatar" }),
-  rogue: msg("Rogue", { $context: "pixel rpg avatar" }),
-  alchemist: msg("Alchemist", { $context: "pixel rpg avatar" }),
-  cleric: msg("Cleric", { $context: "pixel rpg avatar" }),
-  bard: msg("Bard", { $context: "pixel rpg avatar" }),
-  smith: msg("Smith", { $context: "pixel rpg avatar" }),
-  scholar: msg("Scholar", { $context: "pixel rpg avatar" }),
-  paladin: msg("Paladin", { $context: "pixel rpg avatar" }),
-  summoner: msg("Summoner", { $context: "pixel rpg avatar" }),
-  pilot: msg("Pilot", { $context: "pixel rpg avatar" }),
-  prism: msg("Prism", { $context: "minimal geo avatar" }),
-  orbit: msg("Orbit", { $context: "minimal geo avatar" }),
-  horizon: msg("Horizon", { $context: "minimal geo avatar" }),
-  diamond: msg("Diamond", { $context: "minimal geo avatar" }),
-  compass: msg("Compass", { $context: "minimal geo avatar" }),
-  arch: msg("Arch", { $context: "minimal geo avatar" }),
-  grid: msg("Grid", { $context: "minimal geo avatar" }),
-  crescent: msg("Crescent", { $context: "minimal geo avatar" }),
-  chevron: msg("Chevron", { $context: "minimal geo avatar" }),
-  monolith: msg("Monolith", { $context: "minimal geo avatar" }),
-  pulse: msg("Pulse", { $context: "minimal geo avatar" }),
-  knot: msg("Knot", { $context: "minimal geo avatar" }),
+const THEMED_CHARACTER_LABELS: Readonly<Record<string, string | Msg>> = {
+  red: msg({ context: "gba trainer avatar" })`Red`,
+  blue: msg({ context: "gba trainer avatar" })`Blue`,
+  leaf: msg({ context: "gba trainer avatar" })`Leaf`,
+  misty: msg({ context: "gba trainer avatar" })`Misty`,
+  brock: msg({ context: "gba trainer avatar" })`Brock`,
+  ethan: msg({ context: "gba trainer avatar" })`Ethan`,
+  brendan: msg({ context: "gba trainer avatar" })`Brendan`,
+  may: msg({ context: "gba trainer avatar" })`May`,
+  steven: msg({ context: "gba trainer avatar" })`Steven`,
+  cynthia: msg({ context: "gba trainer avatar" })`Cynthia`,
+  dawn: msg({ context: "gba trainer avatar" })`Dawn`,
+  n: msg({ context: "gba trainer avatar" })`N`,
+  lillie: msg({ context: "gba trainer avatar" })`Lillie`,
+  lance: msg({ context: "gba trainer avatar" })`Lance`,
+  oak: msg({ context: "gba trainer avatar" })`Prof. Oak`,
+  rocket: msg({ context: "gba trainer avatar" })`Rocket`,
+  knight: msg({ context: "pixel rpg avatar" })`Knight`,
+  mage: msg({ context: "pixel rpg avatar" })`Mage`,
+  ranger: msg({ context: "pixel rpg avatar" })`Ranger`,
+  rogue: msg({ context: "pixel rpg avatar" })`Rogue`,
+  alchemist: msg({ context: "pixel rpg avatar" })`Alchemist`,
+  cleric: msg({ context: "pixel rpg avatar" })`Cleric`,
+  bard: msg({ context: "pixel rpg avatar" })`Bard`,
+  smith: msg({ context: "pixel rpg avatar" })`Smith`,
+  scholar: msg({ context: "pixel rpg avatar" })`Scholar`,
+  paladin: msg({ context: "pixel rpg avatar" })`Paladin`,
+  summoner: msg({ context: "pixel rpg avatar" })`Summoner`,
+  pilot: msg({ context: "pixel rpg avatar" })`Pilot`,
+  prism: msg({ context: "minimal geo avatar" })`Prism`,
+  orbit: msg({ context: "minimal geo avatar" })`Orbit`,
+  horizon: msg({ context: "minimal geo avatar" })`Horizon`,
+  diamond: msg({ context: "minimal geo avatar" })`Diamond`,
+  compass: msg({ context: "minimal geo avatar" })`Compass`,
+  arch: msg({ context: "minimal geo avatar" })`Arch`,
+  grid: msg({ context: "minimal geo avatar" })`Grid`,
+  crescent: msg({ context: "minimal geo avatar" })`Crescent`,
+  chevron: msg({ context: "minimal geo avatar" })`Chevron`,
+  monolith: msg({ context: "minimal geo avatar" })`Monolith`,
+  pulse: msg({ context: "minimal geo avatar" })`Pulse`,
+  knot: msg({ context: "minimal geo avatar" })`Knot`,
 };
 
-const ACCESSORY_LABELS: Readonly<Record<BotMascotAccessory, string>> = {
-  none: msg("None", { $context: "bot mascot accessory" }),
-  glasses: msg("Glasses", { $context: "bot mascot accessory" }),
-  hardhat: msg("Hardhat", { $context: "bot mascot accessory" }),
-  bowtie: msg("Bow tie", { $context: "bot mascot accessory" }),
-  headset: msg("Headset", { $context: "bot mascot accessory" }),
-  crown: msg("Crown", { $context: "bot mascot accessory" }),
-  shield: msg("Shield", { $context: "bot mascot accessory" }),
-  visor: msg("Visor", { $context: "bot mascot accessory" }),
-  sprout: msg("Sprout", { $context: "bot mascot accessory" }),
-  wrench: msg("Wrench", { $context: "bot mascot accessory" }),
+const ACCESSORY_LABELS: Readonly<Record<BotMascotAccessory, string | Msg>> = {
+  none: msg({ context: "bot mascot accessory" })`None`,
+  glasses: msg({ context: "bot mascot accessory" })`Glasses`,
+  hardhat: msg({ context: "bot mascot accessory" })`Hardhat`,
+  bowtie: msg({ context: "bot mascot accessory" })`Bow tie`,
+  headset: msg({ context: "bot mascot accessory" })`Headset`,
+  crown: msg({ context: "bot mascot accessory" })`Crown`,
+  shield: msg({ context: "bot mascot accessory" })`Shield`,
+  visor: msg({ context: "bot mascot accessory" })`Visor`,
+  sprout: msg({ context: "bot mascot accessory" })`Sprout`,
+  wrench: msg({ context: "bot mascot accessory" })`Wrench`,
 };
 
-const MASCOT_LABELS: Readonly<Record<BotMascotId, string>> = {
-  "orb-bot": msg("Orb Bot", { $context: "bot mascot character" }),
-  "owl-scout": msg("Owl Scout", { $context: "bot mascot character" }),
-  "fox-coder": msg("Fox Coder", { $context: "bot mascot character" }),
-  "cat-pilot": msg("Cat Pilot", { $context: "bot mascot character" }),
-  "astro-pup": msg("Astro Pup", { $context: "bot mascot character" }),
-  "octo-ops": msg("Octo Ops", { $context: "bot mascot character" }),
-  "frog-sage": msg("Frog Sage", { $context: "bot mascot character" }),
-  "bear-guard": msg("Bear Guard", { $context: "bot mascot character" }),
-  "bunny-spark": msg("Bunny Spark", { $context: "bot mascot character" }),
-  "penguin-capt": msg("Penguin Captain", { $context: "bot mascot character" }),
-  "koala-calm": msg("Koala Calm", { $context: "bot mascot character" }),
-  "dragon-forge": msg("Dragon Forge", { $context: "bot mascot character" }),
-  "dino-build": msg("Dino Build", { $context: "bot mascot character" }),
-  "axolotl-glow": msg("Axolotl Glow", { $context: "bot mascot character" }),
-  "raccoon-sleuth": msg("Raccoon Sleuth", { $context: "bot mascot character" }),
-  "bee-worker": msg("Bee Worker", { $context: "bot mascot character" }),
-  "ghost-whisper": msg("Ghost Whisper", { $context: "bot mascot character" }),
-  "whale-nav": msg("Whale Nav", { $context: "bot mascot character" }),
-  "shiba-butler": msg("Shiba Butler", { $context: "bot mascot character" }),
-  "chameleon-lens": msg("Chameleon Lens", { $context: "bot mascot character" }),
+const MASCOT_LABELS: Readonly<Record<BotMascotId, string | Msg>> = {
+  "orb-bot": msg({ context: "bot mascot character" })`Orb Bot`,
+  "owl-scout": msg({ context: "bot mascot character" })`Owl Scout`,
+  "fox-coder": msg({ context: "bot mascot character" })`Fox Coder`,
+  "cat-pilot": msg({ context: "bot mascot character" })`Cat Pilot`,
+  "astro-pup": msg({ context: "bot mascot character" })`Astro Pup`,
+  "octo-ops": msg({ context: "bot mascot character" })`Octo Ops`,
+  "frog-sage": msg({ context: "bot mascot character" })`Frog Sage`,
+  "bear-guard": msg({ context: "bot mascot character" })`Bear Guard`,
+  "bunny-spark": msg({ context: "bot mascot character" })`Bunny Spark`,
+  "penguin-capt": msg({ context: "bot mascot character" })`Penguin Captain`,
+  "koala-calm": msg({ context: "bot mascot character" })`Koala Calm`,
+  "dragon-forge": msg({ context: "bot mascot character" })`Dragon Forge`,
+  "dino-build": msg({ context: "bot mascot character" })`Dino Build`,
+  "axolotl-glow": msg({ context: "bot mascot character" })`Axolotl Glow`,
+  "raccoon-sleuth": msg({ context: "bot mascot character" })`Raccoon Sleuth`,
+  "bee-worker": msg({ context: "bot mascot character" })`Bee Worker`,
+  "ghost-whisper": msg({ context: "bot mascot character" })`Ghost Whisper`,
+  "whale-nav": msg({ context: "bot mascot character" })`Whale Nav`,
+  "shiba-butler": msg({ context: "bot mascot character" })`Shiba Butler`,
+  "chameleon-lens": msg({ context: "bot mascot character" })`Chameleon Lens`,
 };
 
-const COLOR_LABELS: Readonly<Record<BotAvatarColor, string>> = {
-  sky: msg("Sky", { $context: "bot avatar color" }),
-  indigo: msg("Indigo", { $context: "bot avatar color" }),
-  violet: msg("Violet", { $context: "bot avatar color" }),
-  rose: msg("Rose", { $context: "bot avatar color" }),
-  amber: msg("Amber", { $context: "bot avatar color" }),
-  emerald: msg("Emerald", { $context: "bot avatar color" }),
-  teal: msg("Teal", { $context: "bot avatar color" }),
-  orange: msg("Orange", { $context: "bot avatar color" }),
-  cyan: msg("Cyan", { $context: "bot avatar color" }),
-  lime: msg("Lime", { $context: "bot avatar color" }),
-  fuchsia: msg("Fuchsia", { $context: "bot avatar color" }),
-  slate: msg("Slate", { $context: "bot avatar color" }),
+const COLOR_LABELS: Readonly<Record<BotAvatarColor, string | Msg>> = {
+  sky: msg({ context: "bot avatar color" })`Sky`,
+  indigo: msg({ context: "bot avatar color" })`Indigo`,
+  violet: msg({ context: "bot avatar color" })`Violet`,
+  rose: msg({ context: "bot avatar color" })`Rose`,
+  amber: msg({ context: "bot avatar color" })`Amber`,
+  emerald: msg({ context: "bot avatar color" })`Emerald`,
+  teal: msg({ context: "bot avatar color" })`Teal`,
+  orange: msg({ context: "bot avatar color" })`Orange`,
+  cyan: msg({ context: "bot avatar color" })`Cyan`,
+  lime: msg({ context: "bot avatar color" })`Lime`,
+  fuchsia: msg({ context: "bot avatar color" })`Fuchsia`,
+  slate: msg({ context: "bot avatar color" })`Slate`,
 };
 
 function randomItem<T>(items: ReadonlyArray<T>): T {
@@ -242,8 +242,8 @@ export function BotAvatarPickerSection(props: {
 
   const statusLabel = !hasCustomValue
     ? props.allowCompositeReset
-      ? gt("Using member composite")
-      : gt("Using default character")
+      ? gt`Using member composite`
+      : gt`Using default character`
     : parsed?.kind === "mascot"
       ? m(MASCOT_LABELS[parsed.mascotId])
       : parsed?.kind === "themed"
@@ -251,10 +251,10 @@ export function BotAvatarPickerSection(props: {
           ? m(THEMED_CHARACTER_LABELS[parsed.characterId])
           : parsed.characterId
         : parsed?.kind === "image"
-          ? gt("Custom picture")
+          ? gt`Custom picture`
           : parsed?.kind === "emoji"
-            ? gt("Emoji avatar")
-            : gt("Custom avatar");
+            ? gt`Emoji avatar`
+            : gt`Custom avatar`;
 
   return (
     <View className="gap-3">
@@ -282,15 +282,15 @@ export function BotAvatarPickerSection(props: {
         <View className="flex-row items-center gap-1.5">
           <Button
             size="compact"
-            label={gt("Randomize")}
-            accessibilityLabel={gt("Randomize avatar")}
+            label={gt`Randomize`}
+            accessibilityLabel={gt`Randomize avatar`}
             disabled={props.disabled}
             onPress={handleRandomize}
           />
           <Button
             size="compact"
-            label={gt("Reset")}
-            accessibilityLabel={gt("Reset avatar")}
+            label={gt`Reset`}
+            accessibilityLabel={gt`Reset avatar`}
             disabled={props.disabled || !hasCustomValue}
             onPress={handleReset}
           />
@@ -499,7 +499,7 @@ export function BotAvatarPickerSection(props: {
               <Pressable
                 key={preset}
                 accessibilityRole="button"
-                accessibilityLabel={gt("Avatar {preset}", { preset })}
+                accessibilityLabel={gt`Avatar ${preset}`}
                 accessibilityState={{ selected }}
                 disabled={props.disabled}
                 onPress={() => props.onChange(preset)}
@@ -514,12 +514,12 @@ export function BotAvatarPickerSection(props: {
           })}
         </View>
         <AppTextInput
-          accessibilityLabel={props.inputAccessibilityLabel ?? gt("Bot avatar")}
+          accessibilityLabel={props.inputAccessibilityLabel ?? gt`Bot avatar`}
           value={props.value}
           editable={!props.disabled}
           autoCapitalize="none"
           autoCorrect={false}
-          placeholder={gt("Emoji or https:// image URL")}
+          placeholder={gt`Emoji or https:// image URL`}
           onChangeText={props.onChange}
         />
       </View>

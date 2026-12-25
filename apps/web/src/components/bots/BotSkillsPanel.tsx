@@ -46,19 +46,19 @@ import { botActionErrorText } from "./botPanelHelpers";
 function skillIssueText(issue: BotSkillDraftIssue, gt: ReturnType<typeof useGT>): string {
   switch (issue) {
     case "name_required":
-      return gt("Add a skill name.");
+      return gt`Add a skill name.`;
     case "name_too_long":
-      return gt("The skill name is too long.");
+      return gt`The skill name is too long.`;
     case "name_invalid":
-      return gt("Use letters, numbers, dots, underscores, or dashes for the skill name.");
+      return gt`Use letters, numbers, dots, underscores, or dashes for the skill name.`;
     case "name_exists":
-      return gt("A skill with this name already exists.");
+      return gt`A skill with this name already exists.`;
     case "content_too_long":
-      return gt("The skill content exceeds the character limit.");
+      return gt`The skill content exceeds the character limit.`;
     case "content_too_large":
-      return gt("The skill content exceeds the byte limit.");
+      return gt`The skill content exceeds the byte limit.`;
     case "content_has_nul":
-      return gt("The skill content contains unsupported characters.");
+      return gt`The skill content contains unsupported characters.`;
   }
 }
 
@@ -101,9 +101,7 @@ export function BotSkillsPanel({
     ) {
       return;
     }
-    const message = `${gt('Delete skill "{name}"?', { name: skill.name })}\n${gt(
-      "This cannot be undone.",
-    )}`;
+    const message = `${gt`Delete skill "${skill.name}"?`}\n${gt`This cannot be undone.`}`;
     const confirmed =
       (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message);
     if (!confirmed) return;
@@ -121,7 +119,7 @@ export function BotSkillsPanel({
       }
       return;
     }
-    setNotice(gt("Skill deleted."));
+    setNotice(gt`Skill deleted.`);
     if (editing?.kind === "edit" && editing.skill.name === skill.name) setEditing(null);
     skillsQuery.refresh();
   };
@@ -158,7 +156,7 @@ export function BotSkillsPanel({
       ) : (
         <>
           <p className="text-xs text-muted-foreground">
-            {gt("Skills revision {revision}", { revision: skillsQuery.data.revision })}
+            {gt`Skills revision ${skillsQuery.data.revision}`}
           </p>
           {skills.length === 0 ? (
             <p className="text-xs text-muted-foreground">
@@ -177,7 +175,7 @@ export function BotSkillsPanel({
                       <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                         {skill.name}
                         <Badge variant="outline" size="sm">
-                          {gt("{bytes} B", { bytes: numberFormat.format(skill.bytes) })}
+                          {gt`${numberFormat.format(skill.bytes)} B`}
                         </Badge>
                       </p>
                       {skill.description ? (
@@ -201,7 +199,7 @@ export function BotSkillsPanel({
                         size="icon-xs"
                         variant="ghost"
                         disabled={busy || busyName !== null || !canDelete}
-                        aria-label={gt("Delete skill {name}", { name: skill.name })}
+                        aria-label={gt`Delete skill ${skill.name}`}
                         onClick={() => void remove(skill)}
                       >
                         <Trash2Icon className="size-3.5" />
@@ -233,7 +231,7 @@ export function BotSkillsPanel({
           listError={skillsQuery.error}
           onClose={() => setEditing(null)}
           onSaved={() => {
-            setNotice(gt("Skill saved."));
+            setNotice(gt`Skill saved.`);
             setEditing(null);
             skillsQuery.refresh();
           }}
@@ -249,7 +247,7 @@ export function BotSkillsPanel({
           listError={null}
           onClose={() => setEditing(null)}
           onSaved={() => {
-            setNotice(gt("Skill saved."));
+            setNotice(gt`Skill saved.`);
             setEditing(null);
             skillsQuery.refresh();
           }}
@@ -403,24 +401,24 @@ function BotSkillEditorForm({
     >
       <DialogPopup className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>{editing ? gt("Edit skill") : gt("New skill")}</DialogTitle>
+          <DialogTitle>{editing ? gt`Edit skill` : gt`New skill`}</DialogTitle>
           <DialogDescription>
             <T>Skills are markdown files stored under this bot's home.</T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <fieldset disabled={saving} className="min-w-0 space-y-3">
-            <BotFormField label={gt("Name")} htmlFor="bot-skill-name">
+            <BotFormField label={gt`Name`} htmlFor="bot-skill-name">
               <Input
                 id="bot-skill-name"
                 value={name}
                 disabled={editing}
-                placeholder={gt("e.g. review-checklist")}
+                placeholder={gt`e.g. review-checklist`}
                 onChange={(event) => setName(event.target.value)}
               />
             </BotFormField>
             <BotFormField
-              label={gt("Content")}
+              label={gt`Content`}
               htmlFor="bot-skill-content"
               hint={`${numberFormat.format(stats.chars)} / ${numberFormat.format(
                 BOT_SKILL_FILE_MAX_CHARS,
@@ -433,7 +431,7 @@ function BotSkillEditorForm({
                 rows={10}
                 value={content}
                 readOnly={!canWrite}
-                placeholder={gt("Markdown instructions with optional YAML frontmatter")}
+                placeholder={gt`Markdown instructions with optional YAML frontmatter`}
                 onChange={(event) => setContent(event.target.value)}
               />
             </BotFormField>
@@ -455,13 +453,11 @@ function BotSkillEditorForm({
             ) : null}
             {revision !== null ? (
               <p className="text-xs text-muted-foreground">
-                {gt("Revision {revision}", { revision })}
+                {gt`Revision ${revision}`}
               </p>
             ) : (
               <p className="text-xs text-muted-foreground">
-                {gt("Use up to {count} characters in the skill name.", {
-                  count: BOT_SKILL_NAME_MAX_CHARS,
-                })}
+                {gt`Use up to ${BOT_SKILL_NAME_MAX_CHARS} characters in the skill name.`}
               </p>
             )}
             {error ? (
@@ -485,7 +481,7 @@ function BotSkillEditorForm({
             }
             onClick={() => void save()}
           >
-            {saving ? gt("Saving…") : editing ? gt("Save skill") : gt("Create skill")}
+            {saving ? gt`Saving…` : editing ? gt`Save skill` : gt`Create skill`}
           </Button>
         </DialogFooter>
       </DialogPopup>
