@@ -1540,8 +1540,8 @@
   ],
   "02158996aa76f7f1": "Recherche…",
   "df1e5baf4cfc5d73": "Impossible de rechercher dans les messages",
-  "12f9d264060c664a": "In messages",
-  "97d101d919c70e1e": "Searching messages…",
+  "12f9d264060c664a": "Dans les messages",
+  "97d101d919c70e1e": "Recherche dans les messages…",
   "6e8122bde65de7f1": "Rechercher des commandes, des projets et des fils…",
   "80cd3498537b75c5": "Command palette",
   "a480b18658a30b68": "Ouvrir le lien",
@@ -3462,9 +3462,9 @@
   "811c1bfb99017709": "Touchez à nouveau pour vider le cache de tous les environnements",
   "e6a12b29a5c2e085": "Rechercher des paquets",
   "d284f7d1d22fd454": "This app's direct dependencies, bundled native libraries, and fonts. Select any package to read its license notice.",
-  "79c64e09a4ca4087": "No licenses match that search.",
-  "d9eefb80ec6ca9b2": "This license notice is unavailable.",
-  "4fa0e35cea153c02": "Project source",
+  "79c64e09a4ca4087": "Aucune licence ne correspond à cette recherche.",
+  "d9eefb80ec6ca9b2": "Cette mention de licence n’est pas disponible.",
+  "4fa0e35cea153c02": "Source du projet",
   "e2b627ac127b8f23": [
     "Le serveur a renvoyé le statut ",
     [
@@ -3485,7 +3485,7 @@
   ],
   "ae81653f020635c8": "Envoyer les traces de connexion",
   "16f7045d6e848fd9": "Plantages au démarrage",
-  "f10fcce752292110": "Reading crash log…",
+  "f10fcce752292110": "Lecture du journal des plantages…",
   "02a6498aa557646c": "Aucun plantage au démarrage",
   "551565c1486bab13": "Rien n’a fait planter l’app au lancement ces 7 derniers jours.",
   "21909c9df33e218b": "Actions",
@@ -3573,7 +3573,7 @@
   "f9881573052f2f43": "Navigation flottante avec un bouton de rédaction séparé.",
   "ca84d713416648b5": "Barre de navigation et rail latéral Android standard.",
   "9ef3a733ac26bb62": "Appels d’outils dans la discussion",
-  "f81a46ae2bdf1781": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "f81a46ae2bdf1781": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
   "55aec29d7cfee3b8": "Texte",
   "f4ae9e9654a0e0dc": "Taille du texte",
   "0fd6203341cdd1b0": [
@@ -4050,7 +4050,7 @@
   "dc07aa37cbf0c321": "Regroupement des projets",
   "8350874538c8d96b": "Utilisé par Paramètres → Projets.",
   "6274c9c302ffafc6": "Barre latérale",
-  "b7b0662e634f2b0f": "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.",
+  "b7b0662e634f2b0f": "Regroupe les fils en cours et en surveillance dans une section En cours. Ils reviennent en haut de la liste quand ils ont besoin de vous. Tant que l’option est activée, les fils actifs sont triés par date et ne peuvent pas être déplacés.",
   "557a6e22489fb58d": "Section En cours",
   "bd96d1be6b0a3e4e": "Nouveaux fils",
   "9b342b6e545956b2": "Utiliser le dernier projet",
@@ -4198,7 +4198,7 @@
       "id"
     ]
   ],
-  "5d6900d755d9f5f0": "Open a scheduled task form first.",
+  "5d6900d755d9f5f0": "Ouvrez d’abord un formulaire de tâche planifiée.",
   "d29e9f753448b92b": "Récupère la branche de base et démarre le worktree depuis son remote.",
   "1d682d16a7fd7437": "Ce projet n’est plus disponible.",
   "715e17fded39a77a": "No branches found",
@@ -4283,7 +4283,7 @@
   "73c678900f43eb97": "Les exécutions partagent un même fil, chacune dans une nouvelle session sans le contexte des exécutions précédentes. La première exécution démarre le fil. Supprimer le fil supprime aussi cette tâche.",
   "5e40373706a2f8cd": "Les exécutions partagent un même fil, chacune dans une nouvelle session sans le contexte des exécutions précédentes. Supprimer le fil supprime aussi cette tâche.",
   "fddf6f29e93f6aaa": "Cette connexion peut afficher les tâches planifiées mais pas les modifier.",
-  "dd1bbc8d91f28cf0": "This environment is disconnected. Reconnect before saving.",
+  "dd1bbc8d91f28cf0": "Cet environnement est déconnecté. Reconnectez-le avant d’enregistrer.",
   "54a91ff60df73f67": "S’exécute sur",
   "d4edf5fdae30568c": "Tâche",
   "1381f649a54865d2": "Nom",
@@ -4461,7 +4461,7 @@
   ],
   "b61b6fd318d4cd4c": "Aucun préfixe",
   "ac0bb99e78eb6a77": "Save prefix",
-  "6694fc0d5c150db5": "Append instructions to the naming prompt.",
+  "6694fc0d5c150db5": "Ajoute des instructions au prompt de nommage.",
   "b8a24f3edd6bceda": "Mixte. Saisissez des instructions pour toutes les cibles sélectionnées.",
   "44ee1be42114cad0": [
     "Utiliser ",
@@ -4507,9 +4507,9 @@
   "c3f360650bc87130": "Clôture automatique",
   "b30df6c651944a20": "Clore automatiquement les fils fusionnés",
   "2cbe9321e5d8acd4": "Clore automatiquement les fils inactifs",
-  "0aa9a814847ee5cd": "Inactive days",
+  "0aa9a814847ee5cd": "Jours d’inactivité",
   "330452831840724c": "Entre environnements",
-  "3a974b8cdd5bd597": "Auto-settle defaults differ",
+  "3a974b8cdd5bd597": "Les valeurs par défaut de clôture automatique diffèrent",
   "5c596848e31e0797": "Appliquer les valeurs par défaut de clôture automatique",
   "c3634a39f8c033a6": "Révoquer",
   "fffe0c4762768026": "Tout réinitialiser",
@@ -5001,7 +5001,7 @@
       "environment"
     ]
   ],
-  "a30f97d7f85ecb99": "Selected",
+  "a30f97d7f85ecb99": "Sélectionné",
   "eeb001ea5e6cefc8": "Impossible de décharger le modèle",
   "dc6f407ba5e69d41": "Modèle en mémoire",
   "64b7380f4187297c": "Le moteur de reconnaissance vocale est occupé.",
@@ -5079,7 +5079,7 @@
     ". La dictée reste désactivée jusqu’à ce que vous choisissiez un autre modèle."
   ],
   "3dd684fce2f7fd48": "Rechercher des modèles de transcription",
-  "03d9a1d805e28e75": "No transcription model matches.",
+  "03d9a1d805e28e75": "Aucun modèle de transcription ne correspond.",
   "7a656abfe379ae42": [
     [
       "count",
@@ -7498,6 +7498,21 @@
   ],
   "95b073613e3f05cc": "Session sans titre",
   "72c4913365ddfd69": "L’opération ACP a échoué.",
+  "fbee77f8436ffbbe": "Vous",
+  "3fbd6e9bc471d904": "Bot",
+  "862b4aef4689857c": "Élément créé",
+  "f2ea6fbc3dd66fa0": "Worker démarré",
+  "aab4583dd4b55a4a": "Worker terminé",
+  "2871ca639886893c": "Worker annulé",
+  "a17288790b30ed90": "Échec du worker",
+  "1aea7eb97a6ba4f6": [
+    "Transféré à ",
+    [
+      "target"
+    ]
+  ],
+  "c5a23ad68bc2495f": "Approuvé / Répondu",
+  "6f97b551c769497f": "Réponse de décision",
   "222f13f4adfb81ed": [
     "Continuez en tant que ",
     [
@@ -7777,7 +7792,7 @@
   "a520461deea14bce": "Minimal",
   "a78b9776c0784943": "Agent",
   "9c53bd6985434b6b": "Build",
-  "6ed51e90d2c55baf": "Plan",
+  "6ed51e90d2c55baf": "Planifier",
   "9e38d44d094d1f21": [
     "L’option ",
     [
@@ -13958,6 +13973,10 @@
   ],
   "9dbe8b76006179c9": "Échec de la connexion",
   "d6cc08524015978e": "En attente d’approbation",
+  "e73baca695fdf0f7": "En attente de votre réponse",
+  "d392bfcf2c793ab7": "En attente",
+  "af69ac8ff5ae380a": "Journal des décisions et d'activité",
+  "f25471213ca96994": "Configuration du bot",
   "1519e7e4a83d00bb": "Échec de la connexion. Reconnexion...",
   "279a88b41264b2ee": "Les préférences de routage des pull requests ne sont pas disponibles sur ce client.",
   "6321741d2a855181": "Cet environnement n’a pas de point de terminaison de connexion enregistré.",
@@ -15365,6 +15384,16 @@
       "v": "v"
     }
   ],
+  "325d07a143833cc2": "Démarré",
+  "43ea21e7d981c29e": "En file d’attente",
+  "35439fd6797862aa": "Réorienté",
+  "f6052967c2a41a5e": "Redémarré",
+  "7cf4b2f9bf739a1d": "Mention envoyée",
+  "7d9779c45aaf94da": "Ouvrir le fil du bot",
+  "96cbb624713162a2": "Le bot travaille dans son propre fil, avec son propre accueil et sa propre mémoire. Cela ne démarre pas de tour dans la conversation actuelle.",
+  "698df94cfb830a1c": "Rechercher des bots",
+  "def59f7263160d13": "Sur quoi ce bot doit-il se pencher ?",
+  "ac1c4a97a0eb1a18": "Mentionner un bot",
   "3e1325a7c4923f84": "Attend ton action",
   "94d9357656f20c22": [
     "En attente de toi · ",
@@ -18919,10 +18948,20 @@
   "891e0ec4c7b45484": "Thème VS Code",
   "a7bcc4ed3e4e3383": "Ce thème VS Code n’a pas de couleur « editor.background » ; impossible d’en dériver une palette.",
   "816a5b426cba009e": "Archives",
+  "a46ed730961c1afd": "Fuseau horaire",
   "16da8b4d8924a6a2": "Discussion",
   "e16a5f04ad34bea6": "Modifier la tâche planifiée",
+  "03027d58fe8e299a": "Bots",
+  "d2194a22a74ea1c3": "Accueil du bot",
+  "fdb07d6509f37d90": "Bot",
+  "5b4ac8879a3fbd76": "Créer depuis un modèle",
+  "91c15ff39451a698": "Importer le dossier du bot",
+  "392cfa3e185242b9": "Groupes de bots",
+  "9bbf92982b131f5e": "Groupe de bots",
   "fc4d22d805be5987": "Compte",
   "62a91d7d9601d676": "Composants d’interface",
+  "1f1d015af8bcab7c": "Smalltalk",
+  "5cc3b4b922d63740": "Mentionner un bot",
   "2fbd421139ce3c29": "Revenir en arrière",
   "515074fe681f38bb": "Retour à l’accueil",
   "ca91bde751481f6e": "Route introuvable",
@@ -18930,7 +18969,7 @@
   "398d542a78877bd4": "Commenter la citation",
   "cf063d4a1ffd5c6e": "Avec ce commentaire, le message est trop long pour être envoyé. Raccourcissez-le pour enregistrer et fermer.",
   "359a378d204fef31": "Dev",
-  "5d4dcc8a1fbee6bf": "Preview",
+  "5d4dcc8a1fbee6bf": "Aperçu",
   "72204cfcf2944f48": "Surface de contrôle mobile pour vos environnements de développement actifs",
   "4dff75c6cde64b6e": "T3 Code, Conversations",
   "fef8fba3d31d6e90": [
@@ -19319,6 +19358,7 @@
   "0ace4a65809cf492": "Copier la référence du modèle",
   "9b718218125680d9": "Partager la référence du modèle",
   "9fe5d463353fda2c": "Copier la réflexion",
+  "1e1082c53a32bf21": "Expliquer en langage simple",
   "a4551afb9f8ca5db": "Citer",
   "121f65863c7ba81c": "Copier",
   "7e1af7e45a4afe12": "Copier le code",
@@ -19916,6 +19956,109 @@
   "28c0be74dd5fad3b": "Actualiser les fils archivés",
   "ef5fd3138f95f318": "Impossible de charger toutes les archives",
   "26a8e439cedbce61": "Chargement des archives...",
+  "869f9cf5b9969cb9": "Dresseurs GBA",
+  "59847551995cf22a": "RPG 16 bits",
+  "3a8592177064ca58": "Mascottes vectorielles",
+  "96748b921f15e0bb": "Géo minimaliste",
+  "d3e9b933a08070b0": "Red",
+  "2efb003927005e3c": "Blue",
+  "0b82cfb0392edf86": "Leaf",
+  "6c33ad68618e6bf6": "Ondine",
+  "9d9bda28be0b0742": "Pierre",
+  "deb34ee7a5dcd60d": "Luth",
+  "8800af8e04e20203": "Brice",
+  "e66d902357cbf57c": "Flora",
+  "f1e86f990663b835": "Pierre Rochard",
+  "ccf62c03e37905c4": "Cynthia",
+  "fff35fdbbea1b5fb": "Aurore",
+  "1e085a66c945dd9b": "N",
+  "8203886f8d54aa6e": "Lilie",
+  "0cd0e8b60eae498c": "Peter",
+  "1876427eea15f494": "Prof. Chen",
+  "439788956d438655": "Rocket",
+  "60c7f7452eeb49e6": "Chevalier",
+  "733b1d6c2b599de9": "Mage",
+  "a925cf3efdb37e15": "Rôdeur",
+  "d2c7f96f4e621fa8": "Voleur",
+  "b16f34dddf391e01": "Alchimiste",
+  "5b448d21d5d51afa": "Clerc",
+  "5ab7902eb3f688bb": "Barde",
+  "b344decb8317d95f": "Forgeron",
+  "5d7ef16084ca7088": "Érudit",
+  "3a3176687860a913": "Paladin",
+  "9f096ab5aeb26395": "Invocateur",
+  "9e56300830674a7b": "Pilote",
+  "4fa6f0ddd1c1d661": "Prisme",
+  "fba607b6d8f93733": "Orbite",
+  "e4cb627ee2aeb56a": "Horizon",
+  "779caaa895d96e7d": "Losange",
+  "7a7a968bc99d16cf": "Boussole",
+  "2b07a1af95fce621": "Arche",
+  "05f6ea39a050e7ea": "Grille",
+  "20ca2398b14c0104": "Croissant",
+  "bdd3756cb72d9b69": "Chevron",
+  "3a015d6314079f48": "Monolithe",
+  "28a8b119235dfd07": "Impulsion",
+  "6530d3e396e50e00": "Nœud",
+  "96958386aa084f0b": "Aucun",
+  "3f39061dd2298006": "Lunettes",
+  "9ab02d5eb1bf78ef": "Casque",
+  "cfffb1658cb004bc": "Nœud papillon",
+  "590127d64ceebd92": "Casque audio",
+  "4ad6e0858a78c2eb": "Couronne",
+  "cfe49b74944105f8": "Bouclier",
+  "5dcc403b5ab95b1e": "Visière",
+  "ed5ccaba5071f93e": "Pousse",
+  "19c6b7af1e68b9fe": "Clé à molette",
+  "6c33d9adc4973778": "Orb Bot",
+  "d05b2fc69bda9d1c": "Hibou Éclaireur",
+  "24ae5fe7eeee0e0f": "Renard Codeur",
+  "a0c8741c5000481e": "Chat Pilote",
+  "4a386d8f79121f06": "Astro Chiot",
+  "b461dbf885c71f46": "Octo Ops",
+  "f6a69c08dbc0a7c4": "Grenouille Sage",
+  "c57dbccc608fd0b7": "Ours Gardien",
+  "4a342ac4a1e884bd": "Lapin Étincelle",
+  "8ec84a1020ee822a": "Pingouin Capitaine",
+  "855cef8b860f64f4": "Koala Zen",
+  "c581227e52dbb398": "Dragon Forge",
+  "0eb186daf4e06c0b": "Dino Bâtisseur",
+  "a330bf16738567b1": "Axolotl Lumineux",
+  "9cce16c3ca5e1901": "Raton Détective",
+  "aa6e3b3dbe0ba984": "Abeille Ouvrière",
+  "e301b65b054bc160": "Fantôme Murmure",
+  "4ef81e8b7837fda3": "Baleine Navigateur",
+  "d4ea65ea9bb2eb48": "Shiba Majordome",
+  "d42dfbc552f34bc0": "Caméléon Lentille",
+  "1e2df646dd997009": "Ciel",
+  "c2d8fe6973d48f5e": "Indigo",
+  "36bd56815a3639bc": "Violet",
+  "f897fbd7ba841dd3": "Rose",
+  "e2dd867be0014d60": "Ambre",
+  "f1210121da9ccab4": "Émeraude",
+  "b7e2645dd67affe2": "Sarcelle",
+  "554ccefc5f65dd9d": "Orange",
+  "d50284c299c1045b": "Cyan",
+  "a473efc73f2addf2": "Citron vert",
+  "1683fbf4fba594f2": "Fuchsia",
+  "5884ef13927bc359": "Ardoise",
+  "3c10b088803322de": "Composition des membres utilisée",
+  "f16569bc236a3b23": "Personnage par défaut utilisé",
+  "b7065f088ee1b870": "Image personnalisée",
+  "b86a34bc86306118": "Avatar emoji",
+  "f0e599d9a7db9026": "Avatar personnalisé",
+  "8e5371551d9b487c": "Aléatoire",
+  "3dbbd9963e03c6a3": "Avatar aléatoire",
+  "b35f3e01cce70c76": "Réinitialiser",
+  "87e8eda65fa6a375": "Réinitialiser l'avatar",
+  "c9ef3876530f3018": [
+    "Avatar ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "d02a31a4a5ddeedb": "Avatar du bot",
+  "65e57754cf092d23": "Emoji ou URL d'image https://",
   "b95d1b796e53bf8f": "Fermer le navigateur",
   "08155183d8929aa3": "Précédent",
   "31e04598b19a2d2d": "Adresse",
@@ -20584,7 +20727,7 @@
   "25aabb11cf5057a7": "Tests",
   "5adf6b20efd9050f": "Mocks",
   "a797a614624e676b": "Générés",
-  "287c3a4af473530e": "Docs",
+  "287c3a4af473530e": "Documentation",
   "9813ea2974604fdf": [
     [
       "count",
@@ -21403,6 +21546,96 @@
   "e53efea34895f488": "Mise à jour prête",
   "e0f68c2e11d6a0a1": "Redémarrage…",
   "18040c4f55f3b533": "Version",
+  "615fe2b342e24007": [
+    "Retirer « ",
+    [
+      "_gt_1"
+    ],
+    " » de « ",
+    [
+      "_gt_2"
+    ],
+    " » ?"
+  ],
+  "3b89c6cdb3d7f313": "Leurs exécutions actives dans ce groupe sont interrompues, les éléments qui leur sont assignés vous reviennent et leurs automatisations de groupe sont mises en pause.",
+  "f74be2e22aa95c91": "Les noms des membres doivent être uniques au sein d’un groupe. Renommez d’abord l’un des bots sélectionnés.",
+  "7902d616fdc1e8b7": [
+    "Supprimer le salon « ",
+    [
+      "_gt_1"
+    ],
+    " » ?"
+  ],
+  "1f1c55b64b2d6693": "Ses messages sont supprimés, les exécutions actives dans ce salon sont interrompues, les tâches de ce salon sont supprimées et les éléments de ce salon sont déplacés vers tout le groupe.",
+  "f1078342ec98de83": [
+    "Groupe de bots · ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "629d1f284c30db45": [
+    [
+      "_gt_1"
+    ],
+    " membres"
+  ],
+  "2cb8dac3fa962595": "Salon",
+  "7cbb077c92b90863": "Membres",
+  "964170d5e9680955": "Ajouter un membre",
+  "c966b483ab9837ee": [
+    "Retirer ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "5c60c66007e91321": "Salons",
+  "0998f5cd003b6d23": "Nouveau salon",
+  "ba540931acde4e59": "Définir comme salon principal",
+  "4b320cd7df92bfa4": [
+    "Définir ",
+    [
+      "_gt_1"
+    ],
+    " comme salon principal"
+  ],
+  "11119f783bf35035": "Modifier le salon",
+  "12f84c5082d21f34": "Supprimer le salon",
+  "a3249e2ca22c6162": "Créez un salon pour envoyer des messages aux membres de ce groupe.",
+  "b6c748ee5fea40dd": "Ajoutez un bot membre pour que ce salon reçoive des réponses.",
+  "62456f001227d68a": [
+    [
+      "_gt_1"
+    ],
+    " membres · ",
+    [
+      "_gt_2"
+    ],
+    " occupés"
+  ],
+  "0862f001e217ba5f": [
+    "Suivi : ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "d214ea6f26024cf5": "Transfert",
+  "825cad6549712439": "@all",
+  "8c5944deb9ef0133": "Message pour ce salon",
+  "b64ae1da716e0fd5": "Écrire un message dans le salon…",
+  "39f618bba6a05b83": [
+    "Mentions : ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "bdc5c360a1ee9adb": "Mentionnez un membre pour déclencher une réponse.",
+  "b3e8922291fa74f2": [
+    "Envoie aux ",
+    [
+      "_gt_1"
+    ],
+    " premiers membres."
+  ],
   "89607fc089432360": [
     "Vider le cache de ",
     [
@@ -21437,6 +21670,8 @@
   "e29224da859cdcd9": "Les enregistrements du cache hors ligne apparaîtront ici après l’utilisation des environnements.",
   "0f8f21eb6c71c604": "Vider les caches ne supprime jamais les connexions aux environnements, les identifiants, les données du compte ni les préférences d’apparence.",
   "66c6b478f21bc67a": "Le stockage du client est temporairement indisponible. Réessayez après avoir redémarré l’app.",
+  "0acdabe0cc54abe7": "Follow system",
+  "18354d0054fd8cc6": "Rechercher des fuseaux horaires",
   "d1ea933de69c01dd": "Mettre à jour l’environnement ?",
   "c83f1bb3e7755ff6": [
     "Installer ",
@@ -21486,6 +21721,7 @@
     }
   ],
   "d3284a7eb4a66f1b": "Mettez à jour ce fournisseur sur la machine de l’environnement.",
+  "ec1c102a53f49abe": "After sending",
   "c44d11fba59128ae": [
     "Appuyez longuement sur le bouton d’envoi pour utiliser l’autre option pour un seul message. Avec un clavier physique, maintenez ",
     {
@@ -21676,6 +21912,43 @@
   "b10ae6065e6c2f3f": "Indisponible sur cette plateforme",
   "2c4a1f91841daf05": "Un seul fil, même conversation",
   "f6073c3a3b8a7b7a": "Un seul fil, nouvelle session",
+  "b1f44c39232ab0f5": "Jamais exécutée",
+  "fc52382a95ac165d": "En cours",
+  "4a1b1702d2f44ab0": "Réussie",
+  "3151fa577f0a6433": "Échec",
+  "ebabd0963c9c3e64": "Ignorée",
+  "ad885e061b84a9aa": [
+    "Planification cron ",
+    [
+      "expression"
+    ]
+  ],
+  "12fb576e83e7cddd": [
+    "Planification cron ",
+    [
+      "expression"
+    ],
+    " ",
+    [
+      "zone"
+    ]
+  ],
+  "c7cd0b8ff1e5af34": [
+    "Planification RRULE ",
+    [
+      "expression"
+    ]
+  ],
+  "3548bc874fbc3672": [
+    "Planification RRULE ",
+    [
+      "expression"
+    ],
+    " ",
+    [
+      "zone"
+    ]
+  ],
   "767c5d67fe1a1da5": [
     [
       "label"
@@ -21692,6 +21965,72 @@
     ]
   ],
   "88811154ed734369": "Aucun environnement ne correspond à ces filtres. Modifiez le filtre ci-dessus.",
+  "e13121c85b52f04a": "Projet inconnu",
+  "9d3d3525b84962d3": "Ses bots membres sont retirés, les exécutions actives sont interrompues, ses salons, messages, éléments partagés et transferts sont supprimés et ses automatisations de groupe sont supprimées.",
+  "86ab1e59f97f9377": "Créez un groupe pour coordonner des bots dans un salon partagé.",
+  "876b61603ced4ae3": [
+    "Accueil : ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "1dcb75405dd0c604": "Mentions uniquement",
+  "ad5308946ae39b1c": "Silencieux par défaut",
+  "af9862a2410fd66f": [
+    "Membres : ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "7b0aa21dde485b57": "Ouvert",
+  "7f20f0a6eaa39140": [
+    "Ouvrir ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "ae6aa3d90833d3d1": "Ajoutez un nom de groupe et un projet principal.",
+  "a4267138fb3c5b5f": "Choisissez un projet principal.",
+  "b8fbf9ac9d800621": [
+    "Retirer ",
+    [
+      "_gt_1"
+    ],
+    " de « ",
+    [
+      "_gt_2"
+    ],
+    " » ?"
+  ],
+  "743b36cc0acfbe67": "Vous n’avez pas l’autorisation de gérer les groupes de bots.",
+  "15b45edda58fe770": "Détails du groupe",
+  "82817876bbce8174": "ex. Équipe de lancement",
+  "0cf290c86f3cba4f": "Avatar du groupe",
+  "dc2fcc2354440fcb": "Aucun bot disponible. Créez d’abord un bot.",
+  "fe80cde9618e6df1": "Répondre uniquement aux mentions",
+  "f483ace06234f66c": "Un message de salon sans mention d’un membre ne déclenche aucun bot.",
+  "aac21155be0375c1": "Gardez les fils de travail des membres silencieux dans la liste des fils et les notifications, sauf s’ils ont besoin d’attention.",
+  "a2cf9f7f6b7eb5a0": "Utiliser la propre stratégie de suivi du bot membre.",
+  "20ff74d5a41c867f": "Enregistrer le groupe",
+  "17a26127d9e6c769": "Créer le groupe",
+  "0cfa7b12a40eb004": "Ajoutez un nom de groupe.",
+  "b41cb064dbb7122c": [
+    "Utilisez au maximum ",
+    [
+      "_gt_1"
+    ],
+    " caractères pour le nom du groupe."
+  ],
+  "694b46eaf70a1173": [
+    "Un groupe peut contenir au maximum ",
+    [
+      "_gt_1"
+    ],
+    " membres."
+  ],
+  "ec98012a1c26cbe4": "Chaque bot ne peut être ajouté qu’une seule fois.",
+  "6461ffb6cadd4e07": "Un membre sélectionné n’est plus disponible. Retirez-le et enregistrez à nouveau.",
+  "09fc6243c93b3d5a": "Choisissez Queue ou Steer. Une stratégie de groupe enregistrée ne peut pas être effacée.",
   "a4a6198c6841fb28": "Enregistrement de la tâche",
   "2b79cc41a1d0bc6a": "Attendez la fin de l’enregistrement de la tâche avant de quitter.",
   "1019f7f4e0084b01": "Abandonner les modifications ?",
@@ -21700,6 +22039,20 @@
   "a96c8598ac960564": "Abandonner les modifications",
   "ca125bcb6f054c11": "Connectez un environnement pour créer une tâche planifiée.",
   "6736b8861264ef69": "Aucun environnement ne correspond aux filtres actuels. Modifiez les filtres pour créer une tâche.",
+  "d5b8847e6eb4b9c0": "Planification cron non valide",
+  "442f28796dac1a3d": "Saisissez une expression cron à 5 champs, comme 0 9 * * 1-5, et un fuseau horaire IANA valide s’il est défini.",
+  "c38c523e822c7e03": "Planification RRULE non valide",
+  "834cf1b538eede61": "Saisissez une RRULE comme FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9 et un fuseau horaire IANA valide s’il est défini.",
+  "9f3502f75c3d1ebe": "La prévérification n’est pas disponible ici",
+  "f3f5ba058ef4c63e": [
+    "Cet environnement exécute une ancienne version de ",
+    [
+      "product"
+    ],
+    ". Mettez-le à jour pour exécuter des commandes de prévérification."
+  ],
+  "22a206e12e3b122a": "Prévérification non valide",
+  "351937808b185121": "Vérifiez les paramètres de prévérification.",
   "88371b74f569f3ce": [
     "Heure, ",
     [
@@ -21724,6 +22077,9 @@
     ]
   ],
   "6fd2a4b4beb6fdc4": "Tâche activée",
+  "95189fe7d0ae601d": "Prévérification",
+  "b88a74f83af74e5e": "Délai d’expiration",
+  "eaf6a4e700f06f3f": "Sortie max.",
   "240d74d5b3cc8755": "Copier l’URL du webhook",
   "79d270b92d8840c2": "Copie l’URL dans le presse-papiers",
   "a856c8aadc52ce1a": "Aucune tâche dans ce projet.",
@@ -21732,6 +22088,35 @@
     [
       "title"
     ]
+  ],
+  "8f3a63af6e304780": [
+    "Utilisez au maximum ",
+    [
+      "max"
+    ],
+    " caractères."
+  ],
+  "873e386f774b4fee": [
+    "Saisissez des millisecondes entières de ",
+    [
+      "min"
+    ],
+    " à ",
+    [
+      "max"
+    ],
+    ", ou laissez vide."
+  ],
+  "545f15577255f3a0": [
+    "Saisissez des octets entiers de ",
+    [
+      "min"
+    ],
+    " à ",
+    [
+      "max"
+    ],
+    ", ou laissez vide."
   ],
   "8dcb8bfee463ca18": [
     "Filtre ",
@@ -22045,6 +22430,8 @@
       "item"
     ]
   ],
+  "b93ac97b25cf2c04": "Fuseau horaire affiché",
+  "98a382abd874c108": "Affiche les heures du chat, de l'activité, des exécutions et des commentaires dans le fuseau horaire de votre choix plutôt que celui de cet appareil. Les planifications de tâches, les fenêtres d'utilisation et le report conservent leurs propres fuseaux. Le choix est conservé quand ceci est désactivé.",
   "c8c52fccfab3ed12": "Jours d’inactivité",
   "bd1801b4c1402c9f": "Les valeurs par défaut de clôture automatique diffèrent",
   "a39859173ceced06": "Regroupe les fils en cours et en surveillance dans une section En cours. Ils reviennent en haut de la liste quand ils ont besoin de vous. Tant que l’option est activée, les fils actifs sont triés par date et ne peuvent pas être déplacés.",
@@ -22107,6 +22494,17 @@
     },
     " % d’erreur)"
   ],
+  "50ace24c45311c70": "Inactif",
+  "b290a17d1fc6e9b9": "En file d’attente",
+  "4d273dc20d0b5d3d": "En cours",
+  "ff7a5ba44f216bf7": "A besoin de vous",
+  "403a00b5ef354cf8": "En attente",
+  "3608594e102253c8": "Démarré",
+  "4fa71c455ba4b38c": "En file d’attente",
+  "bd4c3666bb6ec2ac": "Réorienté",
+  "1f3a0e49bea417de": "Redémarré",
+  "b0dce9333531690d": "Attend la fin du tour en cours avant de traiter un nouveau message.",
+  "6f95018fcce76ece": "Envoie un nouveau message dans le tour que le bot exécute déjà.",
   "ac6e291d0364e865": [
     "Impossible de vérifier les versions (",
     [
@@ -22116,6 +22514,31 @@
   ],
   "fd5639b545281ae6": "Impossible de rechercher des mises à jour.",
   "caa740edef55246a": "La recherche de mises à jour a expiré. Réessayez.",
+  "12fce04676eab7e0": [
+    "Prévérification : ",
+    [
+      "command"
+    ],
+    " · délai ",
+    [
+      "timeoutMs"
+    ],
+    " ms · sortie max. ",
+    [
+      "maxOutputBytes"
+    ],
+    " octets"
+  ],
+  "359b03197f2d56d6": "Prévérification réussie",
+  "60cc3243261514d8": "Prévérification ignorée",
+  "e66c80a1641b86c3": [
+    "Prévérification ignorée (code de sortie ",
+    [
+      "code"
+    ],
+    ")"
+  ],
+  "54cf633a55f41553": "Prévérification échouée",
   "843add799b088347": "taille de police",
   "96cc94129a2d07b1": "code",
   "6478d64cbee44450": "diffs",
@@ -22138,6 +22561,11 @@
   "4caa6ffee1092bb4": "lecture à voix haute",
   "546215171deda60b": "synthèse vocale",
   "2146c98fa97a90de": "fournisseur vocal",
+  "1b3aca609f19918c": "bot",
+  "f3a770596c22f713": "accueil",
+  "33e2574ac34c0d35": "âme",
+  "9e09d40ef2078af9": "mémoire",
+  "f7fa04c8d9e0530e": "objectif",
   "dc845cca193227bc": "projets épinglés",
   "4152826c1131416d": "traduction",
   "ecda66e1e997fa4d": "anglais",
@@ -22153,6 +22581,12 @@
   "b97458947ebf9019": "cloner dans des dossiers par hôte",
   "a9030c9eba6d00fd": "associer une machine",
   "1760c55a7a195c2c": "cache de clonage",
+  "d4d329335a115f8d": "fuseau horaire affiché",
+  "2c944cd101cc31e9": "fuseau horaire",
+  "3936c7466672d7ad": "fuseau horaire",
+  "f78d42d32c75b608": "horloge",
+  "3d3b5e4bf176da35": "utc",
+  "5c9d82b101942001": "gmt",
   "356b52cd742988fa": "compactage en arrière-plan",
   "e35396ecf826c594": "Impossible d’importer le contenu partagé",
   "e081de9587c0d7b0": "Le contenu partagé n’a pas pu être enregistré.",
@@ -22843,6 +23277,7 @@
   "95954cda3130bded": "Envoyez votre réponse à l’approbation sans pièces jointes ni contexte ajouté.",
   "3dc87739c7bec663": "Impossible de modifier le message",
   "2d70e3b344c65591": "La conversation n’a pas pu être affichée",
+  "ca5f6804c54a5bec": "Retour au bot",
   "3931dd33281646aa": "Démarrage de la tâche…",
   "1e4799a24780496c": "Copier le lien du prompt",
   "c8b554791f39f200": [
@@ -22880,6 +23315,9 @@
       "name"
     ]
   ],
+  "84e12d8d34bb2880": "Impossible de créer cette explication",
+  "7fd5437d68beaa29": "La sélection est trop longue pour être expliquée",
+  "b66c1adca1788636": "Sélectionnez plus de texte autour pour expliquer sa source avec précision.",
   "de47f523169f904e": "Choisir la source de la citation",
   "5d8e9eaa0b66771c": "Ce texte apparaît plusieurs fois. Choisissez le passage que vous avez sélectionné.",
   "24c1aec317862a40": [
@@ -22925,6 +23363,73 @@
   "980ec2f26bf88a09": "Essayez de copier à nouveau ce contexte.",
   "0cd2f28e806054ac": "Copier le skill",
   "173bb3a942561a0e": "Nouvelle session",
+  "ad6c783c29b6b578": "Confiez-lui une première tâche",
+  "1525a69ff6d0ce99": "Démarrer la première conversation",
+  "5faf669b7edeee99": [
+    "Démarre le fil principal de ",
+    [
+      "_gt_1"
+    ],
+    " avec son soul, sa mémoire et son modèle par défaut. Les messages de suivi quand il est occupé utilisent ",
+    [
+      "_gt_2"
+    ],
+    " par défaut."
+  ],
+  "239e02315a53e240": "Message",
+  "82fc23b38a6a0e40": [
+    "Dites bonjour et indiquez à ",
+    [
+      "_gt_1"
+    ],
+    " sur quoi se concentrer…"
+  ],
+  "7473d86b23486f66": "Envoyez un message dans la conversation d’accueil de ce bot…",
+  "bda0259837dd8ba6": "Démarrer le chat",
+  "1bbecf7ef7f3ce31": "Message envoyé",
+  "c45f2f8634fb58ba": "Filtrer les discussions",
+  "f061a34d2d4a5892": "Filtrer les discussions…",
+  "756f9750b4c2161c": "Discussion principale",
+  "fd2d98bb789c995c": "Aucune conversation d’accueil pour l’instant. Envoyez un message pour en démarrer une.",
+  "e3e12025347d46b1": "Workers et mentions",
+  "ead4e4631d3510ea": "Aucune conversation de travail pour l’instant.",
+  "39d2d251b999f970": "Exécutions planifiées",
+  "8d98ce06a41c040c": "Aucune exécution planifiée pour l'instant.",
+  "97ecae668553e6be": [
+    "Rév. ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "2cb5994d94302101": "Modifier et importer",
+  "e2b022294492c1b3": "Modifier les paramètres du bot",
+  "c9e27931a940212d": "Renommez, modifiez l'accès aux projets, l'espace de travail ou supprimez ce bot.",
+  "020eed94a77b9126": "Importez une autre configuration de bot dans cet environnement.",
+  "5b04a533a64b9940": [
+    [
+      "_gt_1"
+    ],
+    " caractères"
+  ],
+  "c126bfbec487e70b": "Chargement du fichier…",
+  "297f415036fbc412": "Historique",
+  "ca31a524af20ad2e": "Planifié",
+  "88450e10d252cbbc": [
+    [
+      "_gt_1"
+    ],
+    " a changé depuis son chargement. Rechargez la dernière version avant d’enregistrer."
+  ],
+  "46caba3b89d7b6dd": [
+    "Ce fichier dépasse sa limite de ",
+    [
+      "_gt_1"
+    ],
+    " caractères."
+  ],
+  "89d885eae535a924": "Recharger la dernière version",
+  "fa8b82a342f63f95": "Actuelle",
+  "38cff4f1fa314e4a": "Restaurer",
   "e068ab7312d3a55a": "Transfert de contexte en attente",
   "0eacc25529bfcee6": "Chargement de l’activité ignorée…",
   "b305d7ec9afe74c5": "Charger l’activité ignorée",
@@ -22954,6 +23459,7 @@
   "a87c05459518cd4a": "Un message attend encore d’être envoyé depuis cet appareil. Envoyez-le ou supprimez-le d’abord.",
   "7fa8a4d836b4d075": "Cette machine n’a aucune machine associée. Associez-en une dans les Paramètres de l’app de bureau ou du web.",
   "195408eb265c7db4": "Fermer les fichiers",
+  "e29d0c23ebcc831c": "Smalltalk",
   "895fa5806e9d7771": [
     "Audio · ",
     [
@@ -23268,6 +23774,20 @@
   "f7f2709e6c390635": "Impossible de changer de machine",
   "432b9348e3be0d06": "Le serveur n’a pas pu préparer le tri.",
   "d709f5b9ca38b7d9": "Envoi…",
+  "418ea182dbcccdf7": "Ajoutez un nom de salon.",
+  "01bd63ff4f324cb5": "Nom du salon",
+  "cddf90d49cb74110": "ex. Salon de lancement",
+  "c1d1af26571c4294": "Hériter (par défaut : orienter)",
+  "c741f4b09304fd7f": "Utiliser la stratégie de suivi du groupe ou du bot membre.",
+  "1ffabb22dbd93b96": "Enregistrer le salon",
+  "765cff869ed51b4e": "Créer le salon",
+  "9de401b23f69bad7": [
+    "Utilisez au maximum ",
+    [
+      "_gt_1"
+    ],
+    " caractères pour le nom du salon."
+  ],
   "55122b5dbc32e6d1": "La découverte des fournisseurs a échoué.",
   "346e42415ac6d374": "Sortie antérieure non affichée",
   "fcbb0fb807f28ffe": "Afficher le compte du fournisseur",
@@ -24907,6 +25427,98 @@
   "086ef2384b10a2f5": "Les fournisseurs hébergés reçoivent le texte via l’environnement sélectionné, utilisent la facturation d’API et partagent leurs clés avec la dictée. Un modèle local s’exécute sur cet environnement. La lecture s’arrête lorsque vous quittez le fil.",
   "261386581f512a13": "Fournisseur vocal",
   "38a217dd7e45602f": "Environnement indisponible",
+  "b6e5f69b44a37cb9": "Projet d’accueil",
+  "e473ad1e69e64804": "Nom du modèle",
+  "54dbead5711d4f49": "ex. local-dev-maintainer",
+  "d94a7f62b6f5720f": "Emoji ou URL d'image",
+  "26f70f659dfdc490": "Modèles",
+  "72cf4a324e8b5ce0": [
+    "v",
+    [
+      "_gt_1"
+    ]
+  ],
+  "a375dcd0b23c850d": "Aperçu",
+  "1fec1bee998092ab": [
+    "Aperçu de ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "b5b3d198aa838658": "Afficher le contenu du fichier",
+  "5ae14923e83934a8": "Masquer le contenu du fichier",
+  "7bfc95e5cd0e0765": "Afficher le prompt",
+  "4e25f30a3979c72c": "Masquer le prompt",
+  "bc78f91f7f2ecb0d": "Saisissez le chemin d’un dossier à inspecter.",
+  "1bc56705f1c710dd": "Le dossier d’importation a changé depuis son inspection. Inspectez-le à nouveau avant d’appliquer.",
+  "4930a16344dc3b01": [
+    "Chargez l’âme, la mémoire, les skills et les automatisations en pause depuis un dossier de bot dans ",
+    [
+      "_gt_1"
+    ],
+    "."
+  ],
+  "78e32f793e74cf6f": "Chargez l’âme, la mémoire, les skills et les automatisations en pause depuis un dossier de bot dans un bot.",
+  "93f609f49323cb9a": "Choisir un bot",
+  "8e0d3ef2d381d5f3": "Dossier du bot",
+  "3b99c36db1d8bcaf": "Chemin du dossier du bot",
+  "d742508853115c88": "Inspection…",
+  "0635b2d5968758f7": "Inspecter",
+  "7159b0ac03c13572": "Plan d’importation",
+  "91177e5182a07f9a": [
+    "Fichiers à importer (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "3aec0dace6f64244": [
+    "Tâches à créer (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "d8de386061987c0e": [
+    "Entrées ignorées (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "2cf4200705fa8c67": "Conserver les modifications locales",
+  "f3c4872c740354a7": "Écraser local",
+  "ae69245d8c30e533": "Je comprends que le contenu importé n’est pas fiable et je confirme l’écriture de ces fichiers.",
+  "5db58e03052fae3a": "Importation terminée",
+  "48dc6def853a65d9": [
+    "Fichiers importés : ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "2c75567cbd364da5": [
+    "Tâches en pause créées : ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "65e08b0b8e9f8342": "Inspecter à nouveau",
+  "1739fc1fef5f4d19": "Appliquer l’importation",
+  "c0d22160f2df40d1": [
+    "Tous les jours à ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "10d6b57b06c367ea": [
+    [
+      "_gt_1"
+    ],
+    " à ",
+    [
+      "_gt_2"
+    ]
+  ],
   "dae732e30148d98c": "Désactivé",
   "16686b85fec51704": "Voix du système",
   "1b2183fa95a0b204": [
@@ -24921,6 +25533,10 @@
   "53e6bb4bce806746": "environnement indisponible",
   "b4ce3aedbbaf7da7": "Modèle",
   "0bd010593ad7eac7": "Choisir un modèle",
+  "7190dba3397a2a49": "Sélectionnez un modèle.",
+  "a5836a93c1b3b709": "Sélectionnez un projet d’accueil.",
+  "9ef055b41c52244f": "Sélectionnez un modèle.",
+  "0fd0a8584b838dcc": "Vérifiez le modèle, le nom, le projet d’accueil et le modèle de langage.",
   "19e2a9ff13a49122": "Voix",
   "3a00471c7a24c9ca": "Par défaut",
   "b971c34c2a6001c1": "Vitesse",
@@ -26886,6 +27502,143 @@
       "number"
     ]
   ],
+  "f5457e7842e53ff4": "Tout le groupe",
+  "916cac37cfe13e64": "Cette action est irréversible.",
+  "3338b85242d34e67": "Vous n’avez pas l’autorisation de gérer les automatisations du groupe.",
+  "78807d2cfb173b59": "Automatisations",
+  "de5560e6ddeaa78d": "Aucune tâche planifiée n’appartient encore à ce groupe.",
+  "71b21096ae0610c2": "Nouvelle automatisation",
+  "9e98a0d8bea35636": [
+    "Tolérance : ",
+    [
+      "_gt_1"
+    ],
+    " min"
+  ],
+  "0325345a208bc875": "Actifs",
+  "4abe42507da01b45": [
+    "Mettre ",
+    [
+      "_gt_1"
+    ],
+    " en pause"
+  ],
+  "6fdab0f2fa5f0481": [
+    "Reprendre ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "bd916a51297fe7a6": [
+    "Exécuter ",
+    [
+      "_gt_1"
+    ],
+    " maintenant"
+  ],
+  "8eb73457114eff7e": "Exécuter (ignorer pré-vérification)",
+  "b5eb164977a3857d": [
+    "Exécuter ",
+    [
+      "_gt_1"
+    ],
+    " en ignorant la pré-vérification"
+  ],
+  "0b93e835b9c80309": [
+    "Modifier ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "6fee48360145da6b": [
+    "Supprimer ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "68ecbf2aab3c0c28": "Cron",
+  "4afe8d5a75ff74fd": "RRULE",
+  "608ecd5e38bf9759": [
+    "Cet environnement exécute une ancienne version de ",
+    [
+      "_gt_1"
+    ],
+    ". Mettez-le à jour pour exécuter des commandes de prévérification."
+  ],
+  "a485101ecf16d446": "Choisissez une planification valide.",
+  "07474f5ecff48255": "Nouvelle automatisation du groupe",
+  "e19e3d8186453694": "Modifier l’automatisation du groupe",
+  "714379c2b82aaccc": "Les exécutions de groupe utilisent le projet principal, le modèle et l’espace de travail du bot membre.",
+  "e64427f3006d2892": "Titre de l’automatisation",
+  "f23aa32ca2430d4f": "ex. Point quotidien du salon",
+  "2e8499844aa11953": "Prompt de l’automatisation",
+  "f5e43b6505282702": "Que doit faire le bot à chaque fois ?",
+  "899d31d864e8a9d3": "Heure d’exécution",
+  "a1ebe663f55465b5": "Exécuter le",
+  "e212aa36c055f337": "Intervalle en minutes",
+  "08336f8433289149": "Expression cron",
+  "88758385985418c3": "0 9 * * 1-5",
+  "609f062b29cefc38": "Expression RRULE",
+  "53b3ca760442b7ef": "FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9",
+  "6a9d8289afc2da2d": "Fuseau horaire du serveur",
+  "b5dde1abce8eb461": "Minutes de tolérance d'exécution manquée",
+  "bfe26ebd9eb97d4f": "Par défaut",
+  "3e269b4f814f8c94": "Exécuter une commande de prévérification",
+  "b36b38991b99c333": "S’exécute à la racine du projet avant chaque exécution. Un code de sortie non nul ignore l’exécution sans démarrer l’agent.",
+  "b3b8cf16203d87ec": "Commande de prévérification",
+  "9a0f899b03f9bbc2": "ex. npm test",
+  "f2780e029ff41fd7": "Délai de prévérification",
+  "0aee0fdcb7999771": "Sortie max. de prévérification",
+  "23cc7e0ba76b3ae0": "Créer une automatisation",
+  "559801dda8aafb58": "Enregistrer l’automatisation",
+  "9b2695bd7c22b474": [
+    "Saisissez un nombre entier de minutes entre ",
+    [
+      "_gt_1"
+    ],
+    " et ",
+    [
+      "_gt_2"
+    ],
+    ", ou laissez vide."
+  ],
+  "5db6b4911738394d": "Ajoutez un titre et un prompt.",
+  "01ecd6ae65bd3fe6": "Choisissez un bot membre.",
+  "b9bf4d26bd6a2cbc": "Choisissez un salon valide.",
+  "8717a38de691b3cc": "Choisissez une date et une heure.",
+  "4834b19b62356f43": "Saisissez une expression cron à 5 champs, comme 0 9 * * 1-5.",
+  "4f084ae6e5263710": "Saisissez une RRULE comme FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9. WEEKLY nécessite BYDAY.",
+  "635abaada9d15143": "Saisissez un fuseau horaire IANA, comme America/New_York, ou laissez vide.",
+  "de06a1fa330569b7": "Saisissez une commande à exécuter avant chaque exécution, ou désactivez la prévérification.",
+  "2f97bdc9f8f5fdad": [
+    "Utilisez au maximum ",
+    [
+      "_gt_1"
+    ],
+    " caractères."
+  ],
+  "379c4d24c7e633cd": [
+    "Saisissez des millisecondes entières de ",
+    [
+      "_gt_1"
+    ],
+    " à ",
+    [
+      "_gt_2"
+    ],
+    ", ou laissez vide."
+  ],
+  "8cc8236674ae7930": [
+    "Saisissez des octets entiers de ",
+    [
+      "_gt_1"
+    ],
+    " à ",
+    [
+      "_gt_2"
+    ],
+    ", ou laissez vide."
+  ],
   "efb19324bb4104ae": [
     "Référence de ",
     [
@@ -27489,185 +28242,149 @@
     ],
     "."
   ],
-  "42079d1212e4f8b9": "Vous",
-  "2962b9990762c01a": "Bot",
-  "d2ba38eb46cbc3a4": "Élément créé",
-  "ac519cd7a5e464df": "Worker démarré",
-  "bb0391b1aa51be00": "Worker terminé",
-  "0262242408f43520": "Worker annulé",
-  "f2623f169bb17ac3": "Échec du worker",
-  "1052843afa6bf9c9": "Transféré à {target}",
-  "fa788f65a48ea26e": "Approuvé / Répondu",
-  "d6a6547f159cd5b1": "Réponse de décision",
-  "9ab41a2703bcaae8": "En attente de votre réponse",
-  "697386fd46a4b17a": "En attente",
-  "d502d2b62e98d5ee": "Journal des décisions et d'activité",
-  "59ece96869f76a72": "Configuration du bot",
-  "8e9626aa27cb188a": "Tickets",
-  "044286af877f7f1e": "Fuseau horaire",
-  "085f3d64c434cafd": "Bots",
-  "585548c17e556766": "Accueil du bot",
-  "ae4ee49c01c45edf": "Bot",
-  "0847ccead3acc3b5": "Créer depuis un modèle",
-  "ffa384c49fe17861": "Importer le dossier du bot",
-  "2dd43a81d84ab561": "Groupes de bots",
-  "8cd77f77bf7921cf": "Groupe de bots",
-  "8d3d46f39bb5fe94": "Smalltalk",
-  "b091ff942dbee049": "Mentionner un bot",
-  "0352e77cb79ea27a": "Expliquer en langage simple",
-  "5ee60dfcfb01a4f9": "Dresseurs GBA",
-  "ca126ade1ec780db": "RPG 16 bits",
-  "660eaeca58f9e24f": "Mascottes vectorielles",
-  "71762eb02fc7dd2d": "Géo minimaliste",
-  "ec673c9b01cb8d70": "Red",
-  "3ba0dd6a467be216": "Blue",
-  "d9bc2d0bb61e2dac": "Leaf",
-  "6f15203a5d71be03": "Ondine",
-  "0eeeb33a83e9add8": "Pierre",
-  "42382ed2a950c593": "Luth",
-  "ccb5f0e36e0b0817": "Brice",
-  "95543dbe7dfdc4de": "Flora",
-  "5659e3be33074fb6": "Pierre Rochard",
-  "1ac0b62b16a7dc38": "Cynthia",
-  "af42876fc4b8c4b0": "Aurore",
-  "6619d8b6226333f9": "N",
-  "49c68257e939f9c4": "Lilie",
-  "83b14ddd8d0699c1": "Peter",
-  "52dbdcd1252faf9b": "Prof. Chen",
-  "ca5b066e8ca43cc7": "Rocket",
-  "55dabde87edf7d82": "Chevalier",
-  "8bea6619b51fae86": "Mage",
-  "272667a82e2d8c5e": "Rôdeur",
-  "cfd7b588f5f78895": "Voleur",
-  "dc525ed02a1b4818": "Alchimiste",
-  "c0ba703481861e07": "Clerc",
-  "4d5e24c21a9b549b": "Barde",
-  "2e7be7bb9d1176e5": "Forgeron",
-  "15932a5cb03d45ae": "Érudit",
-  "62b519d60e649e32": "Paladin",
-  "f7dba0a13602c4c4": "Invocateur",
-  "a43c8380f4fb9d7b": "Pilote",
-  "c1bc5a5c570fea71": "Prisme",
-  "d87e8e7f92b95dca": "Orbite",
-  "abca1fb5109c1738": "Horizon",
-  "71cd1d745965d429": "Losange",
-  "556a71226e40d5ce": "Boussole",
-  "7e60bdf9e10273a0": "Arche",
-  "49c348a6e263093d": "Grille",
-  "f13cfcfa05ad66f2": "Croissant",
-  "061dfeb1c68f1e5f": "Chevron",
-  "b6cf0b7c118c23b9": "Monolithe",
-  "83d8f5263bb5874d": "Impulsion",
-  "0565f8588302fde1": "Nœud",
-  "f5b6fee86bcae196": "Aucun",
-  "ceefac6141180514": "Lunettes",
-  "674c63d3d8f5c6a1": "Casque",
-  "06a7c6951c547374": "Nœud papillon",
-  "52af3d0d5dc81374": "Casque audio",
-  "df616ade4c870782": "Couronne",
-  "b5b60c0c150bf917": "Bouclier",
-  "e0615e81f4dc0135": "Visière",
-  "92894219fe2f0b77": "Pousse",
-  "be3cb529226aa3be": "Clé à molette",
-  "b9972f35ec50d73e": "Orb Bot",
-  "35f6ad55d7a89151": "Hibou Éclaireur",
-  "b6f22663ab8a9bc7": "Renard Codeur",
-  "495c79b3de245939": "Chat Pilote",
-  "7e8384c01d02cf83": "Astro Chiot",
-  "929428e0fa7b3047": "Octo Ops",
-  "7263c74f60b333b6": "Grenouille Sage",
-  "19dd105d2cd12f7b": "Ours Gardien",
-  "c6bac1849f7ccf4a": "Lapin Étincelle",
-  "c4574bf9c1c102d3": "Pingouin Capitaine",
-  "861b19b7259ed461": "Koala Zen",
-  "847612fbe2eee174": "Dragon Forge",
-  "ffcea291c4e32544": "Dino Bâtisseur",
-  "39673521f0ff265b": "Axolotl Lumineux",
-  "9e0f44553fc372f4": "Raton Détective",
-  "f0f588855c58f564": "Abeille Ouvrière",
-  "fe843b7e5dc4b8d9": "Fantôme Murmure",
-  "cac2f90f5eb1c321": "Baleine Navigateur",
-  "9d09723ccaa81468": "Shiba Majordome",
-  "323a208a22c11fd5": "Caméléon Lentille",
-  "5810362378918e84": "Ciel",
-  "eb56278c91b03178": "Indigo",
-  "579e6431bdfad2b1": "Violet",
-  "21a135c6ac13a967": "Rose",
-  "73ea69b4592a1b33": "Ambre",
-  "618f7f51fcfeb09c": "Émeraude",
-  "24e9e238e4108d77": "Sarcelle",
-  "7daa16d087d0fa5b": "Orange",
-  "faf9c739326c8775": "Cyan",
-  "e8bb7a376d09dbdb": "Citron vert",
-  "7731d6947e1367ee": "Fuchsia",
-  "a1a7b69fe4f54a98": "Ardoise",
-  "b6e2e3259533e837": "Composition des membres utilisée",
-  "e5e71507c8b207b8": "Personnage par défaut utilisé",
-  "5cc3a1e770d82f17": "Image personnalisée",
-  "3b72ac7f3107b1bd": "Avatar emoji",
-  "266847a633bdb15f": "Avatar personnalisé",
-  "d1ea028e09f7e032": "Aléatoire",
-  "9f4a624d3f8cdaf9": "Avatar aléatoire",
-  "abaacba7b0f79fe8": "Réinitialiser",
-  "739e4aa9cdcc83b2": "Réinitialiser l'avatar",
-  "0307137be0230475": "Avatar {preset}",
-  "00f872ae73c7756a": "Avatar du bot",
-  "83ebd52d5a4dfe3e": "Emoji ou URL d'image https://",
   "f11d8c9f4a9ee220": "Avatar",
   "b8f919ebb53d714c": "Personnages",
   "b0cbc9acb4698e63": "Couleur",
   "468771be00d576b1": "Accessoire",
   "35f139fc16235443": "Ou choisissez un emoji / une URL d'image",
-  "d59d933aff087f67": "Projet principal uniquement",
-  "9808ebf60de1ef3b": "Projets sélectionnés",
-  "d5003cf96ffe3ac2": "Tous les projets (Butler)",
-  "5b82413c5ac77b23": "Par défaut",
-  "1a78d904eb7f31ae": "Planifier",
-  "34610f15e42c78df": "Réorienter",
-  "bf4bec5d81bc81b8": "File d’attente",
-  "204d173e2d4f54b2": "Créer le bot",
-  "c95ae98374b2b18e": "Activez les bots sur un environnement connecté avant de créer un bot.",
-  "56882e52919eb27c": "Modifier le bot",
-  "d943afa05a37513c": "Ajoutez un nom, un projet principal et un modèle.",
-  "254b1ab67484fae4": "Supprimer « {name} » ?",
-  "296a97e880d2fa3e": "Cela supprime définitivement le bot et ses fichiers principaux. Cette action est irréversible.",
-  "5401d24716272542": "Identité",
-  "e430a19d2a330c23": "Nouveau bot",
-  "26589874edffe5db": "Identifiant facultatif pour les @mentions",
-  "5a4a8bbd4495f323": "Nom du bot",
-  "513f8d99d168429a": "ex. Triage des tickets",
-  "4de6ff9cb6b7aea6": "Objectif du bot",
-  "167d1a6b17643abe": "De quoi ce bot est-il responsable ?",
-  "9a6873bcf79d77ff": "Projet principal et accès",
-  "b374aa96cb39c78d": "Les bots Butler couvrent tous les projets de cet environnement et peuvent être @mentionnés partout.",
-  "77e0f051c938d26b": "Choisissez des projets supplémentaires que ce bot peut couvrir et où il peut être @mentionné.",
-  "0356e707786f5eb7": "Plus d'options",
-  "cfda19e330db0d66": "Identifiant (@slug), avatar, modèle, autorisations, espace de travail et comportement lorsqu'il est occupé.",
-  "5d15d11d57c8ab5f": "Masquer les options",
-  "955eee00b277a087": "Modèle par défaut",
-  "51e8e23f7cf8c592": "Identifiant et avatar",
-  "5840b9045a303741": "Utiliser @{slug}",
-  "75ca12d62e2758ec": "Slug du bot",
-  "7d28502f682aa568": "ex. issue-triage",
-  "61afeae9b0eaeb64": "Branche de base (laisser vide par défaut)",
-  "01a02bd07bcf10c5": "/chemin/vers/checkout",
-  "46fa6a07315a8f67": "Agent et comportement",
-  "45bfafd12b5816f2": "Masquer les modèles",
-  "9c7aefdc06e2c5a0": "Les messages de suivi orientent le tour en cours par défaut.",
-  "22032745cca68f53": "Les messages de suivi sont mis en file d'attente jusqu'à la fin du tour en cours.",
-  "6195ea7ac2398b25": "Impact sur les automatisations avant déplacement",
-  "be090bf44e669de7": "Les automatisations du bot doivent s'exécuter dans le projet principal du bot. Choisissez comment les gérer avant d'enregistrer.",
-  "c99341284e06b2ff": "Le déplacement de « {name} » de {from} vers {to} affecte {count, plural, one {{count} automatisation} other {{count} automatisations}} ({active} actives).",
-  "9fade267bd0af8df": "Mettre en pause les automatisations dissociées",
-  "2dc04d63ed0ec1e5": "Laisser actives les dissociées",
-  "eacdfdaf2b2422a6": "Déplacer les automatisations vers {project} (en pause)",
-  "9f618edf75aec6fc": "Conserver les automatisations dans {project} comme tâches autonomes",
-  "494a89a93dfb09a8": "Impact sur les automatisations avant suppression",
-  "3e32fc5155849b34": "Choisissez de conserver les automatisations de ce bot comme tâches autonomes en pause ou de les supprimer avec le bot.",
-  "05cf424feec76b4c": "« {name} » possède {count, plural, one {{count} automatisation} other {{count} automatisations}} ({active} actives).",
-  "114b7ec8ecf5d192": "Conserver les automatisations comme tâches autonomes en pause",
-  "7ffd361c4042d719": "Supprimer les automatisations avec le bot",
-  "842a1afab63d2b57": "Supprimer le bot",
+  "cccc2fe4235a3d85": "Projet principal uniquement",
+  "92bab51fd3c52a35": "Projets sélectionnés",
+  "feaf369a1beb54a1": "Tous les projets (Butler)",
+  "4a41aa88b02dd8dc": "Par défaut",
+  "52a23faf2d6b0d6b": "Planifier",
+  "1217c9b744e7e3c2": "Réorienter",
+  "9587a0230fff61ba": "File d’attente",
+  "8866d9e772241d4d": "Créer le bot",
+  "f788b27e942bacb0": "Activez les bots sur un environnement connecté avant de créer un bot.",
+  "33c1c64b13b7c2ba": "Modifier le bot",
+  "8f9d8ffac05d4f8c": "Ajoutez un nom, un projet principal et un modèle.",
+  "6d4d541f9eb9f1dd": [
+    "Supprimer « ",
+    [
+      "_gt_1"
+    ],
+    " » ?"
+  ],
+  "2ee8a13b75da888a": "Cela supprime définitivement le bot et ses fichiers principaux. Cette action est irréversible.",
+  "e408c57aea8cdeb9": "Identité",
+  "22bce906cfb793b2": "Nouveau bot",
+  "def2d5bae3f226b0": "Identifiant facultatif pour les @mentions",
+  "70c4276eea57cad1": "Nom du bot",
+  "70541a0e5ffda5cb": "ex. Triage des tickets",
+  "fda525de0316235e": "Objectif du bot",
+  "1408c235b8bba69e": "De quoi ce bot est-il responsable ?",
+  "3cd8391dafab3572": "Projet principal et accès",
+  "40ddda3c0850c847": "Les bots Butler couvrent tous les projets de cet environnement et peuvent être @mentionnés partout.",
+  "1cfda742098b6d51": "Choisissez des projets supplémentaires que ce bot peut couvrir et où il peut être @mentionné.",
+  "64c8feac50855905": "Plus d'options",
+  "f805b545107fd6df": "Identifiant (@slug), avatar, modèle, autorisations, espace de travail et comportement lorsqu'il est occupé.",
+  "cdf5a9b323fd212d": "Masquer les options",
+  "6a8eb002d70c2a5f": "Modèle par défaut",
+  "bf61957b64bb2152": "Identifiant et avatar",
+  "b5973825b42b6f2d": [
+    "Utiliser @",
+    [
+      "_gt_1"
+    ]
+  ],
+  "62467e0c5e28ee8c": "Slug du bot",
+  "dfa400c9e1578e83": "ex. issue-triage",
+  "883c6d66bc31814a": "Branche de base (laisser vide par défaut)",
+  "226e299e09f7eaa5": "/chemin/vers/checkout",
+  "d2f5481cbb3ddf3e": "Agent et comportement",
+  "817b69d5da051737": "Masquer les modèles",
+  "fbb57c0809bf7cc2": "Les messages de suivi orientent le tour en cours par défaut.",
+  "e004770f577588a8": "Les messages de suivi sont mis en file d'attente jusqu'à la fin du tour en cours.",
+  "03a5c6a61d0fc497": "Impact sur les automatisations avant déplacement",
+  "4435357be0790cad": "Les automatisations du bot doivent s'exécuter dans le projet principal du bot. Choisissez comment les gérer avant d'enregistrer.",
+  "5b65bd09379e7f61": [
+    "Moving ",
+    [
+      "name"
+    ],
+    " from ",
+    [
+      "from"
+    ],
+    " to ",
+    [
+      "to"
+    ],
+    " affects ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " automation"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " automations"
+        ]
+      }
+    ],
+    " (",
+    [
+      "active"
+    ],
+    " active)."
+  ],
+  "49d95a88e1e02d5b": "Mettre en pause les automatisations dissociées",
+  "0ff4354cfbdd109e": "Laisser actives les dissociées",
+  "fee9ea164a31390c": [
+    "Déplacer les automatisations vers ",
+    [
+      "_gt_1"
+    ],
+    " (en pause)"
+  ],
+  "a08924ec285be5e8": [
+    "Conserver les automatisations dans ",
+    [
+      "_gt_1"
+    ],
+    " comme tâches autonomes"
+  ],
+  "61331b216168e21a": "Impact sur les automatisations avant suppression",
+  "cb9139482118ac4f": "Choisissez de conserver les automatisations de ce bot comme tâches autonomes en pause ou de les supprimer avec le bot.",
+  "d500dd56da189670": [
+    [
+      "name"
+    ],
+    " owns ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " automation"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " automations"
+        ]
+      }
+    ],
+    " (",
+    [
+      "active"
+    ],
+    " active)."
+  ],
+  "24aeb8a237ba18b7": "Conserver les automatisations comme tâches autonomes en pause",
+  "164be42c5052c968": "Supprimer les automatisations avec le bot",
+  "7113d83818d63d48": "Supprimer le bot",
   "a19f406d70f01f93": "Chargement du bot…",
   "f4ef548b1abcb538": "Objectif (facultatif)",
   "aab6c43fba5e3c98": "Ajoutez un projet dans cet environnement avant de créer un bot.",
@@ -27679,99 +28396,131 @@
   "6b708fb3fb2b6b03": "Permissions d'exécution",
   "07fe00eba221d93c": "Mode d'interaction",
   "8f5718bb49c9de75": "Pendant qu’il est occupé",
-  "0da11c0e7f4536e9": "Demande expirée",
-  "8a9f50011cb2661a": "{count} nécessite votre attention",
-  "6d52a0548d018b4e": "Groupes · {count}",
-  "a119c06a9cceeca6": "Groupes",
-  "3fa5c58e99e2de25": "Masquer de la barre latérale",
-  "20acbc4015c89be2": "{count, plural, one {{count} bot} other {{count} bots}}",
-  "53b6a1bb66a65417": "{count} en attente",
-  "1aac859148a1fedf": "{count} ouverts",
-  "9529af7ef456a321": "+{count} projets",
-  "185c47873cbc3a58": "Aucun membre pour le moment",
-  "fb59438420015713": "{names} +{extra}",
+  "cfc21118e259aca1": "Demande expirée",
+  "050fcd8031c2dc00": [
+    [
+      "_gt_1"
+    ],
+    " nécessite votre attention"
+  ],
+  "4d6ba6d90bc6d83a": [
+    "Groupes · ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "54182e3ac0810b4a": "Groupes",
+  "1538da092812d9e6": "Masquer de la barre latérale",
+  "2b5a06d75af41a16": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " bot"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " bots"
+        ]
+      }
+    ]
+  ],
+  "11ed082233140f07": [
+    [
+      "_gt_1"
+    ],
+    " en attente"
+  ],
+  "d9ecae6c7bb6531b": [
+    [
+      "_gt_1"
+    ],
+    " en cours"
+  ],
+  "fc72a6c85ecd3de4": [
+    [
+      "_gt_1"
+    ],
+    " ouverts"
+  ],
+  "a0ec804b35a189b4": [
+    "+",
+    [
+      "_gt_1"
+    ],
+    " projets"
+  ],
+  "eea70653672817f0": "Aucun membre pour le moment",
+  "08fd939f457a6fe9": [
+    [
+      "_gt_1"
+    ],
+    " +",
+    [
+      "_gt_2"
+    ]
+  ],
   "10d803caf7a59871": "Nécessite votre attention",
   "b6363a52eb8619d8": "Bots",
   "955a564bd72e0b77": "Aucun bot pour l'instant. Créez-en un pour commencer.",
   "baaf07d893736ec8": "Créer",
   "9eda62107551fc6d": "Tous les projets",
   "43e6d5b948742ed5": "Groupe",
-  "e1d164532ba00cf6": "ce projet",
-  "8537d9d942c1830e": "Présentez-vous et expliquez comment vous allez gérer : {purpose}",
-  "11f7cb1ddd47ebcb": "Présentez-vous et passez en revue l'état actuel de {project}.",
-  "c69c9c540065fe9f": "Vérifiez si {project} contient quelque chose d'urgent qui nécessite mon attention.",
-  "7aa2f36744b7c55a": "Proposez 2 à 3 automatisations récurrentes utiles pour {project}.",
-  "ae606b9f2691fbff": "Le slug doit contenir au maximum {max} caractères.",
-  "78a07d6020d06d5d": "Utilisez des lettres minuscules, des chiffres et des tirets, en commençant et terminant par une lettre ou un chiffre.",
-  "cd7d8453566cddea": "Nouveau worktree ({branch})",
-  "7e23f39747816631": "Approbation requise",
-  "8231c1e600ddcbae": "Demande avant d'exécuter des commandes ou de modifier en dehors des chemins approuvés.",
-  "6da53b13689bf66c": "Applique automatiquement les modifications de fichiers et demande avant d'exécuter des commandes.",
-  "674055574593dcdf": "Exécute automatiquement les actions courantes de l'espace de travail et demande pour les étapes plus risquées.",
-  "cf3410c6f4a382ec": "Exécute les commandes sans demande d'approbation. Pas un bac à sable.",
-  "354a2c0f7a9f07db": "Les worktrees et modes d'exécution ne sont pas des bacs à sable. Les commandes s'exécutent avec les permissions locales de cet environnement.",
-  "aabea71b4b26c4ea": "Recherches récentes",
-  "33407bb997d2b213": "Effacer l'historique de recherche",
-  "48548b9f0472bbf2": "Tout le groupe",
-  "3dd2df6f4840a9cc": "Supprimer « {title} » ?",
-  "0462d816f2982a92": "Cette action est irréversible.",
-  "afabaa5c078a6a13": "Vous n’avez pas l’autorisation de gérer les automatisations du groupe.",
-  "cb96d2ca669800f2": "Automatisations",
-  "db9e6bd32701eac9": "Aucune tâche planifiée n’appartient encore à ce groupe.",
-  "c2c4a426bbaa329a": "Nouvelle automatisation",
-  "ca33049bf95a870c": "Tolérance : {minutes} min",
-  "370aa80e162adbf6": "Actifs",
-  "0a1ab3194d17d5de": "En pause",
-  "f7913e5d92ae8b24": "Mettre {name} en pause",
-  "a31f32bb9b3c36b1": "Reprendre {name}",
-  "1d048c131b08af68": "Exécuter {name} maintenant",
-  "af1e382c58448014": "Exécuter (ignorer pré-vérification)",
-  "160a036822c34883": "Exécuter {name} en ignorant la pré-vérification",
-  "06690d4ce0d19c30": "Modifier {name}",
-  "34901bb929deb832": "Supprimer {name}",
-  "955c72bef3234e8a": "Cron",
-  "6df436badf8e057c": "RRULE",
-  "bcf3bfe96a1e16ac": "Cet environnement exécute une ancienne version de {product}. Mettez-le à jour pour exécuter des commandes de prévérification.",
-  "4892a4dc4d8c72ef": "Saisissez un nombre entier de minutes entre {min} et {max}, ou laissez vide.",
-  "96988bcf40efe50b": "Ajoutez un titre et un prompt.",
-  "7fae13b52d7ca81f": "Choisissez un bot membre.",
-  "1bb20f87c417cfb8": "Choisissez un salon valide.",
-  "2b5678bf6b6792d4": "Choisissez une date et une heure.",
-  "6a3edb00b1f19895": "Les intervalles doivent durer au moins 1 minute. Mettez à jour cet intervalle avant d’enregistrer.",
-  "39389ba1d022ac88": "Choisissez une planification valide.",
-  "f6619615f94af332": "Saisissez une expression cron à 5 champs, comme 0 9 * * 1-5.",
-  "721fbbd439df2758": "Saisissez une RRULE comme FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9. WEEKLY nécessite BYDAY.",
-  "011da3367e97c8d0": "Saisissez un fuseau horaire IANA, comme America/New_York, ou laissez vide.",
-  "d79b388d903d170d": "Saisissez une commande à exécuter avant chaque exécution, ou désactivez la prévérification.",
-  "14b5f876cc7f89d5": "Utilisez au maximum {max} caractères.",
-  "a226561d56ccc1e9": "Saisissez des millisecondes entières de {min} à {max}, ou laissez vide.",
-  "4969b6b531e3e57e": "Saisissez des octets entiers de {min} à {max}, ou laissez vide.",
-  "f155c10cd2b87d20": "Nouvelle automatisation du groupe",
-  "3e02ae423184b17a": "Modifier l’automatisation du groupe",
-  "d0199b8aab75856c": "Les exécutions de groupe utilisent le projet principal, le modèle et l’espace de travail du bot membre.",
-  "a81c8169b5de2428": "Titre de l’automatisation",
-  "5a38caf1a4d917ae": "ex. Point quotidien du salon",
-  "7dc60d162fd789ed": "Prompt de l’automatisation",
-  "9f9e94531ac48588": "Que doit faire le bot à chaque fois ?",
-  "f62db7ca5ce71d28": "Activée",
-  "1621647be7ad7e67": "Heure d’exécution",
-  "97405c12100cb246": "Exécuter le",
-  "9540b845008d305e": "Intervalle en minutes",
-  "c9aefc96b00c3d38": "Expression cron",
-  "0489375fdef8b34b": "0 9 * * 1-5",
-  "0e581be89374719b": "Expression RRULE",
-  "1b6088b62ba71f0d": "FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9",
-  "911156e7f10bd17d": "Fuseau horaire du serveur",
-  "d6e45c282c895680": "Minutes de tolérance d'exécution manquée",
-  "e40e6d4ec89b5365": "Par défaut",
-  "c4ff399534e0ed49": "Exécuter une commande de prévérification",
-  "985e084cd338327e": "S’exécute à la racine du projet avant chaque exécution. Un code de sortie non nul ignore l’exécution sans démarrer l’agent.",
-  "f9454e5383f18094": "Commande de prévérification",
-  "7d884fe34b5ad169": "ex. npm test",
-  "0743fb24c6b4fac6": "Délai de prévérification",
-  "70c64216a89ce1c5": "Sortie max. de prévérification",
-  "9487bb001cf5a428": "Créer une automatisation",
-  "f646331c2f2f7f45": "Enregistrer l’automatisation",
+  "9251ccc5daf015ed": "ce projet",
+  "e381ca231d890c18": [
+    "Présentez-vous et expliquez comment vous allez gérer : ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "d1f010800a8599ce": [
+    "Présentez-vous et passez en revue l'état actuel de ",
+    [
+      "_gt_1"
+    ],
+    "."
+  ],
+  "eb0626474ad7e6eb": [
+    "Vérifiez si ",
+    [
+      "_gt_1"
+    ],
+    " contient quelque chose d'urgent qui nécessite mon attention."
+  ],
+  "84090274c0d32aa8": [
+    "Proposez 2 à 3 automatisations récurrentes utiles pour ",
+    [
+      "_gt_1"
+    ],
+    "."
+  ],
+  "c29fa7dae0ca3aec": [
+    "Le slug doit contenir au maximum ",
+    [
+      "_gt_1"
+    ],
+    " caractères."
+  ],
+  "1229308c1bcdedad": "Utilisez des lettres minuscules, des chiffres et des tirets, en commençant et terminant par une lettre ou un chiffre.",
+  "86849c9a02305150": [
+    "Nouveau worktree (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "27164853a02e45f0": "Approbation requise",
+  "4e7d2fcb7d065585": "Demande avant d'exécuter des commandes ou de modifier en dehors des chemins approuvés.",
+  "b196058cbf3b7654": "Applique automatiquement les modifications de fichiers et demande avant d'exécuter des commandes.",
+  "6cb6863c39e2b914": "Exécute automatiquement les actions courantes de l'espace de travail et demande pour les étapes plus risquées.",
+  "28700763151bc3be": "Exécute les commandes sans demande d'approbation. Pas un bac à sable.",
+  "06275369842e4d02": "Les worktrees et modes d'exécution ne sont pas des bacs à sable. Les commandes s'exécutent avec les permissions locales de cet environnement.",
   "67e2cb5d1a77b139": "Ajoutez un bot membre avant de créer des automatisations de groupe.",
   "1059bf468fab1969": "Chargement des automatisations…",
   "f2faea5ee1757b8d": "Aucune tâche planifiée n’appartient encore à ce groupe.",
@@ -27793,64 +28542,128 @@
   "d069b8516fb6237b": "Délai d’expiration",
   "87dbbb5fafb1cf11": "Sortie max.",
   "755db44f3c948a79": "Les commandes de prévérification nécessitent un serveur plus récent. Mettez cet environnement à jour pour les utiliser.",
-  "e2937394c10ad7f0": "Cet élément nécessite d’abord un motif d’attente.",
-  "152a8cb93e1b2fd5": "Cela supprime également son historique de transferts et est irréversible.",
-  "02bef312bf6539a5": "Vous ne pouvez pas modifier les éléments du groupe.",
-  "763fa156fae3a4d3": "Répondez à toutes les questions obligatoires avant d'envoyer.",
-  "ae711307ce5ced64": "Vous ne pouvez pas transférer les éléments du groupe.",
-  "c1a8f26a2ba7e595": "Commentaire de refus pour {title}",
-  "cd1b923d25c23676": "Commentaire facultatif en cas de refus…",
-  "f56d3a6e6b66e0f3": "Réponse pour {question}",
-  "58dde6b226f9ffe1": "Saisissez votre réponse…",
-  "53871c5d7745a76d": "Cette demande d'exécution n'est plus active. Ouvrez le fil ou reprenez pour continuer.",
-  "edb49928d84d1e60": "Répondre à {title}",
-  "a800d78fcbf8601b": "Écrivez une réponse…",
-  "90bf1723da8ca816": "Envoyer la réponse",
-  "f9d57d366f336685": "Voir le fil",
-  "30c53f2f85ed34da": "Rouvrir",
-  "accec296ee887aae": "Rouvrir {name}",
-  "4b49ceca64766eba": "Marquer comme en cours",
-  "d268507534aae925": "Marquer {name} en cours",
-  "10ff5ab47a6d9e18": "Fermer l’élément",
-  "6d13c68fa4fce9f7": "Fermer {name}",
-  "8c869f5364cb7d44": "Transférer l’élément",
-  "9f6fbd9d3a683704": "Transférer {name}",
-  "563b8ce64f9ed350": "Vous n’avez pas l’autorisation de modifier les éléments de ce groupe.",
-  "b227a54bbdb9b6cf": "Éléments",
-  "a687d0d3e110cc42": "Aucun élément pour l’instant.",
-  "97d4330e2cd744c8": "Nouvel élément",
-  "d25661576338fcf0": "A besoin de vous",
-  "fa9255bcd0497475": "Rien n’attend votre réponse.",
-  "9756b09ffd8a55c6": "En cours",
-  "3e1c91204671155f": "Aucun élément en cours.",
-  "4d2cc373b5b9e355": "Aucun élément en attente.",
-  "8d8555364510a069": "Planifié",
-  "a03fda4376c67964": "Aucun élément planifié.",
-  "7f7f6116f1c8f3a9": "Fermé",
-  "a30cb3e73b52f63b": "Aucun élément fermé.",
-  "9384ac6138d311e6": "Ajoutez un titre.",
-  "10b7240929eaf5ab": "Utilisez au maximum {max} caractères pour le titre.",
-  "c4bfa6c5b9ebb553": "Utilisez au maximum {max} caractères pour les notes.",
-  "b7e81190cf2bccb4": "Expliquez ce qu’attend cet élément.",
-  "6f78d0b4bcac4a5f": "Utilisez au maximum {max} caractères pour le motif d’attente.",
-  "c0aa0689b0b1b23d": "Ajoutez au maximum {count} réponses suggérées.",
-  "43889a53190bbc3e": "Chaque réponse suggérée doit comporter au maximum {max} caractères.",
-  "76dec898b99c0fc9": "Impossible d’enregistrer cet élément.",
-  "1056c2dce4d54639": "Modifier l’élément",
-  "1e27d57a4c8154a0": "Titre de l’élément",
-  "d268c7d38ed847f8": "p. ex. Examiner une CI en échec",
-  "7866bb1dd7124dc2": "Notes de l’élément",
-  "6aa245a618ac92c3": "Motif d’attente",
-  "e64bc5aa3af2ae0e": "Qu’est-ce qui bloque cet élément ?",
-  "ce7d78e07d8c4785": "Réponses suggérées",
-  "6196b98b61ba53fb": "Une réponse par ligne",
-  "4c7ef2bc5babd708": "Créer un élément",
-  "40d016310a2ab6c3": "Enregistrer l’élément",
-  "f5114fb9c40fd929": "Vous",
-  "737d2fe2290bc91a": "Note de transfert",
-  "587b9cc26c9da507": "Ajoutez du contexte pour la personne qui reprendra ce sujet.",
-  "08fc688b37e3e5db": "Transfert…",
-  "1826197080be3345": "Transférer",
+  "fd2dd8b5f53659c9": "Cet élément nécessite d’abord un motif d’attente.",
+  "b5b497c0f54711d5": "Cela supprime également son historique de transferts et est irréversible.",
+  "10a9e28b9cf13a4c": "Vous ne pouvez pas modifier les éléments du groupe.",
+  "1a525f8d5889250d": "Répondez à toutes les questions obligatoires avant d'envoyer.",
+  "45cd754106419e28": "Vous ne pouvez pas transférer les éléments du groupe.",
+  "f70c1d5fd072ed10": [
+    "Commentaire de refus pour ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "36fa9e536e679b69": "Commentaire facultatif en cas de refus…",
+  "7004497230d2fdb4": [
+    "Réponse pour ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "5b16792855b8b3ce": "Saisissez votre réponse…",
+  "c20b620240addea0": "Cette demande d'exécution n'est plus active. Ouvrez le fil ou reprenez pour continuer.",
+  "00dce04101374839": [
+    "Répondre à ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "7cc78ec952cc53af": "Écrivez une réponse…",
+  "f61468b177b2655c": "Envoyer la réponse",
+  "e6a303e4c6bade09": "Voir le fil",
+  "9f25feb90583ab95": "Rouvrir",
+  "8c83a61e27d92f5c": [
+    "Rouvrir ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "36fab7f2f6d2d0d6": "Marquer comme en cours",
+  "3a1b49c0b45a8120": [
+    "Marquer ",
+    [
+      "_gt_1"
+    ],
+    " en cours"
+  ],
+  "886cfb00dc1d677a": "Fermer l’élément",
+  "79017253e4362596": [
+    "Fermer ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "68a94c46f0f38fd3": "Transférer l’élément",
+  "df64361e880ab23f": [
+    "Transférer ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "466266d7ac413e35": "Vous n’avez pas l’autorisation de modifier les éléments de ce groupe.",
+  "eb7268008024350c": "Éléments",
+  "7d5ec7bc6903d072": "Aucun élément pour l’instant.",
+  "497f18b69052d466": "Nouvel élément",
+  "4b4347a583a51a97": "A besoin de vous",
+  "39dac6271a9d79ea": "Rien n’attend votre réponse.",
+  "9f6c523d5c8281ea": "En cours",
+  "a7a4a933b4431c15": "Aucun élément en cours.",
+  "e60ce2d749ebeaca": "Aucun élément en attente.",
+  "a9aa3cec035efa0b": "Planifié",
+  "d97fe46010cc8c4a": "Aucun élément planifié.",
+  "7b2c647532e5445d": "Aucun élément fermé.",
+  "bd537e68c2d3086a": "Impossible d’enregistrer cet élément.",
+  "85be04e47bca6e19": "Modifier l’élément",
+  "ddb349e7ef5df2fb": "Titre de l’élément",
+  "15b84b70e8a191e9": "p. ex. Examiner une CI en échec",
+  "0dd780026a72ae8e": "Notes de l’élément",
+  "cb0b7f6397d425b2": "Motif d’attente",
+  "fca80fa9f3ff640a": "Qu’est-ce qui bloque cet élément ?",
+  "a02a92c1ef18d378": "Réponses suggérées",
+  "f81d191eed3c2adc": "Une réponse par ligne",
+  "050a2fc6dd4c2cff": "Créer un élément",
+  "1df78665adfcbd0b": "Enregistrer l’élément",
+  "fee482c1447f81ba": "Note de transfert",
+  "2ea6073ce7337901": "Ajoutez du contexte pour la personne qui reprendra ce sujet.",
+  "ef87d57ef09b710d": "Transfert…",
+  "9ef7fc9ce17c3a92": "Transférer",
+  "37453e0ffa7a5a67": "Ajoutez un titre.",
+  "2616828b1c0e1028": [
+    "Utilisez au maximum ",
+    [
+      "_gt_1"
+    ],
+    " caractères pour le titre."
+  ],
+  "b1e3c91f1fd0d222": [
+    "Utilisez au maximum ",
+    [
+      "_gt_1"
+    ],
+    " caractères pour les notes."
+  ],
+  "ce59d0e9226aa843": "Expliquez ce qu’attend cet élément.",
+  "8d5bb2830c7039bf": [
+    "Utilisez au maximum ",
+    [
+      "_gt_1"
+    ],
+    " caractères pour le motif d’attente."
+  ],
+  "c9829fcf904b8ec7": [
+    "Ajoutez au maximum ",
+    [
+      "_gt_1"
+    ],
+    " réponses suggérées."
+  ],
+  "650a562f3d38cd1c": [
+    "Chaque réponse suggérée doit comporter au maximum ",
+    [
+      "_gt_1"
+    ],
+    " caractères."
+  ],
   "516ffa09c2f64283": "Ciblé",
   "0813e9142f0486a6": "Historique des transferts",
   "1028b7ad22caa9ea": "Chargement des éléments…",
@@ -27862,297 +28675,519 @@
   "4238a72ce6b1aa33": "Assigner à",
   "a607fcc7fb9f6cec": "Note (facultatif)",
   "331f4a68a3e65e2c": "Le transfert met à jour l’assigné et le statut. Les éléments en attente reprennent lorsqu’ils sont transférés à un bot.",
-  "17b3f108fb3ccd2b": "Planifié",
-  "81211df345e37b30": "En cours",
-  "a8c3aca9c41f4ecd": "A besoin de vous",
-  "88ca9e6b9b36bfc1": "Terminé",
-  "1f34b5b4173c770a": "Fermé",
-  "e8d64cb8c3db5540": "Bot",
-  "c5094070a73d7bcb": "Vous",
-  "343d75e9f9a34a94": "Manuel",
-  "3c13e4ac5804f443": "Automatisation",
-  "8871619def3cf633": "Mention",
-  "32f31c2cd9cf435a": "Transfert",
-  "a146b5e80d24eff3": "En file d’attente",
-  "5e118165e7355bd8": "En cours",
-  "73b01abb2ee965ff": "A besoin de vous",
-  "6b47bd1ea33b3621": "En attente",
-  "a7dcee384dcc411a": "Réussie",
-  "57c97ebbb083de41": "Échec",
-  "b3b25a4beffe88cc": "Ignorée",
-  "949d4f1835ab7593": "Annulée",
-  "a9df68bc030e36fa": "Jamais exécutée",
-  "8280293f02ba899b": "En cours",
-  "785945eb62cf4739": "Réussie",
-  "81cea111a58206de": "Échec",
-  "499a988b89f1782d": "Ignorée",
-  "a5121c372cc0dcc6": "Regarder autour",
-  "00f58bcc2dfeb180": "Entretien de la mémoire",
-  "acea5ac78bf5e56a": "Actifs",
-  "6a965984298d158f": "Actifs",
-  "f5dc995aa1698062": "Planifiés",
-  "81afc538df46559d": "Fermés",
-  "92ad3a8c11b5586e": "Tout",
-  "61cc4784f7892ca2": "Décisions",
-  "b83dd9315cf20096": "Mémoire et âme",
-  "c10e4cda5cf70a34": "Transferts",
-  "9aed184998590b76": "Bot",
-  "4da5699362ee0594": "Entretien",
-  "bf03faf7e8e4490a": "Vous",
-  "3e56ed359a86bc52": "Importer",
-  "97c081c2cf30925f": "Modèle",
-  "4b611fa5e46eb127": "Distribué",
-  "3891ca5fdc212314": "En file d'attente",
-  "c22950840f160e80": "Échec",
-  "abcc8f99697cb425": "Accueil · {name}",
-  "14e4de3edbd3a7e1": "Cet élément n'est plus disponible.",
-  "7b805e6dc90480d4": "Chargement de l'élément…",
-  "d01f1f42a8a0ec91": "Retour à l'accueil",
-  "8c6d73607c7b972f": "Répondez avec vos propres mots…",
-  "12874b539f5fb5bd": "Envoyer un suivi à cet élément…",
-  "86d7ace9253fb9e4": "En file d'attente → {target}",
-  "6f0fbc2dac6baf1b": "Transfert mis en file d'attente pour {name} une fois l'exécution active terminée.",
-  "e5167391890c18fa": "Worker · Diff",
-  "00fcdba5017ad845": "Fil d'origine",
-  "bcc9a4b1c42d2680": "Démarrer",
-  "0e14df0ec2156e1a": "Transférer à l’utilisateur",
-  "fc36a58dfd63c2c6": "Transférer au bot",
-  "1a4a5fda846d1a5e": "Transférer à {name}",
-  "67abefbce68fe085": "Activité et décisions",
-  "e0388bc957b0b12d": "Réponse requise",
-  "16c7399e366bb4fa": "Répondre",
-  "71cf885f9cbe94d8": "Répondre à l'élément",
-  "bb081b4501ebd5a7": "Envoyer",
-  "cbfab84097a2d2dc": "Worker",
-  "9899cd5150df11e9": "Aucun élément actif pour le moment.",
-  "548f9db69b69ff04": "Ajout…",
-  "e32e18f774f16428": "Ajouter un élément",
-  "702152d796e8dad5": "Masquer les agents",
-  "64941ec5a85b72c9": "Changer d’agent",
-  "4679e9c470765171": "Pendant qu’il est occupé",
-  "75f1e502719f8c25": "Les nouveaux messages attendent la fin du tour en cours ou s’intègrent au tour en cours.",
-  "e468ef5966d29029": "Aucune tâche planifiée n’est encore associée à ce bot.",
-  "eabd188d487d0a95": "Historique des exécutions",
-  "9997a68e800c6b1f": "Travail en cours",
-  "8c5842e2caee1b92": "{count} en cours",
-  "e197c4963bacc746": "{count} en cours",
-  "a949f25dddfecc40": "Fil de travail",
-  "4bba3c14af0044b9": "Journal des décisions et de la mémoire",
-  "4ee4416ec2c5b4f8": "Chronologie des approbations, réponses, mises à jour de la mémoire et de l'âme, et transferts.",
-  "9ceb0f47db51f65a": "Invite : {prompt}",
-  "3dbba78dedfc4d6d": "MEMORY.md · Révision #{revision}",
-  "c60d839516130f06": "SOUL.md · Révision #{revision}",
-  "070bc18cdeda8c84": "{from} → {to}",
+  "13097397aaaa0455": "Planifié",
+  "d2341b3bde3cbac9": "En cours",
+  "1bb932baceb36df3": "A besoin de vous",
+  "e1b43281bdb379bc": "Terminé",
+  "e7ac0764bafbd40b": "Fermé",
+  "34825e50cadc2391": "Bot",
+  "18530471e46e8428": "Vous",
+  "7a47529aa520d136": "Manuel",
+  "5a8b36ff3454a866": "Automatisation",
+  "35fdeb37d8420190": "Mention",
+  "eae5f82c13e912c9": "Transfert",
+  "683d74cef8b77127": "En file d’attente",
+  "3a1dd61d4cf04a3f": "En cours",
+  "28a2af59e5ca2500": "A besoin de vous",
+  "3638cd126e03e3ee": "En attente",
+  "8a0119589e9c6416": "Réussie",
+  "792c9d4a020ac46f": "Échec",
+  "9beb2b9c5abd2761": "Ignorée",
+  "dcc2bdfe185740f8": "Annulé",
+  "7ab5c753f514791b": "Jamais exécutée",
+  "5374b1aaca3c3ad5": "En cours",
+  "94cd7d8b0c9c4e26": "Réussie",
+  "3808c508ecf16bc5": "Échec",
+  "49ee0b750459387e": "Ignorée",
+  "0e755f01917e8325": "Regarder autour",
+  "e66ff0030d37b5e4": "Entretien de la mémoire",
+  "1e8d06e8c9d77a8b": "Actifs",
+  "36a00206f03fcf4f": "Actifs",
+  "95f480675cbe7668": "Planifié",
+  "465bddd8fc1cdeff": "Fermé",
+  "ab96a822c5ebc0f0": "Tout",
+  "50d555cbf425ba5e": "Décisions",
+  "d6d1d8d674fe2c55": "Mémoire et âme",
+  "f005e5877a2a7104": "Transferts",
+  "b52ddb61b1e8c0ab": "Bot",
+  "fc6a0d3c059d82ea": "Entretien",
+  "8e3c9cb1d54d2dcc": "Vous",
+  "a72cdf51f1744340": "Importer",
+  "b9fb8c14d6cc7ef4": "Modèle",
+  "ef831e21e582f17f": "Distribué",
+  "263f7c201ca6d00a": "En file d’attente",
+  "c8746b3edf35d9f4": "Échec",
+  "c3affa1bd1dc08c5": [
+    "Accueil · ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "15cacd37390e40c6": "Cet élément n'est plus disponible.",
+  "425d798a391cc8d2": "Chargement de l'élément…",
+  "16e8205b7aa755f4": "Retour à l'accueil",
+  "6c093bf4fa7d6b87": "Répondez avec vos propres mots…",
+  "ddc4416b61754a81": "Envoyer un suivi à cet élément…",
+  "11e89fa47c9a9da4": [
+    "En file d'attente → ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "6778aaabd4e78938": [
+    "Transfert mis en file d'attente pour ",
+    [
+      "_gt_1"
+    ],
+    " une fois l'exécution active terminée."
+  ],
+  "96c9980d4633d503": "Worker · Diff",
+  "06833c1a3d034eac": "Fil d'origine",
+  "b72e8f72cbb9e9b3": "Démarrer",
+  "ef93ed301cab9e5b": "Transférer à l’utilisateur",
+  "84652c86bdb995d3": "Transférer au bot",
+  "1a12bae732133eb5": [
+    "Transférer à ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "2c504d0a5414c1a8": "Activité et décisions",
+  "e3cdfdfa20abdd93": "Réponse requise",
+  "9a726dafca1759f6": "Répondre",
+  "c6cb04676029ee5b": "Répondre à l'élément",
+  "b725d5af5e6ac805": "Worker",
+  "6168983d9aaedaeb": "Aucun élément actif pour le moment.",
+  "c18dce2d67661902": "Ajouter un élément",
+  "da7a9faf11288a2b": "Masquer les agents",
+  "21d1814dae311392": "Changer d’agent",
+  "8fa6a8be0a5ed96e": "Pendant qu’il est occupé",
+  "25144d5e4f35ca97": "Les nouveaux messages attendent la fin du tour en cours ou s’intègrent au tour en cours.",
+  "1787d03d1be89016": "Aucune tâche planifiée n’est encore associée à ce bot.",
+  "dd8ad7131ca34290": "Historique des exécutions",
+  "6a3cc10368d86ce0": "Travail en cours",
+  "98725ed66a863465": [
+    [
+      "_gt_1"
+    ],
+    " en cours"
+  ],
+  "27772aaeb1adf8a4": [
+    [
+      "_gt_1"
+    ],
+    " en cours"
+  ],
+  "bad1a3ceba8f76d1": "Fil de travail",
+  "d77672ad13173121": "Journal des décisions et de la mémoire",
+  "997b261325c09620": "Chronologie des approbations, réponses, mises à jour de la mémoire et de l'âme, et transferts.",
+  "6d8024b5a32cbc2b": [
+    "Invite : ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "41204dffc7238bcb": [
+    "MEMORY.md · Révision #",
+    [
+      "_gt_1"
+    ]
+  ],
+  "255a806c9e75aef4": [
+    "SOUL.md · Révision #",
+    [
+      "_gt_1"
+    ]
+  ],
+  "6cb4a9b0d5ed455b": [
+    [
+      "_gt_1"
+    ],
+    " → ",
+    [
+      "_gt_2"
+    ]
+  ],
   "bd71ce11dca19647": "Aucun modèle disponible.",
   "be34fd580b388bc6": "Chargement des exécutions…",
   "538af1f1ce001a29": "Aucune exécution enregistrée pour l’instant.",
   "9ed792fb64e9cf0b": "Chargement du journal…",
   "69eddd1ca0dc2751": "Aucune décision, mise à jour de mémoire ou transfert enregistré pour le moment.",
-  "c6ecee717dfa118b": "Di",
-  "47ef4ce689384c76": "Lu",
-  "05b6ad57ddc9cf50": "Ma",
-  "8c0815761bf5b061": "Me",
-  "cf2974e9fbb75853": "Je",
-  "aa92b88e3adcf48a": "Ve",
-  "43fe8ba8a74537d9": "Sa",
-  "94db3e945c7e5bbf": "Cette automatisation est désactivée.",
-  "e31d9df75f9bac8e": "Le bot est occupé par une autre exécution. Réessayez quand elle sera terminée.",
-  "a0de52eeaad8d467": "La politique d’outils du bot n’autorise pas cette automatisation.",
-  "dda1c452b9241696": "Les bots sont désactivés dans les paramètres.",
-  "3d5eebea30b375c3": "Aucune nouvelle conversation depuis le dernier entretien.",
-  "3065e2191716f80e": "Les nouvelles conversations nécessitent une proposition de mémoire. Vérifiez la proposition ci-dessous.",
-  "25e570b0a7798658": "Cette automatisation n’est pas encore due.",
-  "098a279df8b8fbb5": "Éteint",
-  "9caaaa14c63af7b3": "Quotidien",
-  "604dc0a6d08b3f44": "Hebdomadaire",
-  "88b2890384356140": "Nouveau",
-  "fa7a5ab9a702dd2a": "Écartée",
-  "3710ebe3c955a001": "Convertie",
-  "6c5f80b566ff2b92": "Tous",
-  "c4fa4b01d4efb329": "Créer un élément",
-  "482c9959318ce52f": "Démarrer un fil",
-  "3b1af000ec10f4b4": "Revue",
-  "2b596f49b7a88b9a": "Aucune action",
-  "0f9453b485d284d3": "Utilisateur",
-  "54864e84ced465cd": "Regarder autour",
-  "d085a7c66de6dc7f": "Modèle",
-  "539938bfa45bd6bc": "Fil",
-  "1c8c195df744f959": "Élément",
-  "cfa74a092762df71": "Projet",
-  "21f971681115aaa3": "Pull request",
-  "cd0bc06e5e8624a2": "Ticket",
-  "e6bfa7218c2d63f4": "Remarque",
-  "74cac516255068e4": "Regarder autour",
-  "6b382089b4cc2658": "Entretien de la mémoire",
-  "46d1fad057ca1042": "Skills",
-  "291d0308039fa6b2": "Éléments",
-  "b1d9ac6bea554f11": "Messagerie",
-  "06260101b6c5424b": "Modèles",
-  "9ad2019eecff0383": "Suggestions",
-  "0016a0240cd75909": "Conversations",
-  "9a3fef939011637f": "Politique d’outils",
-  "c061bfe44005797e": "Hériter",
-  "a7ee6f1fc11ca75d": "Remplacer",
-  "5e2236ccf9b5ffba": "Jour",
-  "94c00ff3d1c9116e": "Regarder autour",
-  "e3a6d3d8c2099162": "Analysez les éléments, exécutions et fils récents pour trouver des suggestions. Cette opération est en lecture seule.",
-  "06f0607eef6818c5": "Exécution…",
-  "9927d2de9b477de1": "Paramètres de regarder autour enregistrés.",
-  "64a592b5f4172d32": "Dernière exécution {time}",
-  "fbc1d548c8a2c0d4": "{count, plural, one {{count} suggestion} other {{count} suggestions}}",
-  "6e477bb41bd2e75d": "Prochaine exécution {time}",
-  "56d0800f14eff34b": "Lecture seule imposée par {by}",
-  "41b3c432b7d360a9": "Aucune nouvelle suggestion.",
-  "1b30cc8b05516591": "{count, plural, one {{count} suggestion créée.} other {{count} suggestions créées.}}",
-  "c884c176a8a83c33": "Exécuter automatiquement pendant les heures actives.",
-  "5359b8d82b24ec69": "Heure de début",
-  "2bf23852a009468f": "Heure de fin",
-  "732f030a4b4c2638": "Toutes les",
-  "76aa78862c108a10": "{count} heures",
-  "baeff1588f27d90d": "Choisissez au moins un jour de la semaine.",
-  "7e8ea6422a388307": "L’heure de fin doit être égale ou postérieure à l’heure de début.",
-  "b9ed04bd589e63f1": "Choisissez une heure valide.",
-  "8e7edfeb64cf6fd0": "Choisissez un intervalle entre 1 et 12 heures.",
-  "d89e40d4f648d64a": "Choisissez des jours de la semaine valides.",
-  "3a653bcd820ea704": "Choisissez une fréquence valide.",
-  "1fd8be0b5d0f3341": "Suggestion écartée.",
-  "23096a6364e1c657": "Écarter « {title} » ?",
-  "ae4b158cabd7e1f8": "Les suggestions écartées restent dans l’historique mais quittent la liste des nouvelles.",
-  "c71dfd8692cfe440": "Inspection ignorée.",
-  "01d115ca1d7d9bf5": "Inspection démarrée.",
-  "460288eb454f86b3": "Suggestions",
-  "98aebe9d917ab120": "Idées de suivi issues de regarder autour ou du bot. Convertissez-en une en élément ou en fil.",
-  "6507bc72d17c7c57": "Inspection en cours…",
-  "a039fb8d5126f46f": "Nouvelle suggestion",
-  "30226feb43b5f0a1": "Aucune suggestion pour l’instant. Lancez regarder autour ou ajoutez-en une.",
-  "ff279733a93fb758": "Aucune suggestion avec ce statut.",
-  "5c4743d83054c524": "Créée le {time}",
-  "962ee5de1ac4261c": "Action suggérée :",
-  "c2c20cabb7f304e9": "Ouvrir le fil de preuve",
-  "09a84ae486c5671b": "Convertir",
-  "9377c9470bc64da0": "Ouvrir le fil converti",
-  "d83970f7ae51491c": "Convertie le {time}",
-  "93604a3a985793d2": "Écartée le {time}",
-  "04370faf3fe9baa5": "Suggestion convertie",
-  "7f46c980caf91329": "Élément créé : {title}",
-  "317ac4cbd0379e5e": "Un nouveau fil a été démarré.",
-  "42e6bbd043363458": "Le titre est trop long.",
-  "63ebd5623c382415": "Le résumé est trop long.",
-  "de9980ae731d7492": "Ajoutez une action suggérée.",
-  "946b5560cd3ffc23": "L’action suggérée est trop longue.",
-  "8b3b8e7c1576a45a": "Ajoutez au maximum 20 éléments de preuve.",
-  "11f9383d09747cd6": "Ajoutez un libellé à chaque élément de preuve.",
-  "cbfa5f7e419d00fd": "Un libellé de preuve est trop long.",
-  "103f70a7a392dcf3": "Une URL de preuve est trop longue.",
-  "e9910676704bd0af": "Vérifiez les champs de la suggestion.",
-  "e2d7d9a8bc77245e": "Suggestion créée.",
-  "b18f36c2f39bec9f": "Suggestion mise à jour.",
-  "627e923ad79e4404": "Modifier la suggestion",
-  "229f764e1891d47c": "Titre de la suggestion",
-  "8074aaf129ee906c": "ex. Enquêter sur les vérifications échouées",
-  "7647e839ec91f019": "Résumé de la suggestion",
-  "a64bac814bb16522": "Pourquoi est-ce important ?",
-  "7b7e49bcc9f6c257": "Action suggérée",
-  "626e7028fa198305": "Que devrait-il se passer ensuite ?",
-  "7fae105ec76732a0": "Ajouter une preuve",
-  "12379749960c028e": "Libellé de preuve",
-  "691c0b60e0c4b574": "Libellé",
-  "ed973fa9f48b3c9c": "URL de preuve",
-  "6d8c6adb576af39e": "URL (facultative)",
-  "00a526f0f2a9b939": "Créer la suggestion",
-  "80da45999ee4822b": "Enregistrer la suggestion",
-  "2cd434f500618685": "Le corps est trop long.",
-  "4ba795a156f16b14": "Vérifiez les champs de conversion.",
-  "fd9835390db5a20c": "Convertir la suggestion",
-  "6e073b34868506db": "Élément",
-  "060252196f16b26e": "Corps de l’élément",
-  "58c3ebd79c5f69df": "Conversion…",
-  "145af66afe8d97a8": "Convertir en élément",
-  "ce45e66948393980": "Convertir en fil",
-  "f4f924e4d7d348ad": "memory.md a changé depuis votre chargement. Rechargez la mémoire la plus récente avant de réappliquer.",
-  "39606b1bc6bdfa31": "Appliquer cette proposition de mémoire ?",
-  "21e977d504eb84a8": "memory.md sera réécrit et soul.md ne changera pas.",
-  "76d6ea1ff8af2d39": "Appliquer la proposition",
-  "3b41f191b32e306c": "Annuler le dernier entretien de la mémoire ?",
-  "566ecf12be153010": "memory.md sera restauré depuis la révision précédente.",
-  "8cdb90ce112d684f": "Annuler le dernier entretien",
-  "c342401245c6c241": "Entretien de la mémoire",
-  "18e7487e68cb3179": "Met régulièrement à jour memory.md à partir des conversations récentes. soul.md n’est jamais modifié.",
-  "7c3cca288a82c82d": "Exécuter la vérification",
-  "5a163340517abe66": "Paramètres d’entretien de la mémoire enregistrés.",
-  "1d4f0672c651d582": "Dernière révision appliquée {revision}",
-  "e7e2b2a744933e32": "Une proposition de mémoire est requise.",
-  "eb462ae417d3d96e": "Aucune nouvelle conversation à résumer.",
-  "02348512ea95f0b4": "Proposition de mémoire appliquée.",
-  "73aeeeb87ee76604": "Aucune modification n’a été appliquée.",
-  "83fbf49aaa3a7118": "Proposition de mémoire",
-  "9c41b14b2a9f601b": "La mémoire actuelle est la révision {revision}.",
-  "1e0776e805d6f2eb": "Chargement de la mémoire actuelle…",
-  "31ff3c3a81585ea8": "Utiliser la mémoire actuelle",
-  "67c12a4984af0770": "memory.md proposé",
-  "585de8aced4c4c8d": "Collez ou rédigez le contenu proposé de memory.md…",
-  "746155964655dc97": "La proposition de mémoire ne peut pas être vide.",
-  "996cdff8c888d524": "La proposition de mémoire dépasse {limit} caractères.",
-  "3f5db6d8ea86aeb5": "La proposition de mémoire contient des caractères non pris en charge.",
-  "d5161033ace44d3e": "Annulation…",
-  "bd6f6ad30343a414": "Application…",
-  "f9795efe556146ba": "Mémoire mise à jour vers la révision {revision}.",
-  "c7271e3b222d5b51": "Mémoire restaurée",
-  "2847a06e44daa49a": "Révision {from} restaurée en tant que révision {to}.",
-  "7810b950aa5641a5": "Recharger la mémoire",
-  "a88f56a33ee3ac00": "Historique des révisions de la mémoire",
-  "5f4bea355d230d22": "Révision {revision}",
-  "94f0b20b3958fbce": "Utilisateur",
-  "2238aef17f77b241": "Agent",
-  "713831752c43f94d": "L’entretien de la mémoire est désactivé.",
-  "3fc18a8758e9a32d": "S’exécute chaque jour à {time}.",
-  "1bb374ec529bb7fd": "S’exécute chaque {weekday} à {time}.",
-  "d89ad31bf0aebe92": "Heure",
-  "9d33569ad565f3ce": "Skill supprimé.",
-  "11e722daab39512b": "Supprimer le skill « {name} » ?",
-  "c313b8012973bd81": "Skills Markdown que ce bot peut charger dans son contexte.",
-  "95094ea549f653ea": "Révision des skills {revision}",
-  "8a98398878132403": "Chargement des skills…",
-  "27db8f006992b8d5": "Nouveau skill",
-  "869fada8c330c92b": "{bytes} o",
-  "004648543aff2ad9": "Skill enregistré.",
-  "93147043a8619b64": "Modifier le skill",
-  "720dc097407618ea": "Ajoutez un nom de skill.",
-  "521a3c760227a4fa": "Le nom du skill est trop long.",
-  "c3957d486cdafca4": "Utilisez lettres, chiffres, points, traits de soulignement ou tirets pour le nom du skill.",
-  "c7296b879449b616": "Un skill portant ce nom existe déjà.",
-  "d6d9734bb70d785c": "Le contenu du skill dépasse la limite de caractères.",
-  "3042a7494c0157d6": "Le contenu du skill dépasse la limite d’octets.",
-  "3a6cfb93116f7883": "Le contenu du skill contient des caractères non pris en charge.",
-  "2cb4642422c935c3": "Nom du skill",
-  "04009945ca0d74ca": "ex. review-checklist",
-  "f61859a6230bcec2": "Contenu du skill",
-  "7a8471dc437bc0db": "Instructions Markdown avec frontmatter YAML facultatif",
-  "820611b8b5b46633": "Utilisez jusqu’à {count} caractères dans le nom du skill.",
-  "4aa0a306da5b633f": "Enregistrer le skill",
-  "1fdb38ad3afa1997": "Créer le skill",
-  "85f7e2aec4bb0500": "Politique d’outils",
-  "998655594e36266f": "Limite les outils et capacités MCP intégrés de T3 que ce bot peut utiliser. Les outils shell ou fichiers natifs du fournisseur suivent les permissions d'exécution du bot.",
-  "7ebf9b845b677e12": "Politique d’outils enregistrée.",
-  "baac71b9ea1505ec": "Bloquez les actions d’écriture pour les outils du bot.",
-  "c8e834f17fb0baa2": "Toutes les capacités",
-  "c95d90bfb79071bc": "Capacités sélectionnées",
-  "f985acc9b09448e2": "Outils autorisés",
-  "de345e8904e30c4c": "Un nom d’outil par ligne",
-  "e32e11060370dd46": "Serveurs MCP autorisés",
-  "dd3ba3bc3b89834e": "Un nom de serveur par ligne",
-  "779a71d5f5908af5": "Autorisées :",
-  "f86d1b3defd75cea": "Aucun",
-  "061f805cc0199d7d": "Refusées :",
-  "ade620c8f4060eca": "Outils autorisés :",
-  "8ab8e8f91637c6ed": "Serveurs MCP autorisés :",
-  "79e949755a7086f3": "Une capacité ne peut pas être à la fois autorisée et refusée.",
-  "750b62d2f8474a80": "Une politique de remplacement doit autoriser au moins une capacité ou toutes les capacités.",
-  "97982499d5117bdd": "Ajoutez au maximum 200 outils autorisés.",
-  "9c726380c1666634": "Un nom d’outil est trop long.",
-  "01a83cc5a7a2d205": "Ajoutez au maximum 50 serveurs MCP autorisés.",
-  "1fbb3fb38c794488": "Un nom de serveur MCP est trop long.",
-  "634b98e8ed9ca1ca": "Enregistrer la politique",
+  "b7ea7dfbb8ca647c": "Di",
+  "eaa3e59bdbab5a0c": "Lu",
+  "e18b319fd0e2ab91": "Ma",
+  "83474bc01c31f7d2": "Me",
+  "4998003903fcb08c": "Je",
+  "a362363cc4ed0814": "Ve",
+  "3f459a0b99bccb51": "Sa",
+  "da352e2cfbab81ee": "Cette automatisation est désactivée.",
+  "69c772d8aa637797": "Le bot est occupé par une autre exécution. Réessayez quand elle sera terminée.",
+  "bfcf5538bf68350c": "La politique d’outils du bot n’autorise pas cette automatisation.",
+  "328d8fbdceed615f": "Les bots sont désactivés dans les paramètres.",
+  "9f153c3724b11b00": "Aucune nouvelle conversation depuis le dernier entretien.",
+  "0afc9e83568d076d": "Les nouvelles conversations nécessitent une proposition de mémoire. Vérifiez la proposition ci-dessous.",
+  "6b1701fa583f6af5": "Cette automatisation n’est pas encore due.",
+  "46a2c07c248649db": "Éteint",
+  "fdd8ce4c828c7229": "Quotidien",
+  "7c3111bba1b187b7": "Hebdomadaire",
+  "c31ca8f7a596fefd": "Nouveau",
+  "3878103044fe33a9": "Écartée",
+  "5501bb31db0e5ca2": "Convertie",
+  "685dfbf0a8ef97f9": "Tout",
+  "9ee8baddda09df1f": "Créer un élément",
+  "837336f633793ca7": "Démarrer un fil",
+  "640dcd622991a608": "Revue",
+  "64da9f5b76631b24": "Aucune action",
+  "80ec87ee19efdbb3": "Utilisateur",
+  "1954ae9f0b70afe0": "Regarder autour",
+  "48952b65ac104280": "Modèle",
+  "e50e81598ed6525c": "Fil",
+  "9f7f50c2cef234e9": "Élément",
+  "627202ddb38f069b": "Projet",
+  "6d54745e4fd7e978": "Pull request",
+  "2bc8681ce9fb1a42": "Ticket",
+  "079962ca8c86b218": "Remarque",
+  "4cba65b428bbb99f": "Regarder autour",
+  "4693e97d7270990c": "Entretien de la mémoire",
+  "8f082f717d47b6d4": "Skills",
+  "09df76d1843a486e": "Éléments",
+  "acf8331658253502": "Messagerie",
+  "8d4be13351451f50": "Modèles",
+  "e9d1b6660fda373c": "Suggestions",
+  "e6ffeb74db981b62": "Conversations",
+  "efe3643c87a8a4f9": "Politique d’outils",
+  "8d74634502160391": "Hériter",
+  "fd2caa2a7dc519c3": "Remplacer",
+  "1a0bf0162853daed": "Jour",
+  "67a24e75a7ae44d3": [
+    "Diminuer ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "989c365f44e00a50": [
+    "Augmenter ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "57d579f41159af8f": "Regarder autour",
+  "aa51702d9fc4d9b8": "Analysez les éléments, exécutions et fils récents pour trouver des suggestions. Cette opération est en lecture seule.",
+  "c7833cf9956f8ca1": "Exécution…",
+  "aca02ccdc37d98ac": "Paramètres de regarder autour enregistrés.",
+  "de7a138230d6791f": [
+    "Dernière exécution ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "0fa43b2b4fbf7b7a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " suggestion"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " suggestions"
+        ]
+      }
+    ]
+  ],
+  "ceee1a51054bfc8f": [
+    "Prochaine exécution ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "2f5ff57b587d86d1": [
+    "Lecture seule imposée par ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "c028d94d06484ed6": "Aucune nouvelle suggestion.",
+  "f6cf96c08d189389": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " suggestion created."
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " suggestions created."
+        ]
+      }
+    ]
+  ],
+  "3f55a95d6b887584": "Exécuter automatiquement pendant les heures actives.",
+  "907b7ef16a097762": "Heure de début",
+  "d5794e0e8ae56f96": "Heure de fin",
+  "35770001fb335daf": "Toutes les",
+  "ecfbc33da3c626c8": [
+    [
+      "_gt_1"
+    ],
+    " heures"
+  ],
+  "29b56193c028e3e3": "Suggestion écartée.",
+  "986440ba84319984": [
+    "Écarter « ",
+    [
+      "_gt_1"
+    ],
+    " » ?"
+  ],
+  "01013d86ec4ad259": "Les suggestions écartées restent dans l’historique mais quittent la liste des nouvelles.",
+  "b49593c2ff85f92e": "Inspection ignorée.",
+  "0d177c5a6670b837": "Inspection démarrée.",
+  "c3d067503b300cdb": "Suggestions",
+  "703bcf30f70ca94d": "Idées de suivi issues de regarder autour ou du bot. Convertissez-en une en élément ou en fil.",
+  "45463a531895ccc0": "Inspection en cours…",
+  "64d5a984c8d94ace": "Nouvelle suggestion",
+  "4e9433793f83dbc8": "Aucune suggestion pour l’instant. Lancez regarder autour ou ajoutez-en une.",
+  "84a87d323f859868": "Aucune suggestion avec ce statut.",
+  "f3a70cfe8960aec1": [
+    "Créée le ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "93cb94aff0618a48": "Action suggérée :",
+  "926ac1c0e4db9c84": "Ouvrir le fil de preuve",
+  "1a5348c34ec4ab54": "Convertir",
+  "beef3072bc6c8107": "Ouvrir le fil converti",
+  "30140614ca0e3beb": [
+    "Convertie le ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "1fff5439fa26b604": [
+    "Écartée le ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "fb3a51f2ad9ff0fd": "Suggestion convertie",
+  "dbb22dbca8483261": [
+    "Élément créé : ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "3df04757db249af4": "Un nouveau fil a été démarré.",
+  "8d86aabd0493bfdb": "Vérifiez les champs de la suggestion.",
+  "8f404d631b37a4ba": "Suggestion créée.",
+  "36175f98ca94b06f": "Suggestion mise à jour.",
+  "04856ee3eba322bc": "Modifier la suggestion",
+  "65a00c22dd00c2e5": "Titre de la suggestion",
+  "8f805ad877a58911": "ex. Enquêter sur les vérifications échouées",
+  "acbb569baa8d8cce": "Résumé de la suggestion",
+  "8db4c85745b04422": "Pourquoi est-ce important ?",
+  "4fba62a03e7a8b3c": "Action suggérée",
+  "1b881a20b9d06bf1": "Que devrait-il se passer ensuite ?",
+  "fc41a06995c4c5d4": "Ajouter une preuve",
+  "c79de29d53e7ff27": "Libellé de preuve",
+  "07a05457b24abbfa": "URL de preuve",
+  "2e37500e64b5dfac": "URL (facultative)",
+  "6a6f3ba4c0d2996e": "Créer la suggestion",
+  "7e7f2008b01b8a5e": "Enregistrer la suggestion",
+  "909178cb6ba2650e": "Vérifiez les champs de conversion.",
+  "9b057aa7dd68ec41": "Convertir la suggestion",
+  "d5a50c0c7939b579": "Élément",
+  "8a74e305ae3a7888": "Corps de l’élément",
+  "48be334d8e0a19a3": "Conversion…",
+  "980e7cb8b207c3f3": "Convertir en élément",
+  "4df87fdab63d2c86": "Convertir en fil",
+  "273b13520d108b2c": "memory.md a changé depuis votre chargement. Rechargez la mémoire la plus récente avant de réappliquer.",
+  "24e1353b063be929": "Appliquer cette proposition de mémoire ?",
+  "ce9797e7c6c2f6d6": "memory.md sera réécrit et soul.md ne changera pas.",
+  "ba5d254d1093f6a8": "Appliquer la proposition",
+  "270bf7c78f0cb8fe": "Annuler le dernier entretien de la mémoire ?",
+  "969733bce7de009e": "memory.md sera restauré depuis la révision précédente.",
+  "dd9989eb9167174d": "Annuler le dernier entretien",
+  "5246eaa5307e163a": "Entretien de la mémoire",
+  "04478d470199f573": "Met régulièrement à jour memory.md à partir des conversations récentes. soul.md n’est jamais modifié.",
+  "ec087463e4c74c6c": "Exécuter la vérification",
+  "b536c5bc6fe684d2": "Paramètres d’entretien de la mémoire enregistrés.",
+  "56f405f3fb54cb54": [
+    "Dernière révision appliquée ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "a50a928077d3fe17": "Une proposition de mémoire est requise.",
+  "d5d2fc51504b4f59": "Aucune nouvelle conversation à résumer.",
+  "f07b799e127f0767": "Proposition de mémoire appliquée.",
+  "195b4e56a946b590": "Aucune modification n’a été appliquée.",
+  "fd875e1439dc8d9f": "Proposition de mémoire",
+  "d2934d4cc804c107": [
+    "La mémoire actuelle est la révision ",
+    [
+      "_gt_1"
+    ],
+    "."
+  ],
+  "626b008e8f442fdc": "Chargement de la mémoire actuelle…",
+  "4b17911f377440a9": "Utiliser la mémoire actuelle",
+  "33577a119134924e": "memory.md proposé",
+  "5108f76f5fad9717": "Collez ou rédigez le contenu proposé de memory.md…",
+  "7962a45837d7c72a": "Annulation…",
+  "553b6ca4dea977db": "Application…",
+  "ef72d9467f12d402": [
+    "Mémoire mise à jour vers la révision ",
+    [
+      "_gt_1"
+    ],
+    "."
+  ],
+  "61adcc55a3fece0c": "Mémoire restaurée",
+  "ac935869abbd0617": [
+    "Révision ",
+    [
+      "_gt_1"
+    ],
+    " restaurée en tant que révision ",
+    [
+      "_gt_2"
+    ],
+    "."
+  ],
+  "09b9217b4ec8fd4b": "Recharger la mémoire",
+  "0062e6aef255505b": "Historique des révisions de la mémoire",
+  "2d47b3beb3d79c22": [
+    "Révision ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "0285c60dcf77d205": "Utilisateur",
+  "32aee2aa6435ea63": "Agent",
+  "c6fea7764e219173": "L’entretien de la mémoire est désactivé.",
+  "124dff74ee1a06e1": [
+    "S’exécute chaque jour à ",
+    [
+      "_gt_1"
+    ],
+    "."
+  ],
+  "dae53727d433f08c": [
+    "S’exécute chaque ",
+    [
+      "_gt_1"
+    ],
+    " à ",
+    [
+      "_gt_2"
+    ],
+    "."
+  ],
+  "867635f7b1a0258b": "Heure",
+  "f0a09a44724c924d": "Skill supprimé.",
+  "e65fa7637adba598": [
+    "Supprimer le skill « ",
+    [
+      "_gt_1"
+    ],
+    " » ?"
+  ],
+  "d6ce53ecadd68617": "Skills Markdown que ce bot peut charger dans son contexte.",
+  "f334fb471808f2e6": [
+    "Révision des skills ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "e59856a251390a12": "Chargement des skills…",
+  "1c3502410de7989a": "Nouveau skill",
+  "233cee96377a80a3": [
+    [
+      "_gt_1"
+    ],
+    " o"
+  ],
+  "f8c9256da61830b0": "Skill enregistré.",
+  "95a5266a2f8278d2": "Modifier le skill",
+  "9caed881c8b20a6f": "Nom du skill",
+  "a209c1abf7376418": "ex. review-checklist",
+  "03c50a5be9511336": "Contenu du skill",
+  "61f9d503b7875185": "Instructions Markdown avec frontmatter YAML facultatif",
+  "db0525be59ec5ed4": [
+    "Utilisez jusqu’à ",
+    [
+      "_gt_1"
+    ],
+    " caractères dans le nom du skill."
+  ],
+  "c8fcce8132f6bac4": "Enregistrer le skill",
+  "d1b3eb8864c7054e": "Créer le skill",
+  "ce72c4b488071b5b": "Politique d’outils",
+  "83b1156f9a0d6b40": "Limite les outils et capacités MCP intégrés de T3 que ce bot peut utiliser. Les outils shell ou fichiers natifs du fournisseur suivent les permissions d'exécution du bot.",
+  "da04cfa5c49c3b0d": "Politique d’outils enregistrée.",
+  "d87be150ee547cb0": "Bloquez les actions d’écriture pour les outils du bot.",
+  "359edf7630a1636f": "Toutes les capacités",
+  "af732b40d02a4c61": "Capacités sélectionnées",
+  "551ab057879cb102": "Outils autorisés",
+  "a45208e2e4e5ed64": "Un nom d’outil par ligne",
+  "eac465b7a3785fcf": "Serveurs MCP autorisés",
+  "ccaabac7381d30e9": "Un nom de serveur par ligne",
+  "376098d937a2cc55": "Autorisées :",
+  "fb3f717ae530e2b5": "Refusées :",
+  "dffa13a43338dd0d": "Outils autorisés :",
+  "db7d4681a630934e": "Serveurs MCP autorisés :",
+  "93256e7082ebbed8": "Enregistrer la politique",
+  "04a4651274d2d11d": "Choisissez au moins un jour de la semaine.",
+  "826f102b6813aad3": "L’heure de fin doit être égale ou postérieure à l’heure de début.",
+  "bb11297bd3ef3d01": "Choisissez une heure valide.",
+  "0c3682d402261383": "Choisissez un intervalle entre 1 et 12 heures.",
+  "c08bdb13020da075": "Choisissez des jours de la semaine valides.",
+  "0d295af206f06968": "Choisissez une fréquence valide.",
+  "9499c6268ae11431": "Le titre est trop long.",
+  "ae21ffc000bf636a": "Le résumé est trop long.",
+  "fcd88a74fd00865b": "Ajoutez une action suggérée.",
+  "f57c7485bcb1ceee": "L’action suggérée est trop longue.",
+  "3b93b48a49b22c32": "Ajoutez au maximum 20 éléments de preuve.",
+  "c2346a3cfdba460b": "Ajoutez un libellé à chaque élément de preuve.",
+  "3c6781139e2441f2": "Un libellé de preuve est trop long.",
+  "59ab40b6288ae0b4": "Une URL de preuve est trop longue.",
+  "33ee7556e23614d4": "Le corps est trop long.",
+  "7da21a33fc582749": "La proposition de mémoire ne peut pas être vide.",
+  "adf69f9e94d3473a": [
+    "La proposition de mémoire dépasse ",
+    [
+      "_gt_1"
+    ],
+    " caractères."
+  ],
+  "e8dfa71a47db2066": "La proposition de mémoire contient des caractères non pris en charge.",
+  "640541520e5a0e9b": "Ajoutez un nom de skill.",
+  "f00e3939d8a4e994": "Le nom du skill est trop long.",
+  "ab615ab02eee331f": "Utilisez lettres, chiffres, points, traits de soulignement ou tirets pour le nom du skill.",
+  "fb28cfbebfc02826": "Un skill portant ce nom existe déjà.",
+  "2d3620d80374a15d": "Le contenu du skill dépasse la limite de caractères.",
+  "635edb2a9722a7da": "Le contenu du skill dépasse la limite d’octets.",
+  "378f2de65d5c2c57": "Le contenu du skill contient des caractères non pris en charge.",
+  "96626efa0a1020c8": "Une capacité ne peut pas être à la fois autorisée et refusée.",
+  "0d61be382782b793": "Une politique de remplacement doit autoriser au moins une capacité ou toutes les capacités.",
+  "77f81479f4e25f04": "Ajoutez au maximum 200 outils autorisés.",
+  "2538ed368c9bb6d4": "Un nom d’outil est trop long.",
+  "7c61c78bfd458a9e": "Ajoutez au maximum 50 serveurs MCP autorisés.",
+  "dd466ad9565e420d": "Un nom de serveur MCP est trop long.",
   "5378e99205d9d520": "Chargement de regarder autour…",
   "ff31b8b586635648": "Jours actifs",
   "fd6c1a805f8616a4": "Vous n'avez pas la permission de modifier les paramètres de regarder autour.",
@@ -28189,78 +29224,45 @@
   "c491dea1d7238178": "Appliqué par T3",
   "7a695ad188bda19b": "Dépend du bac à sable du fournisseur",
   "f45a23c01488ef56": "Vous n'avez pas la permission de modifier la politique d’outils.",
-  "b011e78bc0380cdd": "Orca",
-  "eb0277b8f533a87d": "OpenClaw",
-  "663b40ab2c33123b": "Hermes",
-  "20d23e09574825a3": "Générique",
-  "9ccc3fecb25e3c9d": "Inconnu",
-  "11a6e5ad6ffc6e86": "Âme",
-  "7a34f2a1176c990c": "Mémoire",
-  "ec5ba69b6662e977": "Skill",
-  "45307d3f7ed93e54": "Ajouter",
-  "cb8bdfe01e4c7f4a": "Mettre à jour",
-  "765af822725153b9": "Inchangé",
-  "2a21925137e3ec5f": "Conflit",
-  "ff5712759cfbbcc1": "Revue",
-  "3963fd33b4e9a79b": "Publication",
-  "65f840dedb1b109f": "Triage",
-  "0894d7d840e77699": "Développement",
-  "7cdaa883aedb4675": "Maintenance",
-  "3ae30a5d6e78e9cb": "Identifiants ignorés",
-  "f06aea267032b054": "Lien symbolique ignoré",
-  "5a784e23c895ac7d": "Pas un fichier",
-  "98733666923599c2": "Fichier trop volumineux",
-  "549d0c7e7f395393": "Limite de skills atteinte",
-  "63f8fa4cb62a9922": "Type de fichier non pris en charge",
-  "f56d96d272d19f4c": "Nom de skill non valide",
-  "d387f3d8552a767b": "Contenu non valide",
-  "5d3b48f87fc18a25": "Skill non valide",
-  "045a0b0c130b17bb": "Aucun fichier de skill pris en charge",
-  "411512fd2a74bb95": "Dossier de skills ambigu",
-  "c72c380a90d7b9f4": "Trop volumineux pour l’accueil du bot",
-  "1a74e5e44230408b": "Fichier de skill trop volumineux",
-  "692ab6310c81b85f": "Choisir un modèle",
-  "523b3fd13f7cfa9b": "Sélectionnez un modèle.",
-  "8950cd42b18423ee": "Sélectionnez un projet d’accueil.",
-  "25f55c0a9d62467c": "Sélectionnez un modèle.",
-  "0e929f7b876bfcab": "Vérifiez le modèle, le nom, le projet d’accueil et le modèle de langage.",
-  "8cbd6854fc18ea5d": "Environnement indisponible",
-  "0a6fb7dfc1925511": "Projet d’accueil",
-  "313bf49c687d15c4": "Nom du modèle",
-  "a440aa3397fbf112": "ex. local-dev-maintainer",
-  "97764c69ad6aeb4d": "Emoji ou URL d'image",
-  "81c1821a798da1fe": "Modèles",
-  "205c3f19b53e12f5": "v{version}",
-  "eba00638c6719508": "Sélectionné",
-  "bf0f37f53a4e2d62": "Aperçu",
-  "04b1b34311fa563d": "Afficher le contenu du fichier",
-  "11c6619e2fb4a528": "Masquer le contenu du fichier",
-  "ec19de85039d2e9f": "Tous les jours à {time}",
-  "790314e234d8e262": "Afficher le prompt",
-  "1827884e4a8f02f7": "Masquer le prompt",
-  "f8d29f698314bb6e": "Création…",
-  "1df5c7a27f78bb3a": "Saisissez le chemin d’un dossier à inspecter.",
-  "885c7ee805ac9894": "Le dossier d’importation a changé depuis son inspection. Inspectez-le à nouveau avant d’appliquer.",
-  "51f013da03c7870d": "Chargez l’âme, la mémoire, les skills et les automatisations en pause depuis un dossier de bot dans {name}.",
-  "c027ac4c32ddf45c": "Chargez l’âme, la mémoire, les skills et les automatisations en pause depuis un dossier de bot dans un bot.",
-  "19b227b735b241a6": "Choisir un bot",
-  "751989a157020883": "Dossier du bot",
-  "cfa217c8e7e75bf9": "Chemin du dossier du bot",
-  "a1af57148f495eab": "Inspection…",
-  "78fea3acd9f19d61": "Inspecter",
-  "7da1d7e84b508bea": "Plan d’importation",
-  "4ed85de1d89f5c50": "Fichiers à importer ({count})",
-  "0597956bf8594517": "Tâches à créer ({count})",
-  "3b1f93b4775fd5e2": "Entrées ignorées ({count})",
-  "ea29607f53d68cb8": "Conserver les modifications locales",
-  "b80d0da84a8a49ad": "Écraser local",
-  "e6b1dab24625f76f": "Je comprends que le contenu importé n’est pas fiable et je confirme l’écriture de ces fichiers.",
-  "16d601a88540c843": "Importation terminée",
-  "1a0511f61aef9a7a": "Fichiers importés : {count}",
-  "81fea77ab4794c2b": "Tâches en pause créées : {count}",
-  "9052eedb4a4039b9": "Inspecter à nouveau",
-  "fd8f75f97a5c0e6d": "Import…",
-  "070487776fed89f1": "Appliquer l’importation",
+  "1dee507194b7f1a7": "Orca",
+  "32006a22e3b8849c": "OpenClaw",
+  "cc8727c30c14c6b4": "Hermes",
+  "a56e32a2b444de24": "Générique",
+  "317db6e47531dfcb": "Inconnu",
+  "6d873647d4d74f09": "Âme",
+  "4f06a84a9a92bac5": "Mémoire",
+  "8b978c1337d10071": "Skill",
+  "7d9ca3364f173889": "Ajouter",
+  "00a9940be4aa8067": "Mettre à jour",
+  "7f1a889793f2d23f": "Inchangé",
+  "474b891924df9d23": "Conflit",
+  "2e4810e6ced1c8db": "Revue",
+  "d3dbc6a3b275d867": "Publication",
+  "a556c30defb28ff5": "Tri",
+  "55c9129158507199": "Développement",
+  "bdaaaa070f4c698e": "Maintenance",
+  "28d008e44566f86b": "Identifiants ignorés",
+  "9ffd92767c0a6978": "Lien symbolique ignoré",
+  "addd30e14527e440": "Pas un fichier",
+  "cb181ddff193002a": "Fichier trop volumineux",
+  "d8380b7320302922": "Limite de skills atteinte",
+  "5f118abb49eda2dc": "Type de fichier non pris en charge",
+  "e56d7d5954abfd7a": "Nom de skill non valide",
+  "55ee673bff0df8f9": "Contenu non valide",
+  "bad030708dd02982": "Skill non valide",
+  "734ff233c943c6f5": "Aucun fichier de skill pris en charge",
+  "357ca3434ee75150": "Dossier de skills ambigu",
+  "824ddb5842284d1f": "Trop volumineux pour l’accueil du bot",
+  "4234ac0591334c9d": "Fichier de skill trop volumineux",
+  "c95c21328706a885": [
+    [
+      "_gt_1"
+    ],
+    ", ",
+    [
+      "_gt_2"
+    ]
+  ],
   "2111bfc74589c9f2": "Les modèles ajoutent des fichiers de départ, des skills et des automatisations en pause.",
   "0ec91c648515b204": "Connectez un environnement pour créer un bot depuis un modèle.",
   "9e245fe8f383f3cc": "Aucun environnement ne correspond à ces filtres. Modifiez le filtre ci-dessus.",
@@ -28292,42 +29294,6 @@
   "1849784daaf55112": "Rien à importer depuis ce dossier.",
   "240c68a9f2b5cff9": "Choisissez le bot dans lequel importer.",
   "1ca2a42c0d6d642d": "Vous n'avez pas la permission d’importer dans cet environnement.",
-  "893c97d9858d2b8a": "Retirer « {name} » de « {group} » ?",
-  "8ef9b5a4096d00a3": "Leurs exécutions actives dans ce groupe sont interrompues, les éléments qui leur sont assignés vous reviennent et leurs automatisations de groupe sont mises en pause.",
-  "70d16428107d4e45": "Les noms des membres doivent être uniques au sein d’un groupe. Renommez d’abord l’un des bots sélectionnés.",
-  "b933fcd9efbf624f": "Supprimer le salon « {name} » ?",
-  "627aa3cb280d66b5": "Ses messages sont supprimés, les exécutions actives dans ce salon sont interrompues, les tâches de ce salon sont supprimées et les éléments de ce salon sont déplacés vers tout le groupe.",
-  "8f07c95105f67b70": "Groupe de bots · {name}",
-  "52fb4595b8e8e3c6": "{count} membres",
-  "7d294de5bdaf5987": "Modifier le groupe",
-  "fdfedc3ae3a80450": "Salon",
-  "0031b0757899c9de": "Membres",
-  "f81ac6a7cad64430": "Ajouter un membre",
-  "10ca555c4413704d": "Salons",
-  "628b02b61cbbad34": "Nouveau salon",
-  "a44526595980719a": "Définir comme salon principal",
-  "bcf20ee18d2ade2e": "Définir {name} comme salon principal",
-  "7418fe50cd1afd5b": "Modifier le salon",
-  "a5e7274be807438c": "Supprimer le salon",
-  "1d7fd215183cc242": "Créez un salon pour envoyer des messages aux membres de ce groupe.",
-  "a08df0d48c543626": "Ajoutez un bot membre pour que ce salon reçoive des réponses.",
-  "d66d16c86d19fca5": "{total} membres · {busy} occupés",
-  "d951021130f92862": "Suivi : {policy}",
-  "e7e75911cd852c8e": "Transfert",
-  "fd3e225906e0a939": "@all",
-  "88ff1abe22d6169d": "Message pour ce salon",
-  "8844bb90dc708bb9": "Écrire un message dans le salon…",
-  "30f1de7eb767c796": "Mentions : {names}",
-  "f4efd9c7167011a2": "Mentionnez un membre pour déclencher une réponse.",
-  "9dfc69a8694b0af1": "Envoie aux {count} premiers membres.",
-  "9916af4e7b4165c8": "Ajoutez un nom de salon.",
-  "45f13c5c30028061": "Utilisez au maximum {max} caractères pour le nom du salon.",
-  "3f84d55b556ee092": "Nom du salon",
-  "a79973e684ff123a": "ex. Salon de lancement",
-  "89027d6f01bbebd8": "Hériter (par défaut : orienter)",
-  "801aa66e01e61157": "Utiliser la stratégie de suivi du groupe ou du bot membre.",
-  "3fd172d97a323880": "Enregistrer le salon",
-  "ea5a686087853b65": "Créer le salon",
   "2209dca1a592beac": "Cet environnement est déconnecté. Reconnectez-le pour afficher ce groupe.",
   "223fe9c104e60927": "Chargement du groupe…",
   "479577bd465e58ff": "Tous les bots de cet environnement sont déjà membres.",
@@ -28339,96 +29305,41 @@
   "19f0caf9d1db9818": "Aucun message pour l’instant. Mentionnez un membre pour démarrer la conversation.",
   "d99a622dd7aa5327": "Aucun bot déclenché",
   "ff25adaf68b9da54": "Vous n’avez pas l’autorisation d’envoyer des messages dans ce groupe.",
-  "b1f93bbff30994c3": "Connectez un environnement pour afficher les groupes de bots.",
-  "fd250edc3c8b3ca0": "Projet inconnu",
-  "8a4d99f2c908c237": "Ses bots membres sont retirés, les exécutions actives sont interrompues, ses salons, messages, éléments partagés et transferts sont supprimés et ses automatisations de groupe sont supprimées.",
-  "4c58b06d5aaefdb4": "Créez un groupe pour coordonner des bots dans un salon partagé.",
-  "961793b5d466f699": "Nouveau groupe",
-  "3fe5c320ef9a450d": "Accueil : {project}",
-  "d4da13a451b2583a": "Mentions uniquement",
-  "7e09c137f0d12aca": "Silencieux par défaut",
-  "0693ce1e9452bc81": "Membres : {members}",
-  "bde6f6d483079d15": "Aucun bot membre",
-  "b2be70822d55f16a": "Ouvrir",
-  "ce9cee67f152d2f5": "Ajoutez un nom de groupe et un projet principal.",
-  "f409fde1807e13dc": "Ajoutez un nom de groupe.",
-  "2b17fea2ea0a4aa7": "Utilisez au maximum {max} caractères pour le nom du groupe.",
-  "8772d0a24d0d4f39": "Choisissez un projet principal.",
-  "0f4b9dbe5f51d589": "Un groupe peut contenir au maximum {max} membres.",
-  "57ac597b7eb8d119": "Chaque bot ne peut être ajouté qu’une seule fois.",
-  "4178e9fcdf9ab08b": "Un membre sélectionné n’est plus disponible. Retirez-le et enregistrez à nouveau.",
-  "173e30f07f62faed": "Choisissez Queue ou Steer. Une stratégie de groupe enregistrée ne peut pas être effacée.",
-  "deb065298ae845ab": "Retirer {names} de « {group} » ?",
-  "7045e6af932981ca": "Vous n’avez pas l’autorisation de gérer les groupes de bots.",
-  "6183b41f30dfb239": "Détails du groupe",
-  "c000890c919866d1": "Nom du groupe",
-  "c12411e69fe95bad": "ex. Équipe de lancement",
-  "9e4d869f0b7be10d": "Avatar du groupe",
-  "0524bb5c52d3ef19": "Aucun bot disponible. Créez d’abord un bot.",
-  "6f43d8a5f1319e5c": "Répondre uniquement aux mentions",
-  "aa43a00ae8873c19": "Un message de salon sans mention d’un membre ne déclenche aucun bot.",
-  "5163eee139961e44": "Gardez les fils de travail des membres silencieux dans la liste des fils et les notifications, sauf s’ils ont besoin d’attention.",
-  "359d118cc5aeaed5": "Utiliser la propre stratégie de suivi du bot membre.",
-  "9388cc382e866233": "Enregistrer le groupe",
-  "18501db1d6aae788": "Créer le groupe",
+  "89bd02bde1097a23": "Aucun bot membre",
+  "0ff025109fc382a3": "Connectez un environnement pour afficher les groupes de bots.",
   "84f515ac08c97b95": "Chargement des groupes de bots…",
   "12c10f8f6ea3e73b": "Aucun groupe de bots",
   "531e0819ae493643": "Cet environnement est déconnecté. Reconnectez-le pour afficher ce groupe de bots.",
   "51ce62d206007a08": "Projet d’accueil",
   "954fac9752902fa5": "Aucun projet disponible. Créez ou connectez d’abord un projet.",
-  "de40687e2a4d1fae": "Auto",
-  "266a1526816220a8": "File d’attente",
-  "6b539d95d5ec3130": "Réorienter",
-  "6e56b38a1323d60e": "Redémarrer",
-  "fb9cfda0e4d257c6": "Démarré",
-  "711cc0537ceeabde": "En file d’attente",
-  "42941ca321fbc317": "Réorienté",
-  "cf1be0c8fa1b38a9": "Redémarré",
-  "1708894033c941cb": "Âme (soul.md)",
-  "d3a0e91d2499ad29": "Mémoire (memory.md)",
-  "6e39916f18e9ff2d": "Chat",
-  "6595d3cb4bb71fb8": "Accueil",
-  "42852155efa17788": "Automatisations",
-  "b1e9f6d451414bb3": "Discussions",
-  "5384a084929cc210": "Fichiers",
-  "52d517334a7ef5e2": "Nouvelle session Home démarrée. La discussion précédente est enregistrée dans Chats.",
-  "34f742896cfef4a4": "Ouvrir le chat",
-  "faf2c9e661fee9db": "Accueil du bot · {name}",
-  "4d5aced5a796fea0": "Occupé : Orienter",
-  "533723890a6a6805": "Occupé : File d'attente",
-  "864105f0e976568b": "Ouvrir le chat natif",
-  "9d9c7b9376e3162a": "Confiez-lui une première tâche",
-  "d9c9551aa1603684": "Démarrer la première conversation",
-  "a1603d134a9c585c": "Démarre le fil principal de {name} avec son soul, sa mémoire et son modèle par défaut. Les messages de suivi quand il est occupé utilisent {policy} par défaut.",
-  "81a74689d0319316": "Orienter",
-  "845e7f34c156ffd4": "File d'attente",
-  "6b26e0d70f47917c": "Message",
-  "35b6a0f00b2b3270": "Dites bonjour et indiquez à {name} sur quoi se concentrer…",
-  "808de67a3363d8f5": "Envoyez un message dans la conversation d’accueil de ce bot…",
-  "49a86bcca566ad79": "Démarrer le chat",
-  "30511610097aa530": "Message envoyé",
-  "0058026d25a68366": "Filtrer les discussions",
-  "e7944890436bc554": "Filtrer les discussions…",
-  "c291887f646f801a": "Discussion principale",
-  "bb156e33b28802ab": "Aucune conversation d’accueil pour l’instant. Envoyez un message pour en démarrer une.",
-  "adf1d776a4c0368b": "Workers et mentions",
-  "7e4760a80b69cee8": "Aucune conversation de travail pour l’instant.",
-  "e2a811bf38041d67": "Exécutions planifiées",
-  "6bc663ea7b401801": "Aucune exécution planifiée pour l'instant.",
-  "6688dc30c9746d9d": "Rév. {revision}",
-  "96e5bff7dcfb367d": "Modifier et importer",
-  "d56b8b8474dd59ec": "Modifier les paramètres du bot",
-  "0c30032f5582cb29": "Renommez, modifiez l'accès aux projets, l'espace de travail ou supprimez ce bot.",
-  "3ea68a0b68a18fc7": "Importez une autre configuration de bot dans cet environnement.",
-  "2e8bba2deca575e9": "{count} caractères",
-  "c7fd5f641015a6b9": "Chargement du fichier…",
-  "a2f0aed8b5e1967f": "Historique",
-  "9dad6db998848e83": "Planifié",
-  "5e6da0f89dd465ec": "{file} a changé depuis son chargement. Rechargez la dernière version avant d’enregistrer.",
-  "5339877f6f2b2d84": "Ce fichier dépasse sa limite de {limit} caractères.",
-  "336cb37d98933f9d": "Recharger la dernière version",
-  "3ecb765ba094e7fc": "Actuelle",
-  "90e19ab2fba5da15": "Restaurer",
+  "5c50a24f03e95342": "Auto",
+  "4e18f837865108db": "File d’attente",
+  "4835b8fa49ca3c80": "Réorienter",
+  "8269e612cbe599c1": "Redémarrer",
+  "16e8a4b51b3f9a81": "Démarré",
+  "b163c82d6596e8d3": "En file d’attente",
+  "9709696aa9e9763c": "Réorienté",
+  "16db05cafa09b697": "Redémarré",
+  "29b0376bed3a103d": "Âme (soul.md)",
+  "5acf8a507280d555": "Mémoire (memory.md)",
+  "f0b2e5d8e6934c70": "Discussion",
+  "b289d46f6268d917": "Accueil",
+  "f7ec5834dd9a30d2": "Automatisations",
+  "dc6b68702017439f": "Discussions",
+  "bbe4c9206fd0fc7a": "Fichiers",
+  "e8b66ff2206124b3": "Réorienter",
+  "a30cf22729b62ba6": "File d’attente",
+  "bfbd4560b61c0dbe": "Nouvelle session Home démarrée. La discussion précédente est enregistrée dans Chats.",
+  "ffcfc3d5389fdadb": "Ouvrir le chat",
+  "e54a53c7ff1bfa28": [
+    "Accueil du bot · ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "00935981dea9ab87": "Occupé : Orienter",
+  "afbd6f2ffc67bebb": "Occupé : File d'attente",
+  "14a53c30c45f9506": "Ouvrir le chat natif",
   "9a0e8fa393ad125e": "Cet environnement est déconnecté. Reconnectez-le pour voir ce bot.",
   "762b405a93acce5f": "Aucun objectif défini pour l'instant.",
   "5766d31f088bd88d": "Essayer une invite de départ",
@@ -28442,45 +29353,37 @@
   "a5ac0ff69d00f2ae": "Vous n'avez pas la permission de modifier ce fichier.",
   "0e94bc149e1616c2": "Historique des révisions",
   "d9c57867476d5742": "Aucune révision enregistrée pour l’instant.",
-  "2854781de80e88ed": "Ajouter un bot",
-  "dc25c79374b9d8db": "Afficher les bots dans la barre latérale",
-  "c16e2f554711a2cd": "Affiche votre section Bots au-dessus des fils ordinaires dans la barre latérale.",
-  "e55137ea06016617": "Exécutez plusieurs bots locaux dans des salons partagés avec des éléments et automatisations partagés.",
-  "e05de43ea57c1dc1": "Connectez un environnement pour voir les bots.",
-  "61ca4335c54cf373": "Activer les bots",
-  "ca80e9be943e29a2": "Permet aux bots de cet environnement de recevoir des messages et d’exécuter des automatisations.",
-  "8d7f9e3a186b11d9": "Activez « Activer les bots » pour les afficher et les exécuter. Les fichiers, la mémoire, les conversations et les éléments existants sont conservés.",
-  "70bf90a4a3cc15e0": "Aucun bot pour l'instant.",
-  "017da7759b60ee5a": "Aucun bot dans ce projet.",
-  "91319bf9e93a8fe6": "Aucun objectif défini",
-  "1b3ad075647907c4": "Principal : {project} · Tous les projets",
-  "624e1ddc7744aef0": "Principal : {project} · +{count} projets",
+  "2b866eaca681d0bd": "Ajouter un bot",
+  "e945b9f6cd833aea": "Afficher les bots dans la barre latérale",
+  "1c1f3bfc1a7f0231": "Affiche votre section Bots au-dessus des fils ordinaires dans la barre latérale.",
+  "a76725979ca54f95": "Exécutez plusieurs bots locaux dans des salons partagés avec des éléments et automatisations partagés.",
+  "b394be00dbdb6adc": "Connectez un environnement pour voir les bots.",
+  "0bd2f9841f90855c": "Activer les bots",
+  "ff1dbb5ccf4ec45a": "Permet aux bots de cet environnement de recevoir des messages et d’exécuter des automatisations.",
+  "b887433879b27519": "Activez « Activer les bots » pour les afficher et les exécuter. Les fichiers, la mémoire, les conversations et les éléments existants sont conservés.",
+  "04ec3abe9a3aecbc": "Aucun bot pour l'instant.",
+  "049088e0c91880df": "Aucun bot dans ce projet.",
+  "4f3c8b35d302e945": "Aucun objectif défini",
+  "add61f04d87e11ba": [
+    "Principal : ",
+    [
+      "_gt_1"
+    ],
+    " · Tous les projets"
+  ],
+  "9750e7385360ce92": [
+    "Principal : ",
+    [
+      "_gt_1"
+    ],
+    " · +",
+    [
+      "_gt_2"
+    ],
+    " projets"
+  ],
   "32670655cd72c13c": "Thème d’avatar",
   "a510a503cff7596a": "Style d’avatar par défaut pour les bots sans personnalisation.",
-  "3540317917c8f48b": "Follow system",
-  "a7b4d8955fa8d65b": "Rechercher des fuseaux horaires",
-  "047701aa37ac949b": "Choisissez les liens de navigation. Les paramètres restent toujours visibles. Enregistré sur cet appareil.",
-  "54249ccba9ceef5f": "Éléments de navigation",
-  "73ed8d720fb3eb50": "Jamais exécutée",
-  "7652438fbefdbc56": "En cours",
-  "ace736999a8065cc": "Réussie",
-  "bb720fd1f97c6330": "Échec",
-  "650ec04ddcb46870": "Ignorée",
-  "cadde1c1929b7f2e": "Planification cron {expression}",
-  "49d0713d482827a7": "Planification cron {expression} {zone}",
-  "b85d6c3ca5901ec6": "Planification RRULE {expression}",
-  "c52c1a8c945c85d3": "Planification RRULE {expression} {zone}",
-  "f529dd2c6fc4ae4e": "Planification cron non valide",
-  "3ccd5b9fcab1c225": "Saisissez une expression cron à 5 champs, comme 0 9 * * 1-5, et un fuseau horaire IANA valide s’il est défini.",
-  "a8c56b8d83e2c336": "Planification RRULE non valide",
-  "18df13c8692578e0": "Saisissez une RRULE comme FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9 et un fuseau horaire IANA valide s’il est défini.",
-  "12b298d3ac5bc436": "La prévérification n’est pas disponible ici",
-  "5857c071f497faff": "Prévérification non valide",
-  "7d503da6bac0c87f": "Vérifiez les paramètres de prévérification.",
-  "e785197fe4e2f8dd": "Prévérification",
-  "4d2ac8205fef96e1": "Commande",
-  "44df43935c68e12d": "Délai d’expiration",
-  "7a63f80a8647c3e6": "Sortie max.",
   "9fc1fdb4e476d784": "Exécuter une commande de prévérification",
   "a07f490e272971e6": "S’exécute à la racine du projet avant chaque exécution. Un code de sortie non nul ignore l’exécution sans démarrer l’agent.",
   "3d0555595c9dec74": "S’exécute avec les autorisations du compte serveur. Sa sortie standard est transmise au prompt comme données non fiables et tronquée à la limite de sortie.",
@@ -28490,53 +29393,7 @@
   "1ada9245f2548240": "Cinq champs : minute heure jour-du-mois mois jour-de-la-semaine. Prend en charge les listes, plages, pas et noms JAN–DEC ou SUN–SAT.",
   "d2e74833ce67127c": "FREQ=DAILY|WEEKLY|MONTHLY|YEARLY avec INTERVAL, BYMONTH, BYMONTHDAY, BYDAY, BYHOUR, BYMINUTE ou WKST.",
   "fa93fcc527a61d35": "Saisissez un fuseau horaire IANA, comme America/New_York, ou laissez vide.",
-  "a68317818650f687": "Fuseau horaire affiché",
-  "863389550e4aef6e": "Affiche les heures du chat, de l'activité, des exécutions et des commentaires dans le fuseau horaire de votre choix plutôt que celui de cet appareil. Les planifications de tâches, les fenêtres d'utilisation et le report conservent leurs propres fuseaux. Le choix est conservé quand ceci est désactivé.",
-  "e69836d58239af6e": "Inactif",
-  "b09857b5c1e1253a": "En file d’attente",
-  "c5fe284aff6b7dc3": "En cours",
-  "621cbe42fcb5f749": "A besoin de vous",
-  "dba3f9b665dc1ac7": "En attente",
-  "a3c496a2700d1094": "Démarré",
-  "ffde5ab319d9873b": "En file d’attente",
-  "30af1ea28e48565b": "Réorienté",
-  "c231b4d6103c5557": "Redémarré",
-  "b120541805a965c6": "Attend la fin du tour en cours avant de traiter un nouveau message.",
-  "b4dc0bbab44909a7": "Envoie un nouveau message dans le tour que le bot exécute déjà.",
-  "7fe9011c0214f0b5": "Prévérification : {command} · délai {timeoutMs} ms · sortie max. {maxOutputBytes} octets",
-  "503bb04a4e3e5db5": "Prévérification réussie",
-  "fb6e288c158cf278": "Prévérification ignorée",
-  "947fc4eca7e3556b": "Prévérification ignorée (code de sortie {code})",
-  "187e0d4c2e3d6686": "Prévérification échouée",
-  "fbf6055d47cf3ca5": "bot",
-  "9529120c53ce864a": "agents",
-  "d2bc8065dc9b2225": "accueil",
-  "d47680841d9a7eb6": "âme",
-  "92df2bec4cb8bcc8": "mémoire",
-  "e78424233a421189": "objectif",
-  "ac115a62474474bd": "fuseau horaire affiché",
-  "1e7dc0b9c9518c02": "fuseau horaire",
-  "bf032a4d51eb5ba4": "fuseau horaire",
-  "4088926d9aa3ae1a": "horloge",
-  "7c208ea48985331a": "utc",
-  "58777f5dd9047925": "gmt",
-  "438921ddaaebf956": "Démarré",
-  "ec30d8cbeccfd7e9": "En file d’attente",
-  "d8bc3190ad7573a8": "Réorienté",
-  "b898474ceacad02e": "Redémarré",
-  "0ca6bdf13e7b3bd4": "Mention envoyée",
-  "caca704ae68c7e4a": "Ouvrir le fil du bot",
-  "308957608646ce99": "Le bot travaille dans son propre fil, avec son propre accueil et sa propre mémoire. Cela ne démarre pas de tour dans la conversation actuelle.",
-  "30dd7ea55355094b": "Rechercher des bots",
-  "67d90821f06b2a21": "Sur quoi ce bot doit-il se pencher ?",
-  "ac129fc958605c1d": "Mentionner un bot",
   "df79a72fc0f713b7": "Rechercher des bots",
   "114faa6d5812691a": "Aucun bot dans ce projet pour l’instant. Créez-en un dans Paramètres → Bots.",
-  "88d6ef5c57943bb2": "Aucun bot correspondant.",
-  "7214c4424f7d498c": "Retour au bot",
-  "b4283a84eca20587": "Impossible de créer cette explication",
-  "92c2ed216af314a3": "La sélection est trop longue pour être expliquée",
-  "fcf267ddcec9d4e3": "Sélectionnez plus de texte autour pour expliquer sa source avec précision.",
-  "17bd3a9fb153b18c": "Smalltalk",
-  "1a1beecff68a6e61": "Vérifier le compte Google"
+  "88d6ef5c57943bb2": "Aucun bot correspondant."
 }

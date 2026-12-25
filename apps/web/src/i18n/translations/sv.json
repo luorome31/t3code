@@ -6309,6 +6309,10 @@
   ],
   "9dbe8b76006179c9": "Anslutningen misslyckades",
   "d6cc08524015978e": "Väntar på godkännande",
+  "e73baca695fdf0f7": "Väntar på ditt svar",
+  "d392bfcf2c793ab7": "Väntar",
+  "af69ac8ff5ae380a": "Besluts- och aktivitetslogg",
+  "f25471213ca96994": "Botkonfiguration",
   "1519e7e4a83d00bb": "Det gick inte att ansluta. Återansluter...",
   "279a88b41264b2ee": "Inställningar för routning av pull requests är inte tillgängliga i den här klienten.",
   "6321741d2a855181": "Den här miljön har ingen sparad anslutningsslutpunkt.",
@@ -11539,6 +11543,24 @@
       "time"
     ]
   ],
+  "f08857de08a64697": [
+    [
+      "_gt_1"
+    ],
+    " min sedan"
+  ],
+  "8df854f125bcac90": [
+    [
+      "_gt_1"
+    ],
+    " h sedan"
+  ],
+  "a8ff7de088e92b81": [
+    [
+      "_gt_1"
+    ],
+    " d sedan"
+  ],
   "8f8ba5038bf094fa": [
     [
       "count"
@@ -12182,6 +12204,9 @@
   "01988d83c978dcb0": "Försök citera markeringen när anslutningen eller den väntande inmatningen är löst.",
   "b10f802fa3f8a882": "Försök svara när anslutningen eller den väntande inmatningen är löst.",
   "837993cecee361ca": "Konversation",
+  "4cc5b1d46027f037": "Tillagt i chattutkastet",
+  "64eab22f4577ba37": "Ditt svar är oförändrat.",
+  "e05dfcb2d76fff31": "Försök infoga markeringarna när den väntande inmatningen har hanterats.",
   "8199deb7ae65312b": "Överordnad tråd",
   "da7eaac788ee189c": [
     "Forkad från ",
@@ -12245,6 +12270,7 @@
       }
     ]
   ],
+  "bad1a3ceba8f76d1": "Arbetstråd",
   "e45dcf348dd8213e": "Den här anslutningen kan inte ändra trådar.",
   "4cf9f622f256004d": "Arbetsmappen saknas",
   "4a57287a5c4bd4c6": "Förbereder dator",
@@ -12350,12 +12376,22 @@
   "c239ef746faef305": "Använd T3 Code i en annan app (MCP)",
   "c4a57796810f295b": "Öppna arbetsflöden",
   "cb786d50180baabf": "Öppna användning",
+  "b38673d546f8931e": "Öppna markeringar",
   "43bf8f748f083289": "Fokusera nästa område i arbetsytan",
   "b67bb846c01caafa": "Fokusera föregående område i arbetsytan",
   "534ca1f3a56c84db": "Öppna inställningar",
   "61baf378ec5ec79b": "Lossa projekt",
   "518bcedca1107e81": "Fäst projekt",
   "48ac658eee08010e": "Projektinställningar",
+  "bb863df95beeced5": [
+    "Öppna bot: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "d8807f4677df03bb": "Öppna botgrupper",
+  "5e19c9e666b23740": "Dölj botar i sidofältet",
+  "e945b9f6cd833aea": "Visa botar i sidofältet",
   "7bb1f03cc97c271a": "Det gick inte att lägga till projektet",
   "49bebc42afdc9546": "Mappnamnet slutar med ett blanktecken som inte kan bevaras i en projektsökväg. Byt namn på mappen och välj den igen.",
   "26e917e1e9996511": "Sökvägar i Windows-stil stöds bara i Windows.",
@@ -12728,7 +12764,7 @@
       "count"
     ]
   ],
-  "08ee131f304c3cfa": "Commit",
+  "08ee131f304c3cfa": "Committa",
   "7a5d1c9379d91c1d": "Senaste omgången",
   "44ef16f15cee8fc2": "Projektmapp",
   "e1672565cc9545a3": "Läser in diff för verktygsanropet...",
@@ -12898,7 +12934,7 @@
   "fb8a1e48976d91c6": "Alla repon",
   "b05ec52a0eda3bc3": "mot",
   "9c21691ac8882b97": "Gren",
-  "b829a31946e29c7d": "Remote",
+  "b829a31946e29c7d": "Fjärr",
   "9cc4c84be333328c": "Inga matchande refs.",
   "98ff214e63fcf542": "Automatisk",
   "e5463739226a8465": "Bara fjärrgren",
@@ -13281,7 +13317,7 @@
   "2c9f15303f6643dd": "Leverantör",
   "662ee5f0f9e31760": "Synlighet",
   "18c4c0ec6803e392": "Avancerat",
-  "3c6d1caef66f3135": "Remote",
+  "3c6d1caef66f3135": "Fjärr",
   "3309a41a16389eaa": "Protokoll",
   "52f7c129588fb5af": [
     "Publicerar repot till ",
@@ -13946,6 +13982,7 @@
   "8bd90cda18ebade3": "Den här trådens gren har ingen pull request än.",
   "a6eca6c52b605d23": "Den här tråden har inga länkade objekt.",
   "7c0ef22b4d86d3b2": "Enheter är bara tillgängliga från en tråd.",
+  "e19de107b7b54320": "Markeringar är bara tillgängliga i en tråd.",
   "55c60f20f43cc38d": "Finns bara i skrivbordsappen.",
   "867cd06c54968cc5": "Tillgängligt när ett projekt är öppet.",
   "087a6522627d7159": "Tillgängligt för Git-repon.",
@@ -13962,7 +13999,11 @@
   "3b14d39c5094189f": "Länkade objekt",
   "1764defd1d3b1deb": "Enhet",
   "c3117cc485d775d5": "Titta på en iOS-simulator eller Android-emulator.",
+  "62ea9a9b22ba09c0": "Markeringar",
+  "f5561c86a6711b10": "Frågeöversikt",
+  "f11b02462041f3d1": "Svarsöversikt",
   "e00d3a5841d2ccdc": "Ställ en sidofråga medan tråden fortsätter arbeta.",
+  "e29d0c23ebcc831c": "Smalltalk",
   "39727ba5f67a4a40": [
     "Tråd på ",
     [
@@ -14377,6 +14418,9 @@
   "67869bdb794465ef": "Sökresultat för trådar",
   "234faf7d865dd9e7": "Kunde inte söka i trådmeddelanden",
   "783b07af89f80cc1": "Inga trådar hittades",
+  "fdb07d6509f37d90": "Bot",
+  "9bbf92982b131f5e": "Botgrupp",
+  "7a3ecdbd47bd6023": "Föråldrad",
   "ca631f58b4dc43da": "Inga aktiva trådar i de här projekten",
   "90ed733a01d81862": [
     "Inga aktiva trådar i ",
@@ -15417,7 +15461,7 @@
   "ac6056a72d92d747": "Kommando krävs.",
   "5a1e279044183e5f": "Det gick inte att spara åtgärden.",
   "62f028f671eb6131": "Välj ikon",
-  "beb87ea1e0d728a0": "Test",
+  "beb87ea1e0d728a0": "Testa",
   "c1ba0779be6482c2": "Tryck på kortkommando",
   "c0018424e1f46ddb": [
     "Ta bort åtgärden ”",
@@ -16470,6 +16514,18 @@
   "75e52cedfdbdcedd": "Det gick inte att tolka patchen. Visar rå patch.",
   "d74d5325a3450db5": "Det gick inte att återställa utkastet",
   "ecdd89d2fc0f7e4b": "Utkastet har nytt innehåll.",
+  "74a0be10c11e3bb7": "Bärnsten",
+  "b32b65fa2a092bf0": "Röd",
+  "4765c26f3c0df655": "Grön",
+  "1cc0f3ddca490b5f": "Blå",
+  "5f4606866cf58b5f": "Lila",
+  "8ad6f8570be411d9": "Skiffergrå",
+  "b27af484ba77da9e": [
+    "Anteckning: ",
+    [
+      "_gt_1"
+    ]
+  ],
   "9c29ef19c4e54e24": "Kunde inte läsa bilddata.",
   "8569960e816d2e9b": "Det gick inte att läsa bilden.",
   "c60e1bdea6022614": "Den här commiten finns inte i trådens arbetsyta",
@@ -16980,6 +17036,15 @@
   "984c25ffcae69300": "Lägg till backend",
   "08570ee0982df89d": "Parkopplar...",
   "3bbae7c96b6cbfc3": "Öppna app",
+  "9587a0230fff61ba": "Köa",
+  "1217c9b744e7e3c2": "Styr om",
+  "b0dce9333531690d": "Väntar på att den aktuella omgången ska bli klar innan ett nytt meddelande hanteras.",
+  "6f95018fcce76ece": "Skickar ett nytt meddelande till den omgång som boten redan kör.",
+  "4a41aa88b02dd8dc": "Standard",
+  "52a23faf2d6b0d6b": "Abonnemang",
+  "d970bef9c6052110": "Låt boten agera direkt på förfrågningar.",
+  "f34c6137c683a8ad": "Låt boten planera innan den gör ändringar.",
+  "4688a8a268bd15f8": "Den här anslutningen begränsar vilket läge boten kan använda. Välj ett lägre körläge eller interaktionsläge.",
   "b2df1f5aabfaddb7": "Lägg till i meddelandet",
   "27418c5d14b935cf": "Använd bokstäver, siffror och understreck, och börja med en bokstav eller ett understreck.",
   "706af922fb7e59d9": "Det här meddelandet har redan en nyckel med det namnet.",
@@ -17103,6 +17168,19 @@
   "9589508432b3f913": "Klicka på citatet för att försöka igen.",
   "6d81f52fa8882a54": "Den citerade texten har ändrats",
   "e6314752a98ebf43": "Visar källsvaret. Det sparade citatet är oförändrat.",
+  "4bb5f3f840d98255": "Den valda texten är för lång för att markeras",
+  "7fbd65d5f61d5b16": [
+    "Gränsen för markeringar är nådd (",
+    [
+      "_gt_1"
+    ],
+    " per tråd). Ta bort en markering för att lägga till en ny."
+  ],
+  "a1ba885aa7281605": "Det gick inte att spara markeringen",
+  "80346edb469da0c6": "Texten är redan markerad",
+  "7fd5437d68beaa29": "Markeringen är för lång att förklara",
+  "4f9aa20b13150869": "Förklara markeringen med enkla ord",
+  "84e12d8d34bb2880": "Kunde inte skapa den här förklaringen",
   "ffabe82493bb2edc": "Markeringen är för lång för att citeras",
   "9e1e62e0dcb6c4a6": "Citera markeringen i inmatningsfältet",
   "3f14c9a413fb5094": "Korta ned markeringen",
@@ -17133,6 +17211,36 @@
   "80391d61ed9e0839": "Återuppta tråd",
   "c15fea239e040477": "Öppna inmatningsfältet för att komprimera och skicka",
   "6ed1f6ebea9e3f63": "Skicka meddelande",
+  "441bb9d6e549b6e8": [
+    "Väcker: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "cd5dc5a5865194a2": "Endast omnämnanden: välj @all eller en medlem för att väcka botar.",
+  "1e836b5716300ee3": [
+    "Meddelanden utan omnämnande väcker upp till ",
+    [
+      "_gt_1"
+    ],
+    " medlemmar."
+  ],
+  "11119f783bf35035": "Redigera rum",
+  "0998f5cd003b6d23": "Nytt rum",
+  "01bd63ff4f324cb5": "Rumsnamn",
+  "5d99986d5f9d3f58": "t.ex. Triage",
+  "1c3a17c72caa3b16": "Uppföljningspolicy",
+  "c9c2d1ec36c7502f": "Ärv gruppinställning",
+  "1ffabb22dbd93b96": "Spara rum",
+  "765cff869ed51b4e": "Skapa rum",
+  "418ea182dbcccdf7": "Ange ett rumsnamn.",
+  "9de401b23f69bad7": [
+    "Använd högst ",
+    [
+      "_gt_1"
+    ],
+    " tecken för rumsnamnet."
+  ],
   "ec537f9a128255ed": "Ögonblicksbilden är inte längre tillgänglig.",
   "ea6854b703167275": "Ögonblicksbilden är inte redo att kopieras.",
   "27462e1470f4846e": "Förbereder röstinmatning",
@@ -18565,7 +18673,7 @@
   "0cd7bc65f49511c7": "Planen sparades i arbetsytan",
   "63dd1b5421a581ed": "Kunde inte spara planen",
   "a5f71ece2dcb7510": "Ett fel uppstod när den skulle sparas.",
-  "aa777039f667dfd0": "Plan",
+  "aa777039f667dfd0": "Abonnemang",
   "edc383735f7efaa6": "Planåtgärder",
   "b873028b281c2720": "Kopierat!",
   "493f112918702671": "Kopiera till urklipp",
@@ -19014,6 +19122,47 @@
   "b2ca78e944d7f42b": "Kunde inte uppdatera automatiseringen",
   "31e1de387cb2bfdf": "Kunde inte köra automatiseringen",
   "78807d2cfb173b59": "Automatiseringar",
+  "eff5037f3d3d9a2a": "Botgruppsinspektör",
+  "6a49d33e8658ab6f": "Flikar för botgruppsinspektör",
+  "40e87b26054f143d": "Stäng panel",
+  "de1a9d4a610ee20d": "Kunde inte uppdatera objektet",
+  "fd2dd8b5f53659c9": "Det här objektet behöver först en väntanledning.",
+  "b5b497c0f54711d5": "Detta tar även bort dess överlämningshistorik och kan inte ångras.",
+  "783d86f987921dc6": "Kunde inte ta bort objektet",
+  "f3c49ea97546f98e": "Det gick inte att svara på objektet",
+  "cc61c0e08d01bcfe": "Alla",
+  "0325345a208bc875": "Aktiva",
+  "382aa2cef76c07bc": "Objektåtgärder",
+  "0880889d4f9d366f": [
+    "Markera som ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "2ad222b59ea764a4": "Filtrera objekt",
+  "963465e5cb4558b9": "Det gick inte att lägga till medlem",
+  "615fe2b342e24007": [
+    "Ta bort \"",
+    [
+      "_gt_1"
+    ],
+    "\" från \"",
+    [
+      "_gt_2"
+    ],
+    "\"?"
+  ],
+  "cb2bfbe2f7007efa": "Det gick inte att ta bort medlem",
+  "4942b27582bf008b": "Det gick inte att uppdatera svarsläget",
+  "3e1914bd908f71d3": "Svara endast vid @omnämnande",
+  "e65f86e776d7f841": "Välj en bot att lägga till",
+  "c0aab0882a04e5ec": "Lägg till en medlemsbot…",
+  "c966b483ab9837ee": [
+    "Ta bort ",
+    [
+      "_gt_1"
+    ]
+  ],
   "3077560fdab78024": "Hantera schemalagda uppgifter",
   "381a989d1c911bf6": [
     "Redigera ",
@@ -19599,6 +19748,7 @@
   "5c22704c8f35eb62": "Fortsätt på en annan dator",
   "f174b5d3c91658f9": "Tråden flyttas med sin konversation och sin kod, inklusive commits som du inte har pushat och ändringar som inte är committade. Den här kopian blir skrivskyddad.",
   "619892264737e0aa": "Frågar länkade datorer…",
+  "0c60007c6b1292b1": "Öppna översikten",
   "560be3ec0622a04c": "körs",
   "f854bef94bef8739": "misslyckad",
   "5eec9a47686ed263": "stoppad",
@@ -19683,6 +19833,16 @@
     "Öppna tråden ",
     [
       "title"
+    ]
+  ],
+  "fec0d959bb806db8": [
+    "Fråga ",
+    [
+      "_gt_1"
+    ],
+    ": ",
+    [
+      "_gt_2"
     ]
   ],
   "46a1f59b084a6fbe": "Startar",
@@ -20271,6 +20431,7 @@
   "ed41217140d59b44": "Snooza till återställning",
   "114274f13a0c0d40": "Kontexten är inte längre tillgänglig.",
   "d709f5b9ca38b7d9": "Skickar…",
+  "ac1c4a97a0eb1a18": "Nämn bot",
   "2209c5cc5fccb393": [
     "Videobilaga, ",
     [
@@ -20591,6 +20752,7 @@
   "46f3ce2313cc1fbf": "Länka till tråd",
   "3891abbe6d922b98": "Ta bort länk från tråd",
   "7e82ef7092c343b4": "(gäst)",
+  "8b78e8fb13d395e4": "Namnlöst avsnitt",
   "c1a07f59c7c5db2e": "Försök igen eller ta bort misslyckade uppladdningar innan du sparar.",
   "bd992b8d589981a8": "Övervakat",
   "112aa42155af0019": "Fråga före kommandon och filändringar.",
@@ -21649,7 +21811,7 @@
   "6e22cbe17bed242f": "Tältställ",
   "c509b6002233722d": "Stängd",
   "e76f188dfd2b698f": "Bok",
-  "cc19ede7fb92f4ed": "Laptop",
+  "cc19ede7fb92f4ed": "Bärbar dator",
   "02580e4a29a07979": "Öppen",
   "baee9cb9a8a0b76c": "Ställ för iPhone Duo",
   "42da23aaecb3b0db": "Vikform",
@@ -21913,6 +22075,13 @@
   "a7f7db481296601d": "Installerade",
   "010a240f0d18e933": "Versionerna har inte kontrollerats.",
   "ba30007427030d21": "Ingen",
+  "93256e7082ebbed8": "Spara policy",
+  "96626efa0a1020c8": "En funktion kan inte både tillåtas och nekas.",
+  "0d61be382782b793": "En åsidosättande policy måste tillåta minst en funktion eller alla funktioner.",
+  "77f81479f4e25f04": "Lägg till högst 200 tillåtna verktyg.",
+  "2538ed368c9bb6d4": "Ett verktygsnamn är för långt.",
+  "7c61c78bfd458a9e": "Lägg till högst 50 tillåtna MCP-servrar.",
+  "dd466ad9565e420d": "Ett MCP-servernamn är för långt.",
   "4c34950054e6bfaf": "Gråskala",
   "4616108b82f69568": "Röd/grön (protanopi)",
   "1d1ad81fc523bcc6": "Grön/röd (deuteranopi)",
@@ -22289,6 +22458,8 @@
   "723d88a5fa7e2fdd": "Inga matchande filer.",
   "4f35510f82831e79": "Filutforskare",
   "6e121d73fc197357": "Ändra storlek på filutforskaren",
+  "bf72b6b90ce7cda7": "Markeringen hittades inte",
+  "fd6f4517afe0e317": "Markdown-filen har ändrats så markeringen går inte längre att hitta.",
   "d4f11bddd5433567": "Filens lösenord",
   "51cbb1c3dc221ce0": "Lås upp",
   "8251def45cd3f5ad": "Öppna i panelen",
@@ -22395,6 +22566,19 @@
   ],
   "b75105bef8f564a4": "Visar de första 1 024 kolumnerna. Källa och Spara behåller alla kolumner.",
   "2a6e1b1f209c3888": "Den här filen är tom.",
+  "bf2b164d3b010753": "Visa de 3 översta nivåerna",
+  "0b1a1ca2a1bf7a94": "Visa alla rubriknivåer",
+  "e0aa5ef5455795a2": "Filtrera rubriker",
+  "5dfd5276a537255c": "Filtrera rubriker…",
+  "c86d858fa4ac7dba": "Dokumentdisposition",
+  "72b49e07d2927cc9": "Inga matchande rubriker",
+  "9a5e8e0003c77aad": "Inga rubriker i den här filen",
+  "df274a16c4f01f10": "Dölj disposition",
+  "82567db781cbc225": "Visa disposition",
+  "9ccd9545e6fd231e": "Disposition",
+  "8ce92ba0a4f6c65f": "Fäst disposition",
+  "27cbbd9bfa198291": "Lossa disposition",
+  "5fe8d01954bb80e4": "Ändra storlek på disposition",
   "192fc79eb3b5b2cb": "Det här diagrammet innehåller resurs-URL:er, markup, nodmetadata eller anpassad konfiguration. Visa Mermaid-källan för att granska det säkert.",
   "3de9550c8b6d41f4": [
     [
@@ -22817,6 +23001,24 @@
   "c82c2e3732669c2f": "Bifogade filer får vara högst 10 MB totalt per meddelande.",
   "b8fa79bd3694a4d5": "Den här filen kan inte bifogas. Bilder måste vara PNG, JPEG, GIF eller WebP.",
   "4ac4425e9c5460e8": "Kunde inte läsa in det här objektet.",
+  "0f7c11244188f2dc": "Gå till källan",
+  "e3283ac12dd2643f": [
+    "Välj markering ",
+    [
+      "_gt_1"
+    ],
+    ": ",
+    [
+      "_gt_2"
+    ]
+  ],
+  "e49b4affbb3471c2": [
+    "Välj färg för markering ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "de9853e259012fbb": "Markeringsfärg",
   "bbb158c9f8808458": "Kommentaren kunde inte publiceras",
   "c0a2d58ea50122a3": "Ärendehanteraren nekade.",
   "687d9e0b04e5d23e": "Lägg till en kommentar",
@@ -23544,6 +23746,13 @@
   "271368293f28803c": "Välkommen",
   "6736fa884520a914": "Projekt · när din första agent är redo",
   "20ef7845b99603bb": "Importerar…",
+  "1739fc1fef5f4d19": "Tillämpa import",
+  "233cee96377a80a3": [
+    [
+      "_gt_1"
+    ],
+    " B"
+  ],
   "e15b25bd53fb80a4": [
     [
       "count",
@@ -23813,16 +24022,6 @@
   ],
   "e91952ce5869d80c": "nu",
   "216ab7514aea1d61": "Starta utan agent",
-  "eaedd21a082e28dd": [
-    "T3 Code samlar in pseudonyma produktanvändningsdata för att förbättra appen. Öppna Inställningar för att ändra nivån eller stänga av det. Mer information finns i",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "integritetspolicyn"
-    },
-    "."
-  ],
   "3ea437f214bc0c1d": "Tillbaka",
   "b33f35083757b42c": [
     "Se",
@@ -27004,6 +27203,21 @@
     }
   ],
   "72c4913365ddfd69": "ACP-åtgärden misslyckades.",
+  "fbee77f8436ffbbe": "Du",
+  "3fbd6e9bc471d904": "Bot",
+  "862b4aef4689857c": "Objekt skapat",
+  "f2ea6fbc3dd66fa0": "Worker startad",
+  "aab4583dd4b55a4a": "Worker klar",
+  "2871ca639886893c": "Worker avbruten",
+  "a17288790b30ed90": "Worker misslyckades",
+  "1aea7eb97a6ba4f6": [
+    "Överlämnad till ",
+    [
+      "target"
+    ]
+  ],
+  "c5a23ad68bc2495f": "Godkänd / Besvarad",
+  "6f97b551c769497f": "Beslutssvar",
   "f77ac1fe59643605": "Headers måste vara giltig JSON.",
   "160709a0460c0139": "Headers måste vara ett JSON-objekt med strängvärden.",
   "5225dbce031c356d": "Kunde inte lista ACP-sessioner",
@@ -27323,6 +27537,18 @@
   "1c8dbd99150e8f2e": "Återställ bredd för HTML-förhandsvisning till standard",
   "42f01328ce4aba60": "Bredd för HTML-förhandsvisning",
   "c940675f5257fa3a": "Samma som chatten (standard)",
+  "eb3e78bcf5feb565": "Visar tiden till första utdata, uppskattade token per sekund och antal utdatatoken enligt leverantören under varje slutfört svar.",
+  "f8ba212710e1bf94": "Prestandastatistik för svar",
+  "369e723b781db03f": "Markera använder trådens standardfärg. När du väljer en färg i paletten vid den valda texten markeras vald text med den och färgen blir trådens standardfärg. Nya trådar börjar med färgen som visas här.",
+  "16beed392c4c6f86": "Välj en färg bredvid den valda texten varje gång du markerar.",
+  "daa1136338882611": "Återställ färgläget för markeringar",
+  "52dd0783b1a2089b": "Återställ markeringsfärgen",
+  "ef0c82bf194da09e": "Läge för markeringsfärg",
+  "33db59f0276604ca": "Trådens standardfärg",
+  "debdd17483cd27bd": "Per markering",
+  "e8e55a5c75559f29": "Välj om paletten ska öppnas när du klickar på markerad text.",
+  "79feb0de502f4b85": "Öppen som standard",
+  "3a6a4f12e171d797": "Stängd som standard",
   "00364d9cedf7c909": "Visa resonemangsnivån i inmatningsfältet som sitt namn, till exempel Hög, eller som staplar.",
   "8945d4f46f6f548f": "Återställ visning av ansträngning till standard",
   "ed11c79aa6b8865d": "Visning av ansträngning",
@@ -28749,7 +28975,7 @@
   "3eb589386105b027": "Aktiva processer",
   "0f76b72a688bd2b0": "Uppdatera processdiagnostik",
   "f12e33ac6932d443": "Underordnade processer",
-  "ba2773577c0b84a6": "CPU",
+  "ba2773577c0b84a6": "Processor",
   "943e8f73326031c1": "Total CPU för aktiva underordnade processer till den aktuella serverprocessen. Skrivbordsskalet och andra överordnade processer ingår inte.",
   "9a7160012020a576": "Minne",
   "63bef48529d7bdb4": "Totalt residentminne för aktiva underordnade processer till den aktuella serverprocessen. Skrivbordsskalet och andra överordnade processer ingår inte.",
@@ -28811,7 +29037,7 @@
   "80a98fbe1ba4772d": "Genomsnitt",
   "a1a3b45ced645479": "Max",
   "1ee723c0197d6afc": "Läser in spannamn...",
-  "ee028b4f46a2c336": "CPU",
+  "ee028b4f46a2c336": "Processor",
   "09cc0b4b5cb9b64b": "Minne",
   "eb630eef24d5c30a": "PID",
   "6d1395f41c06e0c9": "Typ",
@@ -28872,6 +29098,7 @@
   "0af5347acc9ee0af": "Redigera Expo-värd",
   "35a8914ed3a5e295": "Expo-åtkomsttoken",
   "e2308f51e089a1a7": "Valfritt",
+  "d7bb54fc157d7ac2": "Vad ska den här boten ta hand om?",
   "10836f7feddfb797": "Rensa åtkomsttoken",
   "5b82a3d7ae2b8358": "Kontrollerar Expo-kontot…",
   "fdebafe2d78433fd": "Kontrollera Expo-kontot innan du väljer ett projekt.",
@@ -29816,6 +30043,7 @@
   "51bd15d8252ba5c0": "Filväljare: växla",
   "cee9ef2f56b8a6fe": "Projektsökning: växla",
   "f5ba039534aba954": "Användning: Visa eller dölj",
+  "63e3d7a190efd866": "Markeringar: Öppna",
   "29da4b42e31e8c18": "Tema: välj",
   "3c179a2c2a4a2564": "Utseende: växla mellan",
   "5e3be85aabbe71d4": "Temaredigerare: växla",
@@ -30572,6 +30800,9 @@
   ],
   "97c143e17621f8a1": "Standardmodellen sparades inte",
   "c64ab020a8d1c210": "Modell",
+  "83a68f8910fd3f76": "Körläge",
+  "3edad2fe9b8fdb3d": "Interaktionsläge",
+  "6fbb816eb0f0944c": "Spara bot",
   "3ff3dc70aa94787d": "Modell för nya trådar i det här projektet.",
   "d7aedaf2fd73c419": "Standardmodell för nya trådar, vald automatiskt. Projekt kan åsidosätta den.",
   "da6b32170d640ab8": "Standardmodell för nya trådar. Projekt kan åsidosätta den.",
@@ -30634,9 +30865,13 @@
   "9818db0d6372ba41": "Ikontyp",
   "f81f2c8c3965f135": "Ikonfärg",
   "da3bebd127e59f24": "Sök Lucide-ikoner",
+  "cdf88d3014389ac7": "Sök ikoner…",
   "63863985398eafbb": "Sök bland alla Lucide-ikoner",
   "226f216d4807b637": "Anpassad emoji",
   "38961df1c9b91935": "Klistra in en emoji",
+  "67d5b5b1a6ef0bca": "Bakgrundston",
+  "b89dd0662dff564a": "Ingen ton",
+  "763fad6b2ea150b9": "Byt avatar",
   "19fd1473d84aba97": "Välj projektikon",
   "c2bc67f3ce7ee110": "Välj en ikon, emoji eller ett monogram.",
   "9aea02b654162049": "Ikoner",
@@ -30723,6 +30958,8 @@
   "93b7ec1b229a1891": "Gemensamma inställningar kräver behörighet att ändra varje utcheckning i gruppen.",
   "89d42b4f72b4fa15": "Den här anslutningen kan inte ändra projektet.",
   "1381f649a54865d2": "Namn",
+  "82817876bbce8174": "t.ex. Lanseringsteam",
+  "b6e5f69b44a37cb9": "Hemprojekt",
   "82b10d50406f35b8": "Det gemensamma namnet för projektgruppen i sidofältet och trådlistorna.",
   "5c0bce378e4ca231": "Återställ projektnamn till standard",
   "6776ca527dd2a19f": "Återställ projektikon till standard",
@@ -31982,6 +32219,13 @@
   "ffd3cdd328e21c9d": "Kopiera",
   "8693499e957364d1": "Skaffa fler tunnlar",
   "903d91cbbe864b52": "Inga sparade fjärrmiljöer",
+  "08336f8433289149": "Cron-uttryck",
+  "609f062b29cefc38": "RRULE-uttryck",
+  "88758385985418c3": "0 9 * * 1-5",
+  "53b3ca760442b7ef": "FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9",
+  "a46ed730961c1afd": "Tidszon",
+  "27f1700cabcacee0": "IANA, valfritt",
+  "6a9d8289afc2da2d": "Serverns tidszon",
   "b7ea7dfbb8ca647c": "Sö",
   "eaa3e59bdbab5a0c": "Må",
   "e18b319fd0e2ab91": "Ti",
@@ -31992,6 +32236,11 @@
   "378f789d43adaa4f": "Skapa en ny worktree",
   "5d09342051320986": "Använd projektets utcheckning",
   "38db643a287cc150": "Använd en specifik utcheckning",
+  "cccc2fe4235a3d85": "Endast hemprojekt",
+  "92bab51fd3c52a35": "Valda projekt",
+  "feaf369a1beb54a1": "Alla projekt (Butler)",
+  "3b5b62908a58c2c0": "Boten är ofullständig",
+  "1360102615afe3df": "Lägg till ett namn, projekt och en modell.",
   "5ed7367e1d3779cb": [
     "Inte ansluten: ",
     [
@@ -32043,6 +32292,7 @@
   "fc52382a95ac165d": "Körs",
   "5ff891d376a6312e": "Lyckades",
   "3151fa577f0a6433": "Misslyckades",
+  "ebabd0963c9c3e64": "Överhoppad",
   "dd23ffb4bc888868": "Urklipps-API:t är inte tillgängligt vid kopiering av webhook-URL:en.",
   "8a239b0b1a372440": "Kunde inte kopiera webhook-URL:en till urklipp.",
   "e0aa6fd386bfdbbc": "Ny tråd vid varje körning",
@@ -32073,6 +32323,46 @@
     ]
   ],
   "73bdcde8e15c5551": "Urvalet är inte tillgängligt",
+  "0bd2f9841f90855c": "Aktivera bottar",
+  "ff1dbb5ccf4ec45a": "Låter bottar i den här miljön ta emot meddelanden och köra automatiseringar.",
+  "317a442be3ab1947": "Visa ett hopfällbart Botar-avsnitt i sidofältet för snabb åtkomst.",
+  "164bd4ef73a05438": "Bot-avatartema",
+  "a404c6eb2f5708f8": "Standardavatarstil för botar utan egen bild eller explicit avatar.",
+  "937c5d2efac544e1": [
+    "Återanslut ",
+    [
+      "_gt_1"
+    ],
+    " för att visa dess bottar."
+  ],
+  "2f43bc1d4812912e": "Bottar är inaktiverade",
+  "b887433879b27519": "Slå på ”Aktivera bottar” för att visa och köra dem. Befintliga filer, minne, chattar och objekt behålls.",
+  "5c86c5e0059b9518": "Kunde inte läsa in bottar",
+  "6b94d730384e9d1d": "Läser in bottar…",
+  "eb1d69a88a5ee915": "Inga bottar",
+  "8cdf604af3cf8174": "Skapa en bot för att ge en agent ett bestående hem, syfte och minne.",
+  "972eaaccda55df66": "Kunde inte uppdatera boten",
+  "af2a66969ae9e3c2": "Dess hemfiler (soul.md, memory.md) och bakgrundsautomatiseringar tas bort.",
+  "fc72a6c85ecd3de4": [
+    [
+      "_gt_1"
+    ],
+    " öppna"
+  ],
+  "5b9d289776de64de": [
+    [
+      "_gt_1"
+    ],
+    " automatisering(ar) (",
+    [
+      "_gt_2"
+    ],
+    " aktiva) tillhör den här botten: ",
+    [
+      "_gt_3"
+    ],
+    ". Som standard pausas personliga automatiseringar och kopplas bort, medan gruppautomatiseringar tas bort."
+  ],
   "6127c8cf5b30f592": "Uppgiften är inte tillgänglig",
   "3061e50bc3dcb4ed": "Uppgiften har tagits bort eller tillhör ett annat projekt. Kontrollera projektfiltret.",
   "66afbc53d179fdf9": "Inga schemalagda uppgifter",
@@ -32113,6 +32403,39 @@
     "”?"
   ],
   "916cac37cfe13e64": "Det går inte att ångra.",
+  "434e56cd74e98446": "Pausa",
+  "201d23b39a70d0df": "Återuppta",
+  "0b93e835b9c80309": [
+    "Redigera ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "6fee48360145da6b": [
+    "Ta bort ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "5db6b4911738394d": "Lägg till en titel och en prompt.",
+  "a485101ecf16d446": "Välj ett giltigt schema.",
+  "481db6ca62bf05b0": "Den här miljön kör en äldre version av T3 Code. Uppdatera den för att köra förkontrollkommandon.",
+  "8b54e9ace6cfb9d4": "Förkontrollen är ofullständig",
+  "462605e04de6de93": [
+    "Toleransen för missad körning måste vara ett heltal mellan ",
+    [
+      "_gt_1"
+    ],
+    " och ",
+    [
+      "_gt_2"
+    ],
+    " minuter."
+  ],
+  "d80b0b0e1d62cbc0": "Schemalagda körningar använder den här botens hemprojekt, modell och filer.",
+  "97ff507340bbc0ae": "t.ex. morgontriage av ärenden",
+  "f5e43b6505282702": "Vad ska boten göra varje gång?",
+  "23cc7e0ba76b3ae0": "Skapa automatisering",
   "b0526919863fa87e": "Kunde inte uppdatera den schemalagda uppgiften",
   "93efe2d31392f93f": "Pausad",
   "1c4e8f979f5fe1f0": "Lyssnar",
@@ -32129,6 +32452,32 @@
     ]
   ],
   "8b56e0605e19e3dc": "Schemalagd körning",
+  "cf9bfaf8f255da39": "Filer i botmappen",
+  "97ecae668553e6be": [
+    "Rev. ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "5b04a533a64b9940": [
+    [
+      "_gt_1"
+    ],
+    " tecken"
+  ],
+  "e65fa7637adba598": [
+    "Ta bort färdigheten ”",
+    [
+      "_gt_1"
+    ],
+    "”?"
+  ],
+  "f0036654b84d9c6e": [
+    "Ta bort färdigheten ",
+    [
+      "_gt_1"
+    ]
+  ],
   "f0d49fad92e40d2e": "Prompt som skickades till agenten",
   "bb1b44f68d7576b1": "Körningen schemaläggs när fönstret stängs; ingen körning har startat än.",
   "981734974dd1e4e5": "Ingen körning startades för den här begäran.",
@@ -32142,6 +32491,18 @@
   "c4a5007af7ea4eb1": "Fråga",
   "87735bb456317f47": "Brödtext (avkortad)",
   "d713a16db5371d65": "Brödtext",
+  "48be334d8e0a19a3": "Konverterar…",
+  "980e7cb8b207c3f3": "Konvertera till objekt",
+  "4df87fdab63d2c86": "Konvertera till tråd",
+  "9499c6268ae11431": "Titeln är för lång.",
+  "ae21ffc000bf636a": "Sammanfattningen är för lång.",
+  "fcd88a74fd00865b": "Lägg till en föreslagen åtgärd.",
+  "f57c7485bcb1ceee": "Den föreslagna åtgärden är för lång.",
+  "3b93b48a49b22c32": "Lägg till högst 20 bevisposter.",
+  "c2346a3cfdba460b": "Lägg till en etikett för varje bevispost.",
+  "3c6781139e2441f2": "En bevisetikett är för lång.",
+  "59ab40b6288ae0b4": "En bevis-URL är för lång.",
+  "33ee7556e23614d4": "Brödtexten är för lång.",
   "87a8aa2d2ec7fee1": [
     [
       "count",
@@ -32188,6 +32549,7 @@
   "541e21fa1e96b792": "Den schemalagda uppgiften är ofullständig",
   "e27927a14d0cbb8a": "Lägg till en titel, prompt, ett projekt och en modell.",
   "a401b88ac0ef40f3": "Ogiltigt filter",
+  "9f3502f75c3d1ebe": "Förkontrollen är inte tillgänglig här",
   "c41d78e668dd462a": "Signeringshemlighet krävs",
   "7d244941d6f1de30": "Ange signaturheadern och hemligheten.",
   "4f24fa4f183c947d": "Ogiltigt intervall",
@@ -32196,13 +32558,69 @@
   "5c0fceefa6b12b2c": "Den här miljön kör en äldre version av T3 Code. Uppdatera den för att schemalägga en engångsuppgift, eller välj ett annat schema.",
   "99799e968e7056d2": "Sökväg till utcheckningen krävs",
   "cab08d42617e77cc": "Ange sökvägen till utcheckningen som ska köras i.",
+  "8d9a294329e8f0a2": [
+    "Flytta \"",
+    [
+      "_gt_1"
+    ],
+    "\" från \"",
+    [
+      "_gt_2"
+    ],
+    "\" till \"",
+    [
+      "_gt_3"
+    ],
+    "\"?"
+  ],
+  "231864a3f405821e": "föregående projekt",
+  "6b373edc50c82c10": "valt projekt",
+  "446332d3f8606241": "Befintliga hemtrådar och worktrees stannar i det föregående projektet; nästa meddelande startar en ny hemtråd i det nya projektet.",
+  "e19ab77007b76a03": [
+    [
+      "_gt_1"
+    ],
+    " automatisering(ar) (",
+    [
+      "_gt_2"
+    ],
+    " aktiva) tillhör den här botten och kan behöva ses över eller uppdatera arbetsyta: ",
+    [
+      "_gt_3"
+    ],
+    "."
+  ],
   "e9cb2528597b7ea5": "Kunde inte spara den schemalagda uppgiften",
   "9c285087ff3b7120": "Redigera uppgift",
   "0bb229440fb631b5": "Ny uppgift",
   "54a91ff60df73f67": "Körs på",
   "38a217dd7e45602f": "Miljön är inte tillgänglig",
+  "b9dd67c2bae209c7": "Slug",
+  "dfa400c9e1578e83": "t.ex. issue-triage",
   "7fb7c49543b38696": "t.ex. Leta efter problem i Sentry",
   "fcc3128b08de70fe": "Välj ett projekt",
+  "8fa6a8be0a5ed96e": "När boten är upptagen",
+  "c1d1af26571c4294": "Ärv (standard: styr)",
+  "a2cf9f7f6b7eb5a0": "Använd medlemsbotens egen uppföljningspolicy.",
+  "20ff74d5a41c867f": "Spara grupp",
+  "0cfa7b12a40eb004": "Ange ett gruppnamn.",
+  "b41cb064dbb7122c": [
+    "Använd högst ",
+    [
+      "_gt_1"
+    ],
+    " tecken för gruppnamnet."
+  ],
+  "694b46eaf70a1173": [
+    "En grupp kan ha högst ",
+    [
+      "_gt_1"
+    ],
+    " medlemmar."
+  ],
+  "ec98012a1c26cbe4": "Varje bot kan bara läggas till en gång.",
+  "6461ffb6cadd4e07": "En vald medlem är inte längre tillgänglig. Ta bort den och spara igen.",
+  "f74be2e22aa95c91": "Medlemsnamn måste vara unika inom en grupp. Byt namn på en av de valda bottarna först.",
   "855b8ea5de8616f2": "Sökväg till utcheckning",
   "86d681e02962bb29": "Prompt",
   "e5e19dc51cb59522": "Vad ska agenten göra varje gång den här körs?",
@@ -32250,6 +32668,34 @@
   "0f9749e966e8230f": "Oförändrad",
   "b0ffaf688e9721b9": "Delad hemlighet",
   "62d0df8d35434fb6": "Dagar att köra",
+  "9a0f899b03f9bbc2": "t.ex. npm test",
+  "b88a74f83af74e5e": "Tidsgräns",
+  "3d59e21cc7873107": "ms, valfritt",
+  "eaf6a4e700f06f3f": "Max utdata",
+  "628fc4b513d9619e": "byte, valfritt",
+  "f25ea804fcbe4ea5": [
+    "Ange hela millisekunder från ",
+    [
+      "_gt_1"
+    ],
+    " till ",
+    [
+      "_gt_2"
+    ],
+    "."
+  ],
+  "8023f0b0f6f37d4a": [
+    "Ange hela byte från ",
+    [
+      "_gt_1"
+    ],
+    " till ",
+    [
+      "_gt_2"
+    ],
+    "."
+  ],
+  "f73dab4dfdfdd6b7": "Utdata från senaste förkontroll",
   "637537952d2b1f0a": [
     [
       "count",
@@ -32301,7 +32747,6 @@
   "3c09847599f21f92": "Ändra under Delning och åtkomst",
   "e5ba045957d50f0e": "Inga trådar hittades.",
   "3099b310230e538b": "Om tråden tas bort tas även den här uppgiften bort.",
-  "f225597751185044": "Kör en prompt automatiskt med ett intervall, vid en fast tid, en gång vid ett visst datum eller när en webhook anropas.",
   "fa1c2d60bf41ddc8": "Återanslut miljön innan du sparar.",
   "28cb9f31f17a303f": "Den schemalagda uppgiften finns inte längre.",
   "5a3f881a6bc1c4ff": "Skapa en ny worktree",
@@ -32317,11 +32762,62 @@
   "a844a27ea5562bea": "Sammanslagning kör den senaste nyttolasten en gång när fönstret från den första leveransen stängs. Tomma nycklar körs som vanligt.",
   "3251afd79525a3fd": "Kräv signatur",
   "c44384bc2871dca0": "Avvisa begäranden utan en giltig HMAC-SHA256-signatur av brödtexten.",
-  "b2c855fe7aff25cf": "Kör den",
   "aceef99b454c3fd2": "Kör kl.",
   "06c1387ed52a09c7": "på",
   "c252355a8f2e8f2d": "Kör var",
   "a64cd4ce499fb678": "Aktiverad",
+  "91e41070b9b76ce2": "Det gick inte att uppdatera huvudchatten",
+  "7902d616fdc1e8b7": [
+    "Ta bort rummet \"",
+    [
+      "_gt_1"
+    ],
+    "\"?"
+  ],
+  "1f1c55b64b2d6693": "Meddelandena tas bort, aktiva körningar i rummet avbryts, uppgifter för rummet tas bort och objekt i rummet flyttas till hela gruppen.",
+  "ef09a82933bba0cd": "Det gick inte att ta bort rummet",
+  "e4f399121a6fdc8e": "Skriv ett meddelande innan du skickar.",
+  "53fa615509844f9b": [
+    "Håll rumsmeddelanden till högst ",
+    [
+      "_gt_1"
+    ],
+    " tecken."
+  ],
+  "339dd52fb9919edc": "Grupprum",
+  "bc537ff2f818d445": [
+    "Åtgärder för ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "5fd3e9d8430ef53c": "I kö",
+  "1a03db7eca3a4d7f": [
+    [
+      "_gt_1"
+    ],
+    " arbetar…"
+  ],
+  "0014f497b66821e4": [
+    "Meddelande till ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "0d90d8db264088cd": [
+    "Meddelande till #",
+    [
+      "_gt_1"
+    ],
+    " (nämn @name, @slug eller @all)…"
+  ],
+  "612b8a82fec6266d": [
+    "Meddelande till #",
+    [
+      "_gt_1"
+    ],
+    "…"
+  ],
   "a8fad08ceff4e04f": "Inaktiverade uppgifter sparas men körs inte.",
   "defe064067aaf23a": "Sparad hemlighet, ange ett nytt värde för att ersätta den",
   "baae238d32303934": "Inte angiven",
@@ -32685,6 +33181,7 @@
   "dc07aa37cbf0c321": "Projektgruppering",
   "2d56fec612cd7754": "Återställ projektordning till standard",
   "a5169b903d6a9126": "Återställ avsnittet Arbetar till standard",
+  "6499215bc3f5455a": "Återställ Botar-avsnittet i sidofältet till standard",
   "3ab816eed991790d": "Bekräftelser",
   "4eb6ec087020ac5a": "Återställ bekräftelse vid lossning till standard",
   "9bbc5272ef9e9c14": "Bekräfta lossning av trådar",
@@ -32714,10 +33211,16 @@
     ],
     " + Enter"
   ],
+  "1c492e3b210cbbab": "Hoppa alltid",
+  "2a275059d611fac2": "Endast vid slutet",
+  "591127ee4e08aa25": "Hoppa aldrig",
   "0c806b0d379af99e": "Visa formaterad Markdown medan du skriver.",
   "38eb041dfa98da64": "Återställ inmatningsfält med formaterad text till standard",
   "eeaf7e17a6924e98": "Välj när Enter skickar en prompt eller infogar en ny rad",
   "9258c0e31a62c306": "Återställ kortkommando för att skicka till standard",
+  "9e4caca2ce56e7ab": "Välj om tidslinjen ska rulla till ditt meddelande när du skickar det",
+  "2e729d3863ea18a5": "Återställ rullningsbeteendet vid sändning",
+  "ec1c102a53f49abe": "Efter sändning",
   "67684646fd3d0740": "Ta även med färdigheter i kommandomenyn /. Färdigheter visas alltid när du skriver $.",
   "5330d83faeb09d76": "Återställ färdigheter i snedstrecksmenyn till standard",
   "35e215c75ee4d42c": "Uppföljningar",
@@ -33142,6 +33645,93 @@
   "d09966287c279086": "Sidofältets trådrader",
   "7d30d1a52baa9b9e": "Välj vad varje trådrad visar, och var.",
   "6d49999f19231b80": "Återställ",
+  "683d74cef8b77127": "I kö",
+  "3a1dd61d4cf04a3f": "Körs",
+  "28a2af59e5ca2500": "Behöver dig",
+  "3638cd126e03e3ee": "Väntar",
+  "8a0119589e9c6416": "Lyckades",
+  "792c9d4a020ac46f": "Misslyckades",
+  "9beb2b9c5abd2761": "Överhoppad",
+  "dcc2bdfe185740f8": "Avbruten",
+  "a3bfcad5315d8c1f": "Botomnämnanden",
+  "13097397aaaa0455": "Planerad",
+  "d2341b3bde3cbac9": "Pågår",
+  "1bb932baceb36df3": "Behöver dig",
+  "e1b43281bdb379bc": "Klar",
+  "e7ac0764bafbd40b": "Stängt",
+  "34825e50cadc2391": "Bot",
+  "18530471e46e8428": "Du",
+  "50ace24c45311c70": "Inaktiv",
+  "b290a17d1fc6e9b9": "I kö",
+  "4d273dc20d0b5d3d": "Körs",
+  "ff7a5ba44f216bf7": "Behöver dig",
+  "403a00b5ef354cf8": "Väntar",
+  "3608594e102253c8": "Startad",
+  "4fa71c455ba4b38c": "I kö",
+  "bd4c3666bb6ec2ac": "Omstyrd",
+  "1f3a0e49bea417de": "Omstartad",
+  "7ab5c753f514791b": "Aldrig körd",
+  "5374b1aaca3c3ad5": "Körs",
+  "94cd7d8b0c9c4e26": "Lyckades",
+  "3808c508ecf16bc5": "Misslyckades",
+  "49ee0b750459387e": "Överhoppad",
+  "da352e2cfbab81ee": "Denna automatisering är avstängd.",
+  "69c772d8aa637797": "Botten är upptagen med en annan körning. Försök igen när den är klar.",
+  "bfcf5538bf68350c": "Botens verktygspolicy tillåter inte denna automatisering.",
+  "328d8fbdceed615f": "Bottar är inaktiverade i Inställningar.",
+  "9f153c3724b11b00": "Inga nya konversationer sedan senaste underhållskörningen.",
+  "0afc9e83568d076d": "Nya konversationer kräver ett minnesförslag. Granska förslaget nedan.",
+  "6b1701fa583f6af5": "Denna automatisering är inte due än.",
+  "9ee8baddda09df1f": "Skapa objekt",
+  "837336f633793ca7": "Starta tråd",
+  "640dcd622991a608": "Granska",
+  "64da9f5b76631b24": "Ingen åtgärd",
+  "80ec87ee19efdbb3": "Användare",
+  "1954ae9f0b70afe0": "Se omkring",
+  "48952b65ac104280": "Modell",
+  "e50e81598ed6525c": "Tråd",
+  "9f7f50c2cef234e9": "Objekt",
+  "627202ddb38f069b": "Projekt",
+  "6d54745e4fd7e978": "Pull request",
+  "2bc8681ce9fb1a42": "Ärende",
+  "079962ca8c86b218": "Obs",
+  "4cba65b428bbb99f": "Se omkring",
+  "4693e97d7270990c": "Minnesunderhåll",
+  "8f082f717d47b6d4": "Färdigheter",
+  "09df76d1843a486e": "Objekt",
+  "acf8331658253502": "Meddelanden",
+  "8d4be13351451f50": "Mallar",
+  "e9d1b6660fda373c": "Förslag",
+  "e6ffeb74db981b62": "Trådar",
+  "efe3643c87a8a4f9": "Verktygspolicy",
+  "8d74634502160391": "Ärv",
+  "fd2caa2a7dc519c3": "Åsidosätt",
+  "46a2c07c248649db": "Av",
+  "fdd8ce4c828c7229": "Dagligen",
+  "7c3111bba1b187b7": "Veckovis",
+  "28f2c9a53cad141e": "Orca",
+  "ec62940d51bdf4e5": "OpenClaw",
+  "89a1ea066dc91095": "Hermes",
+  "d680d14eaccff583": "Allmän",
+  "932e94fe79a91009": "Okänd",
+  "6d873647d4d74f09": "Själ",
+  "4f06a84a9a92bac5": "Minne",
+  "8b978c1337d10071": "Färdighet",
+  "28d008e44566f86b": "Inloggningar överhoppade",
+  "9ffd92767c0a6978": "Symbolisk länk överhoppad",
+  "addd30e14527e440": "Inte en fil",
+  "cb181ddff193002a": "Filen är för stor",
+  "d8380b7320302922": "Färdighetsgränsen nådd",
+  "5f118abb49eda2dc": "Filtypen stöds inte",
+  "e56d7d5954abfd7a": "Ogiltigt färdighetsnamn",
+  "55ee673bff0df8f9": "Ogiltigt innehåll",
+  "bad030708dd02982": "Ogiltig färdighet",
+  "734ff233c943c6f5": "Ingen färdighetsfil som stöds",
+  "357ca3434ee75150": "Otydlig färdighetsmapp",
+  "824ddb5842284d1f": "För stor för botens hem",
+  "4234ac0591334c9d": "Färdighetsfilen är för stor",
+  "0285c60dcf77d205": "Användare",
+  "32aee2aa6435ea63": "Agent",
   "5a0b65cefe9ba43f": "Layout · dra objekt för att flytta dem",
   "7a867ef413c4517b": "Mellanrum",
   "0f7bd4a3bc5eb8e5": "En tråds status, till exempel Arbetar eller Klar, visas i stället för tiden. Om tiden är dold stannar statusen i slutet av översta raden.",
@@ -34067,6 +34657,7 @@
   "9672487a555c8e95": "Rensning",
   "412ef0a0a8c7d228": "Slå på en rensningsregel för att använda detta.",
   "78b926809086135f": "Tar bort…",
+  "7113d83818d63d48": "Ta bort bot",
   "13d078f8b571281a": "Ta bort nu",
   "658e08b27c9e0eeb": "Senaste körning",
   "4b2f52e1b5de48cb": "Uppdatera de valda miljöerna för att använda lagringsrensning, eller välj en dator som stöder det.",
@@ -34437,6 +35028,91 @@
   "e0b808b15d869b20": "Sökträffar",
   "4afab85ec995a8cb": "Aktuell träff",
   "5933fca88a9e6e44": "Kontext",
+  "d3dfa5b91b9b4014": "Citera",
+  "46d49f33eaec2ca3": [
+    "Radera markering ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "78a6b18f612d81dd": "Åtgärder för markeringen",
+  "996a788e4888ee62": "Citera markeringen i inmatningsfältet",
+  "b5e6711ec123e6af": [
+    "Notes (",
+    [
+      "count"
+    ],
+    ")"
+  ],
+  "0f1cf0d6e93cc59d": "Lägg till anteckning",
+  "3d145116cd9559b1": [
+    "Ändra markeringsfärg: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "0558b8ea2cb64a9e": "Fler åtgärder för markeringen",
+  "e6a0eb721fb37814": "Ta bort markering",
+  "ffc389af83d95712": [
+    "Open highlight notes (",
+    [
+      "count"
+    ],
+    ")"
+  ],
+  "9cd2297b0018a3e1": "Spara anteckningen eller avbryt redigeringen först",
+  "4aea55bd57c6548b": "Anteckningar för markeringen",
+  "a9d053312fc7f04f": "Stäng anteckningar",
+  "67729a4e4962bc4a": "Det gick inte att spara anteckningen",
+  "cce49a6819116ac9": "Redigera anteckning",
+  "f50bf61449426d6d": "Lägg till en anteckning för markeringen…",
+  "94eef5f7f89b1591": [
+    "Notes can contain up to ",
+    [
+      "count"
+    ],
+    " characters."
+  ],
+  "f645ece3b0ebb6b2": "Spara anteckning",
+  "9f857032e6776f43": "Lägg till i chattutkastet",
+  "7075f6ad35916149": "Anteckningsåtgärder",
+  "913a73ec25994ad4": "Förklara anteckningen med enkla ord",
+  "70e4366e6f2e70b0": "Det gick inte att ta bort anteckningen",
+  "ca5f9da157b9e762": "Ta bort anteckningen",
+  "9f43a8eaf910840a": [
+    "Lägg till anteckning för markering ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "943db5d17536c6ec": "Lägg till en anteckning till",
+  "f424127edc9432a8": "Webbläsaren stöder inte markeringar",
+  "b58eb15780de435e": [
+    "Den valda texten är för lång för att markeras (högst ",
+    [
+      "_gt_1"
+    ],
+    " tecken)"
+  ],
+  "1aee67e544bf8405": "Markera vald text",
+  "93f59acb1ac77274": "För lång",
+  "f3d0cff7f0d0b2b4": "Markera",
+  "acd84e79def1434c": "Trådens markeringsfärg",
+  "3031f7d1409eed82": "Trådens markeringspalett",
+  "37746434ec225588": [
+    "Markera vald text med ",
+    [
+      "_gt_1"
+    ],
+    " och ange färgen som trådens standardfärg"
+  ],
+  "d642888c799f549f": [
+    "Markera vald text med ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "53713c9be5be29f2": "Sök bland markeringar och anteckningar",
   "a304b478ac9d5bd6": "Sidofältets bakgrund",
   "93bcc448d9f131d0": "Sidofältets kontroller",
   "5351d8c32e601f49": "Sidofältets markering",
@@ -35521,6 +36197,12 @@
   "111dbc8f88feacff": "Inga språk matchar.",
   "003aa9115365f752": "Sortera efter",
   "736406a96ddadcd8": "Endast nedladdade",
+  "4c29c3c231cf1c87": [
+    "Återställ ",
+    [
+      "_gt_1"
+    ]
+  ],
   "0b5ab0399461fdbd": "Använd befintlig",
   "790951b4fc82052f": "Testa modell",
   "a3eda37e8d337ebb": "Säg en mening. Rensningen hoppas över, så du ser exakt vad modellen hörde.",
@@ -35590,8 +36272,8 @@
   "6c454ad3dfb0f8f3": "Tänkande",
   "3b240ec4e6df5717": "Av",
   "a520461deea14bce": "Minimal",
-  "9c53bd6985434b6b": "Build",
-  "6ed51e90d2c55baf": "Plan",
+  "9c53bd6985434b6b": "Bygg",
+  "6ed51e90d2c55baf": "Abonnemang",
   "9e38d44d094d1f21": [
     "Alternativ ",
     [
@@ -35737,6 +36419,38 @@
     ],
     ":e s"
   ],
+  "d6a67d774b4ea3b4": [
+    "Cron-schema ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "138fed8eea237900": [
+    "Cron-schema ",
+    [
+      "_gt_1"
+    ],
+    " ",
+    [
+      "_gt_2"
+    ]
+  ],
+  "f2a9405176b7bf8e": [
+    "RRULE-schema ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "3b9d85da21191758": [
+    "RRULE-schema ",
+    [
+      "_gt_1"
+    ],
+    " ",
+    [
+      "_gt_2"
+    ]
+  ],
   "6b3d4217064fa954": [
     "Dagligen kl. ",
     [
@@ -35791,10 +36505,17 @@
       "zone"
     ]
   ],
+  "ece9b99afb2215ee": "Ogiltig tidszon",
+  "635abaada9d15143": "Ange en IANA-tidszon, till exempel America/New_York, eller lämna tomt.",
   "cfc0a563a750ab00": "Ogiltig körtid",
   "8717a38de691b3cc": "Välj ett datum och en tid.",
   "445228987d55156c": "Den tiden finns inte i din tidszon.",
   "d06cdbf2d15062e4": "Välj en tid.",
+  "5f7ca59ac6359398": "Ogiltigt cron-uttryck",
+  "0084226488f8341f": "Använd 5 fält: minut timme dag-i-månad månad veckodag, till exempel 0 9 * * 1-5.",
+  "221dd6dbfcba0508": "Ogiltigt RRULE-uttryck",
+  "3f9b1bfad8e8cc14": "Använd FREQ=DAILY|WEEKLY|MONTHLY|YEARLY med INTERVAL, BYMONTH, BYMONTHDAY, BYDAY, BYHOUR, BYMINUTE eller WKST. WEEKLY kräver BYDAY.",
+  "425513d758e785d1": "Ange minuter, minst 1.",
   "cc10e21581cfcf1b": "Ogiltig åldersgräns",
   "7e3fe38a53ce718a": [
     "Ange hela minuter från 1 till ",
@@ -35807,6 +36528,64 @@
   "0d056a98f0a43182": "Sammanslagningsnyckeln måste innehålla en giltig platshållare för begäran.",
   "29b296900c01419b": "Ogiltiga webhook-inställningar",
   "8e946af2ec660847": "Sammanslagningsfönstret måste vara hela sekunder från 10 till 3600.",
+  "de06a1fa330569b7": "Ange ett kommando som körs före varje körning, eller stäng av förkontrollen.",
+  "35a9623f4ff3f27d": "Ogiltigt förkontrollskommando",
+  "2f97bdc9f8f5fdad": [
+    "Använd högst ",
+    [
+      "_gt_1"
+    ],
+    " tecken."
+  ],
+  "9273cb54d78e4978": "Ogiltig tidsgräns för förkontroll",
+  "379c4d24c7e633cd": [
+    "Ange hela millisekunder från ",
+    [
+      "_gt_1"
+    ],
+    " till ",
+    [
+      "_gt_2"
+    ],
+    ", eller lämna tomt."
+  ],
+  "c5d68f28f9ebbef1": "Ogiltig utmatningsgräns för förkontroll",
+  "8cc8236674ae7930": [
+    "Ange hela byte från ",
+    [
+      "_gt_1"
+    ],
+    " till ",
+    [
+      "_gt_2"
+    ],
+    ", eller lämna tomt."
+  ],
+  "15d4412487461b6c": [
+    "Förkontroll: ",
+    [
+      "_gt_1"
+    ],
+    " · tidsgräns ",
+    [
+      "_gt_2"
+    ],
+    " ms · max utdata ",
+    [
+      "_gt_3"
+    ],
+    " byte"
+  ],
+  "359b03197f2d56d6": "Förkontroll godkändes",
+  "60cc3243261514d8": "Förkontroll hoppades över",
+  "73f9dd734bb989bf": [
+    "Förkontroll hoppades över (avslutningskod ",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "54cf633a55f41553": "Förkontroll misslyckades",
   "72dba8a6224b38cf": "Körningen misslyckades",
   "a24cfa941c8517d5": "Dubblett",
   "e41c3578557b5093": "Sammanslagen",
@@ -35868,7 +36647,14 @@
   "009cca2f3dd7fb4d": "Chatt",
   "057b5e3a90013be0": "Diffar och pull requests",
   "6cc80e231e32f6d3": "Kortkommandon",
+  "03027d58fe8e299a": "Bottar",
   "c1d65ff684515b18": "Schemalagda uppgifter",
+  "426df1de18b74783": "Kunde inte spara boten",
+  "33c1c64b13b7c2ba": "Redigera bot",
+  "8866d9e772241d4d": "Skapa bot",
+  "70541a0e5ffda5cb": "t.ex. ärendetriage",
+  "fe18a0686d106b06": "Projektåtkomst",
+  "b4b1f66b68ba3d94": "Syfte",
   "6d094f19f872ffda": "Verktyg",
   "d539069ef50b4453": "Versionshantering och ärenden",
   "e3c934558953f8ae": "Delning och åtkomst",
@@ -35918,6 +36704,8 @@
   "a85e5014889a9732": "bred full bredd kolumn layout meddelanden inmatningsfält skärm",
   "43641551d79f7e37": "bred full bredd inbäddad sida rendera diagram instrumentpanel artefakt centrerad",
   "817c75fd131771b6": "anpassa visa dölj panel kort miljö redigerare skript gren pull request git ändringar servrar automatiseringar härkomst användning gränser 5 timmar vecka kvot token kontextfönster",
+  "03f547faf9bae391": "Markeringsfärger",
+  "b52fc743bde0e285": "Palett för befintliga markeringar",
   "b5c67211f1634ede": "anpassa layout sidofält tråd rad kort gren worktree miljö dator projekt pull request ärenden terminaler agenter dölj flytta",
   "a9c3ac6e1ee4a822": "resonemang ansträngning tänkande staplar diagram ord etikett nivå inmatningsfält",
   "d588ba32a73e7116": "latex tex katex ekvationer formler markdown",
@@ -35936,8 +36724,12 @@
   "79cc709a153be9b7": "användning kvot hastighetsbegränsning återställning vakna återhämta fortsätt",
   "97159b8f9c3349a4": "användning kvot hastighetsbegränsning återställning återhämta fortsätt",
   "cac7d70a0cd22347": "dölj fäll ihop pågående bevakning trådar inkorg sidofält hylla",
+  "79a36e99d5dc4762": "dölj visa botar sidofält navigering avsnitt agenter",
+  "53ab85d14f898c78": "pokemon gba pixel tränare rpg maskot minimal geometrisk avatar profil",
   "743dda5e37bdd614": "beta mappar projektträd klassiskt sidofält",
   "43eeee8c6cc810b8": "beta enkelt sidofält mapprader flera rader gren pull request detaljer",
+  "bdf2568a84bfc2fd": "beta tidsstämpel klocka zon utc gmt est pst cet resa utlandet fjärrserver maskin tidszon",
+  "ee1ea373bb58aa76": "iana utc gmt est pst cet cst jst följ systemet zon tidszon",
   "87826b0c9c56666e": "dölj verktygsanrop kommandon redigeringar sökningar arbetslogg aktivitet tyst chatt zen bara slutliga svar",
   "c5fe746ec731243f": "tillgänglighet a11y skärmläsare nvda jaws voiceover orca skärmläsaren tal meddela läs upp meddelanden aktivitet steg",
   "6a6e92b79568d715": "tillgänglighet a11y skärmläsare nvda jaws voiceover orca skärmläsaren fönstertitel fliktitel alt tab aktivitetsfält trådstatus ordning arbetar godkännande",
@@ -35985,6 +36777,7 @@
   "569646fa8c570d95": "staplad delad sida vid sida enhetlig inline vy",
   "4a474a930795b92a": "kommandomeny dollar $ snedstreck /",
   "6f260bda07e34519": "inmatningsfält formaterad text tiptap fet kursiv markdown formaterad wysiwyg",
+  "746799550664e67f": "Konversationsnavigering",
   "6aa85bf2d9d5f5e1": "enter retur command ctrl flera rader prompt ny rad inmatningsfält",
   "f4746c09bca05263": "kö styr om pågående omgång skicka standardbeteende inmatningsfält",
   "638e14382e89a758": "subagent sidochatt länkad tråd klick högerpanel sidopanel huvudvy kommando ctrl mittenklick",
@@ -36006,6 +36799,7 @@
   "897996e9c77ad677": "fråga före tråd chatthistorik",
   "d5a157cc8a5c372f": "bekräftelse skrivbordsapp avsluta direkt håll dubbelklicka tryck två gånger",
   "2446344cc0192553": "genererade trådtitlar versionshantering innehåll standardleverantör",
+  "55a9196e880621e4": "Smalltalk-modell",
   "d503b7b5c884e329": "genererade trådtitlar prompt anpassad stil namngivning byt namn generera om",
   "4a586e2689f2d497": "om sök efter uppdateringar ladda ner installera uppgradera version",
   "44d8a71d6a8af6ff": "versionskanal stabil latest nightly förhandsversion",
@@ -36029,12 +36823,14 @@
   "6cd876a197a18762": "Fångstblink",
   "5984818f07f6decd": "Fångstanimeringar",
   "7d8c4fc69eb08bd8": "agenter cli codex claude cursor grok fx kiro opencode antigravity google logga in logga ut installera prenumeration instanser autentisering api-nyckel modeller konfiguration binär sökväg konfigurationskatalog codex_home skugghem slutpunkt argument miljövariabler visningsnamn accentfärg anpassad favorit dold automatisk komprimering inbyggda sessioner importera återuppta",
+  "e90a8f9cd286f071": "Modellväljarordning",
   "c7d523a8080278d1": "Användningsleverantörer",
   "5adabd515ad931c3": "användningskällor CLIProxyAPI CLI-proxy hubb kvot prenumeration gränser hanteringsnyckel lägg till ta bort",
   "9064800223f7e641": "Textgeneratorer",
   "4789486105d5b4aa": "modell api api-nyckel openai openrouter anthropic ollama lm studio anpassad slutpunkt bas-url trådtitlar commit-meddelanden",
   "ba742ef27be1950e": "Intervall för hälsokontroll",
   "17705d2a5c2f4986": "uppdatera tillgänglighet versioner autentiseringsstatus modeller bakgrundskontroller sekunder av",
+  "7eb1cca437a5e8f9": "bot agenter hem själ minne syfte bestående",
   "d0a704131bf21945": "verktyg tools mcp server lägg till redigera ta bort logga in logga ut oauth gateway koppling token återkalla",
   "152ac21fae301582": "importera mcp servrar claude codex grok cursor kiro antigravity konfiguration",
   "9218dce2812c9f0d": "tillåt inaktivera aktivera öppna styr förhandsvisning verktyg sessioner projekt åsidosätt",
@@ -36214,6 +37010,32 @@
   "a294d1740aa48375": "Tryck på kortkommando…",
   "9648647691fbd9e4": "Ändra kortkommando",
   "5d79960ab601b701": "Välj kortkommando",
+  "f3884785ef7f46d9": "Botar dolda i sidofältet",
+  "ae4f3e8a06e17db6": "Du kan visa Botar igen när som helst i Inställningar → Botar eller från kommandopaletten.",
+  "835d5d5e5cdae79a": "Alternativ för Botar-avsnittet",
+  "22bce906cfb793b2": "Ny bot",
+  "ac4d897057870789": [
+    "Fäll ihop medlemmar för ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "c13e2d74f2c1fd04": [
+    "Expandera medlemmar för ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "32a50c5e8a80f141": [
+    "Åtgärder för ",
+    [
+      "_gt_1"
+    ],
+    " i ",
+    [
+      "_gt_2"
+    ]
+  ],
   "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
   "18600b36873c0a35": "T3 Code start",
@@ -37394,6 +38216,7 @@
   "72d1c7bd9f9a10ec": "Föregående månad",
   "8b20245acb50edfd": "Nästa månad",
   "a30f97d7f85ecb99": "Vald",
+  "a375dcd0b23c850d": "Förhandsvisning",
   "6f1987ad33d55517": [
     "Mättnad och ljusstyrka för ",
     [
@@ -37578,6 +38401,7 @@
   ],
   "21fbd82ecb2862c7": "Abonnemang",
   "542b6cc324265cb6": "Via",
+  "3b5317146e63e24a": "Kvot",
   "b542cf2e60ab1a0a": "Kvar",
   "d842db45f35ec58e": "Återställs",
   "e686e0ac1986b577": "Jämn takt",
@@ -37754,6 +38578,16 @@
   "3871b65032981a52": "Cachebesparingar",
   "d31a081b889a9bd7": "Användningsfördelning",
   "867635f7b1a0258b": "Timme",
+  "a06f2508a9ffacd5": "Veckodag",
+  "7da21a33fc582749": "Minnesförslaget får inte vara tomt.",
+  "adf69f9e94d3473a": [
+    "Minnesförslaget överskrider ",
+    [
+      "_gt_1"
+    ],
+    " tecken."
+  ],
+  "e8dfa71a47db2066": "Minnesförslaget innehåller tecken som inte stöds.",
   "1a0bf0162853daed": "Dag",
   "0aa37dcd9bafb7d8": "Användningsfördelning över tid",
   "59e2cb8caa77614c": [
@@ -38161,6 +38995,120 @@
     ]
   ],
   "ca238566fb4e2e4a": "Kortkommandon",
+  "3f385a2f719b4f2e": "Filtrera markeringar",
+  "180e8572bedd2c04": "Välj en markering för att påbörja ett utkast",
+  "62a0b0478fbf9f88": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " item added to draft"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " items added to draft"
+        ]
+      }
+    ]
+  ],
+  "e30ff63315e334cc": "Välj en måltråd för att slå ihop markeringar från olika trådar.",
+  "45dc7a9661242399": "Använd källtråden",
+  "8c2b9ea433f29845": "Ange som mål för utkastet",
+  "944890e2da831df5": "Tillbaka till utkastet (Esc)",
+  "b807f89793906e4b": "Stäng (Esc)",
+  "ba19592d5ee152b7": "Borttagningen kunde inte ångras",
+  "df05e0d75d4cec35": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Deleted ",
+          [
+            "count"
+          ],
+          " highlight"
+        ],
+        "other": [
+          "Deleted ",
+          [
+            "count"
+          ],
+          " highlights"
+        ]
+      }
+    ]
+  ],
+  "f9ee7721413a972f": "Alla valda markeringar kunde inte tas bort",
+  "6796c4f267597a74": "Anteckning borttagen",
+  "6c74817dc15d0a5d": "Välj alla markeringar",
+  "f7f526abcdb7f032": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " highlight"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " highlights"
+        ]
+      }
+    ]
+  ],
+  "2b35d3eced506d54": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " of ",
+          [
+            "total"
+          ],
+          " highlight"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " of ",
+          [
+            "total"
+          ],
+          " highlights"
+        ]
+      }
+    ]
+  ],
+  "34d3e322be10a349": "Återställ filter",
+  "63da919556dc8a2a": "Inga markeringar matchar filtret",
+  "d4f3a088baf4956b": "Inga markeringar än",
+  "8297409eeb0b9534": "Massåtgärder",
+  "e0a9f98e9040737d": [
+    [
+      "_gt_1"
+    ],
+    " selected"
+  ],
+  "9e4f29c03d7dcbf2": "Byt färg på valda markeringar",
+  "7bcef8cfc23ede36": "Slå ihop i utkastet",
+  "dda0b75fc5854fda": "Ta bort",
   "cae5c3205c01d062": [
     {
       "t": "span",
@@ -38952,6 +39900,7 @@
   "a0264063c718257f": "Fäst",
   "3f48a92617b7e6ce": "Fästa",
   "f505b62311ba6476": "Andra miljöer",
+  "6fb924cc24aab144": "Återställ konversationsnavigering",
   "36fe056f9e13d36f": [
     "Lossa ",
     [
@@ -39396,6 +40345,17 @@
   "33f48a29f21532b7": "Tråd: öppna i eget fönster",
   "4d8fc9313e363b2d": "Öppna en tråd i ett eget fönster från titelmenyn eller högerklicksmenyn.",
   "d5955ff43dc976f4": "Fristående trådfönster",
+  "f5d13ff77fd7e242": "Visar chatt-, aktivitets-, kör- och kommentarstider i den tidszon du väljer i stället för enhetens. Uppgiftsscheman, användningsfönster och snooze behåller sina egna zoner.",
+  "b93ac97b25cf2c04": "Visad tidszon",
+  "9f02b532bd367756": "”Följ systemet” behåller enhetens klocka.",
+  "20419efe93a901e2": [
+    "Tidszon: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "18354d0054fd8cc6": "Sök tidszoner",
+  "06d230f758bcdfb0": "Inga matchande tidszoner.",
   "0419a86dcbff1088": "beta popout lossa flytande fristående tråd fönster",
   "1157f537c401b4c1": "Visa subagenter",
   "812a2837be6f89a7": "Den här tråden har inga subagenter ännu.",
@@ -39696,9 +40656,66 @@
       "tokens"
     ]
   ],
+  "952e649d29389c9f": [
+    "Indata: ",
+    [
+      "_gt_1"
+    ],
+    ", ",
+    [
+      "_gt_2"
+    ],
+    " cachade"
+  ],
+  "1d41c6f4a3b85d05": [
+    "Indata: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "e44a7f00225e8e39": [
+    "Utdata: ",
+    [
+      "_gt_1"
+    ]
+  ],
   "eaf3beb8101eccd9": "Inget valt",
   "a1cf50ddc345b7f3": "Sök arkiverade trådar",
   "7396d44bd1e6a2d7": "Rensa sökning",
+  "d290cf921347d28d": "Omfattning",
+  "43703c21ff64705f": "Aktuellt projekt",
+  "712cdfba2fe9fc1c": "Alla markeringar",
+  "7bc860e0e3025f5d": "Gruppera efter",
+  "e5467fb4980cf026": "Efter källa",
+  "8e08bb1509e5c64c": "Efter färg",
+  "ad102ff2d686d496": "Anteckningsstatus",
+  "ba8bd0dbc6fa16ca": "Med anteckningar",
+  "1195b4c2d11f7b58": "Utan anteckning",
+  "180a160f89d51b43": "Källkod",
+  "68f616beb44f7d1b": "Alla källor",
+  "84173d68900b5a55": "Meddelanden",
+  "4743cfb95f5edb62": "Markdown-filer",
+  "42c550438a206e01": "Färg",
+  "c479fdb04e2fe743": "Filtrera efter färg",
+  "cdb562910dc46109": [
+    "Filtrera på ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "ccbfeb997d4fcfe3": "Rensa färgfilter",
+  "2be4aee3280ca331": "Arkiverad eller frånkopplad tråd",
+  "c19c1abc1f6a8581": [
+    "Måltråd: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "8837ad8d5afbbadb": "Flytta mellan markeringar",
+  "c4ebeabb9b1d975b": "Visa eller dölj sammanhang",
+  "dd4238445c2e2441": "Markera eller avmarkera",
+  "533720f46b71e491": "Spara anteckningen och lägg sedan till den i chattutkastet",
+  "628ba7b074181cd0": "Markeringar och anteckningar",
   "17465962a6b31078": "Inga matchande arkiverade trådar",
   "bf48d23c0e9359d6": "Prova en annan titel, ett annat projekt eller en annan miljö.",
   "50423d47fe8e463f": "Den här kopian kan inte installera uppdateringar. Kör AppImage-filen direkt eller installera .deb-paketet på Ubuntu eller Debian.",
@@ -40842,73 +41859,19 @@
     ],
     "."
   ],
-  "42079d1212e4f8b9": "Du",
-  "2962b9990762c01a": "Bot",
-  "d2ba38eb46cbc3a4": "Objekt skapat",
-  "ac519cd7a5e464df": "Worker startad",
-  "bb0391b1aa51be00": "Worker klar",
-  "0262242408f43520": "Worker avbruten",
-  "f2623f169bb17ac3": "Worker misslyckades",
-  "1052843afa6bf9c9": "Överlämnad till {target}",
-  "fa788f65a48ea26e": "Godkänd / Besvarad",
-  "d6a6547f159cd5b1": "Beslutssvar",
-  "9ab41a2703bcaae8": "Väntar på ditt svar",
-  "697386fd46a4b17a": "Väntar",
-  "d502d2b62e98d5ee": "Besluts- och aktivitetslogg",
-  "59ece96869f76a72": "Botkonfiguration",
-  "035b0115bf807d00": "Flytta upp",
-  "2b6c4d8b81e325b5": "Flytta ned",
-  "006690678ea8b2e0": "Tillagt i chattutkastet",
-  "7406c1812c825eea": "Ditt svar är oförändrat.",
-  "ff1abc7220809358": "Försök infoga markeringarna när den väntande inmatningen har hanterats.",
-  "a949f25dddfecc40": "Arbetstråd",
   "caed1225a08faddf": "Tillbaka till bot",
-  "c8151b837719b71c": "Öppna markeringar",
-  "10ad94cef6347933": "Öppna bot: {name}",
-  "43a8c786b08b160b": "Öppna botgrupper",
-  "318da7634c34a558": "Dölj botar i sidofältet",
-  "dc25c79374b9d8db": "Visa botar i sidofältet",
-  "b0a016e9da26e101": "Markeringar är bara tillgängliga i en tråd.",
-  "17bd3a9fb153b18c": "Smalltalk",
-  "a20f488e54e98722": "Markeringar",
-  "d2e1104bccc1c299": "Frågeöversikt",
-  "8f80e902df2e74e8": "Svarsöversikt",
-  "ae4ee49c01c45edf": "Bot",
-  "8cd77f77bf7921cf": "Botgrupp",
-  "06d9f2f933698edc": "Föråldrad",
-  "d25661576338fcf0": "Behöver dig",
   "3159c4f6f80940f4": "Inkorg",
-  "4cabd780b0281b64": "Bärnsten",
-  "a6624afcd57d1117": "Röd",
-  "fe8a649c97f3a932": "Grön",
-  "dba0310bcb0e2131": "Blå",
-  "703cc9a68f1a5ec2": "Lila",
-  "bd4f93102ab4ea92": "Skiffergrå",
-  "0b20ecfdf1b9ac73": "Anteckning: {note}",
-  "bf4bec5d81bc81b8": "Köa",
-  "34610f15e42c78df": "Styr om",
-  "b120541805a965c6": "Väntar på att den aktuella omgången ska bli klar innan ett nytt meddelande hanteras.",
-  "b4dc0bbab44909a7": "Skickar ett nytt meddelande till den omgång som boten redan kör.",
-  "5b82413c5ac77b23": "Standard",
-  "1a78d904eb7f31ae": "Plan",
-  "21b4129cd0fb91a4": "Låt boten agera direkt på förfrågningar.",
-  "22dec1318a721b5a": "Låt boten planera innan den gör ändringar.",
-  "2b936329f01f0527": "Den här anslutningen begränsar vilket läge boten kan använda. Välj ett lägre körläge eller interaktionsläge.",
   "490ae9e3be2477cf": "Agent och uppföljningar",
   "7b9a4bcc1421f93e": "Körläge",
   "07fe00eba221d93c": "Interaktionsläge",
   "8f5718bb49c9de75": "När boten är upptagen",
-  "2ca561694eb0463f": "Pausa",
-  "4cbc7c43dd33c363": "Återuppta",
-  "96988bcf40efe50b": "Lägg till en titel och en prompt.",
-  "39389ba1d022ac88": "Välj ett giltigt schema.",
-  "e3c48ed81c1fc649": "Den här miljön kör en äldre version av T3 Code. Uppdatera den för att köra förkontrollkommandon.",
-  "1581283cc04f5a64": "Förkontrollen är ofullständig",
-  "c9f138910b2aa841": "Toleransen för missad körning måste vara ett heltal mellan {min} och {max} minuter.",
-  "a717aff9889f8156": "Schemalagda körningar använder den här botens hemprojekt, modell och filer.",
-  "a61c28abe0e61f0f": "t.ex. morgontriage av ärenden",
-  "9f9e94531ac48588": "Vad ska boten göra varje gång?",
-  "9487bb001cf5a428": "Skapa automatisering",
+  "6d4d541f9eb9f1dd": [
+    "Ta bort ”",
+    [
+      "_gt_1"
+    ],
+    "”?"
+  ],
   "a3bf9c945c7318bb": "Automatiseringar",
   "43555442634d50a3": "Ny automatisering",
   "311479022fa2e7d0": "Hantera automatiseringar",
@@ -40919,139 +41882,135 @@
   "3ac8ed47fe50bd34": "Titel",
   "3c6e7b02cb4c62de": "Prompt",
   "e8bca69794bd6649": "Toleransfönster för missad körning (minuter, valfritt)",
-  "f5b6fee86bcae196": "Ingen",
-  "ceefac6141180514": "Glasögon",
-  "674c63d3d8f5c6a1": "Skyddshjälm",
-  "06a7c6951c547374": "Fluga",
-  "52af3d0d5dc81374": "Headset",
-  "df616ade4c870782": "Krona",
-  "b5b60c0c150bf917": "Sköld",
-  "e0615e81f4dc0135": "Visir",
-  "92894219fe2f0b77": "Grodd",
-  "be3cb529226aa3be": "Skiftnyckel",
-  "5ee60dfcfb01a4f9": "GBA-tränare",
-  "ca126ade1ec780db": "16-bitars RPG",
-  "660eaeca58f9e24f": "Vektormaskotar",
-  "71762eb02fc7dd2d": "Minimal geo",
-  "ec673c9b01cb8d70": "Red",
-  "3ba0dd6a467be216": "Blue",
-  "d9bc2d0bb61e2dac": "Leaf",
-  "6f15203a5d71be03": "Misty",
-  "0eeeb33a83e9add8": "Brock",
-  "42382ed2a950c593": "Ethan",
-  "ccb5f0e36e0b0817": "Brendan",
-  "95543dbe7dfdc4de": "May",
-  "5659e3be33074fb6": "Steven",
-  "1ac0b62b16a7dc38": "Cynthia",
-  "af42876fc4b8c4b0": "Dawn",
-  "6619d8b6226333f9": "N",
-  "49c68257e939f9c4": "Lillie",
-  "83b14ddd8d0699c1": "Lance",
-  "52dbdcd1252faf9b": "Prof. Oak",
-  "ca5b066e8ca43cc7": "Rocket",
-  "55dabde87edf7d82": "Riddare",
-  "8bea6619b51fae86": "Magiker",
-  "272667a82e2d8c5e": "Utbygdsjägare",
-  "cfd7b588f5f78895": "Skälm",
-  "dc525ed02a1b4818": "Alkemist",
-  "c0ba703481861e07": "Präst",
-  "4d5e24c21a9b549b": "Bard",
-  "2e7be7bb9d1176e5": "Smed",
-  "15932a5cb03d45ae": "Lärd",
-  "62b519d60e649e32": "Paladin",
-  "f7dba0a13602c4c4": "Frammanare",
-  "a43c8380f4fb9d7b": "Pilot",
-  "c1bc5a5c570fea71": "Prisma",
-  "d87e8e7f92b95dca": "Omloppsbana",
-  "abca1fb5109c1738": "Horisont",
-  "71cd1d745965d429": "Romb",
-  "556a71226e40d5ce": "Kompass",
-  "7e60bdf9e10273a0": "Valv",
-  "49c348a6e263093d": "Rutnät",
-  "f13cfcfa05ad66f2": "Skära",
-  "061dfeb1c68f1e5f": "Chevron",
-  "b6cf0b7c118c23b9": "Monolit",
-  "83d8f5263bb5874d": "Puls",
-  "0565f8588302fde1": "Knut",
-  "b9972f35ec50d73e": "Orb-bot",
-  "35f6ad55d7a89151": "Ugglespanare",
-  "b6f22663ab8a9bc7": "Rävkodare",
-  "495c79b3de245939": "Kattpilot",
-  "7e8384c01d02cf83": "Astrovalp",
-  "929428e0fa7b3047": "Okto-ops",
-  "7263c74f60b333b6": "Grodvis",
-  "19dd105d2cd12f7b": "Björnvakt",
-  "c6bac1849f7ccf4a": "Hargnista",
-  "c4574bf9c1c102d3": "Pingvinkapten",
-  "861b19b7259ed461": "Lugn koala",
-  "847612fbe2eee174": "Draksmedja",
-  "ffcea291c4e32544": "Dinobyggare",
-  "39673521f0ff265b": "Lysande axolotl",
-  "9e0f44553fc372f4": "Tvättbjörnsdetektiv",
-  "f0f588855c58f564": "Arbetsbi",
-  "fe843b7e5dc4b8d9": "Viskande spöke",
-  "cac2f90f5eb1c321": "Valnavigatör",
-  "9d09723ccaa81468": "Shibabutler",
-  "323a208a22c11fd5": "Kameleontlins",
-  "5810362378918e84": "Himmelsblå",
-  "eb56278c91b03178": "Indigo",
-  "579e6431bdfad2b1": "Violett",
-  "21a135c6ac13a967": "Rosa",
-  "73ea69b4592a1b33": "Bärnsten",
-  "618f7f51fcfeb09c": "Smaragd",
-  "24e9e238e4108d77": "Blågrön",
-  "7daa16d087d0fa5b": "Orange",
-  "faf9c739326c8775": "Cyan",
-  "e8bb7a376d09dbdb": "Lime",
-  "7731d6947e1367ee": "Fuchsia",
-  "a1a7b69fe4f54a98": "Skiffer",
-  "b79cb81245c41330": "Robot",
-  "c5d08c4d507b8327": "Uggla",
-  "606f028d8dd30cb5": "Räv",
-  "6d66a16ad5063ead": "Bläckfisk",
-  "7872bf9499c84dfd": "Bi",
-  "52bfa13395a6423e": "Tvättbjörn",
-  "6717fdca550de689": "Pingvin",
-  "d87e730dfde5464c": "Björn",
-  "e1aec98100e2c726": "Katt",
-  "d995371365c083ea": "Hund",
-  "187f3a7c413dd19e": "Groda",
-  "39eee42656932c40": "Drake",
-  "910a8452d5860730": "Dinosaurie",
-  "f031815bb3748ed1": "Val",
-  "6c12e66e7e58334f": "Spöke",
-  "56178093c6285e78": "Hjärna",
-  "915a008313824b2e": "Verktyg",
-  "61015f09b8e9957f": "Raket",
-  "b3a433238e1aa79d": "Sköld",
-  "6b7ecd9f70c730e9": "Sök",
-  "4824c5f2d54f8c95": "Blixt",
-  "3fea6d4b292c3bf8": "Labb",
-  "bbc0594c2fe8723a": "Paket",
-  "bb10c4698d31ceaa": "Grodd",
-  "398d4eeb8e684578": "Mål",
-  "383154408a4c66aa": "Kugghjul",
-  "4a52b1ed01d05141": "Böcker",
-  "2106f4ff8aa5906f": "Eld",
-  "ef677e27c978b5e7": "Kompass",
-  "08110b6613bf1792": "Satellit",
-  "c7556c55f6906448": "Det gick inte att bearbeta den valda bilden.",
-  "c4b7c4763116bb3d": "Välj avatar",
-  "583a6dfe90432eb0": "Förhandsvisning av avatar",
-  "b6e2e3259533e837": "Använder medlemssammansättning",
-  "e5e71507c8b207b8": "Använder standardkaraktär",
-  "5cc3a1e770d82f17": "Egen bild",
-  "3b72ac7f3107b1bd": "Emoji-avatar",
-  "9f4a624d3f8cdaf9": "Slumpa avatar",
-  "559d3a58a2716652": "Avatarläge",
-  "49c5aee3dd17adc6": "Avatartemaprofil",
-  "19a90f8d264b7b70": "Avatarfärg",
-  "a13821cf38dc5f09": "Karaktärsaccessoar",
-  "284819b7ba517aeb": "Ange en giltig http://- eller https://-bildadress.",
-  "4032d399277ab804": "Sök ikoner…",
-  "58d37e9e878a9c75": "Bakgrundston",
-  "7625e801f5546dd8": "Ingen ton",
-  "499f37587cce8356": "Byt avatar",
+  "96958386aa084f0b": "Inga",
+  "3f39061dd2298006": "Glasögon",
+  "9ab02d5eb1bf78ef": "Skyddshjälm",
+  "cfffb1658cb004bc": "Fluga",
+  "590127d64ceebd92": "Headset",
+  "4ad6e0858a78c2eb": "Krona",
+  "cfe49b74944105f8": "Sköld",
+  "5dcc403b5ab95b1e": "Visir",
+  "ed5ccaba5071f93e": "Grodd",
+  "19c6b7af1e68b9fe": "Skiftnyckel",
+  "869f9cf5b9969cb9": "GBA-tränare",
+  "59847551995cf22a": "16-bitars RPG",
+  "3a8592177064ca58": "Vektormaskotar",
+  "96748b921f15e0bb": "Minimal geo",
+  "d3e9b933a08070b0": "Röd",
+  "2efb003927005e3c": "Blå",
+  "0b82cfb0392edf86": "Leaf",
+  "6c33ad68618e6bf6": "Misty",
+  "9d9bda28be0b0742": "Brock",
+  "deb34ee7a5dcd60d": "Ethan",
+  "8800af8e04e20203": "Brendan",
+  "e66d902357cbf57c": "May",
+  "f1e86f990663b835": "Steven",
+  "ccf62c03e37905c4": "Cynthia",
+  "fff35fdbbea1b5fb": "Dawn",
+  "1e085a66c945dd9b": "N",
+  "8203886f8d54aa6e": "Lillie",
+  "0cd0e8b60eae498c": "Lance",
+  "1876427eea15f494": "Prof. Oak",
+  "439788956d438655": "Raket",
+  "60c7f7452eeb49e6": "Riddare",
+  "733b1d6c2b599de9": "Magiker",
+  "a925cf3efdb37e15": "Utbygdsjägare",
+  "d2c7f96f4e621fa8": "Skälm",
+  "b16f34dddf391e01": "Alkemist",
+  "5b448d21d5d51afa": "Präst",
+  "5ab7902eb3f688bb": "Bard",
+  "b344decb8317d95f": "Smed",
+  "5d7ef16084ca7088": "Lärd",
+  "3a3176687860a913": "Paladin",
+  "9f096ab5aeb26395": "Frammanare",
+  "9e56300830674a7b": "Pilot",
+  "4fa6f0ddd1c1d661": "Prisma",
+  "fba607b6d8f93733": "Omloppsbana",
+  "e4cb627ee2aeb56a": "Horisont",
+  "779caaa895d96e7d": "Romb",
+  "7a7a968bc99d16cf": "Kompass",
+  "2b07a1af95fce621": "Valv",
+  "05f6ea39a050e7ea": "Rutnät",
+  "20ca2398b14c0104": "Skära",
+  "bdd3756cb72d9b69": "Chevron",
+  "3a015d6314079f48": "Monolit",
+  "28a8b119235dfd07": "Puls",
+  "6530d3e396e50e00": "Knut",
+  "6c33d9adc4973778": "Orb-bot",
+  "d05b2fc69bda9d1c": "Ugglespanare",
+  "24ae5fe7eeee0e0f": "Rävkodare",
+  "a0c8741c5000481e": "Kattpilot",
+  "4a386d8f79121f06": "Astrovalp",
+  "b461dbf885c71f46": "Okto-ops",
+  "f6a69c08dbc0a7c4": "Grodvis",
+  "c57dbccc608fd0b7": "Björnvakt",
+  "4a342ac4a1e884bd": "Hargnista",
+  "8ec84a1020ee822a": "Pingvinkapten",
+  "855cef8b860f64f4": "Lugn koala",
+  "c581227e52dbb398": "Draksmedja",
+  "0eb186daf4e06c0b": "Dinobyggare",
+  "a330bf16738567b1": "Lysande axolotl",
+  "9cce16c3ca5e1901": "Tvättbjörnsdetektiv",
+  "aa6e3b3dbe0ba984": "Arbetsbi",
+  "e301b65b054bc160": "Viskande spöke",
+  "4ef81e8b7837fda3": "Valnavigatör",
+  "d4ea65ea9bb2eb48": "Shibabutler",
+  "d42dfbc552f34bc0": "Kameleontlins",
+  "1e2df646dd997009": "Himmelsblå",
+  "c2d8fe6973d48f5e": "Indigo",
+  "36bd56815a3639bc": "Violett",
+  "f897fbd7ba841dd3": "Rosenröd",
+  "e2dd867be0014d60": "Bärnsten",
+  "f1210121da9ccab4": "Smaragd",
+  "b7e2645dd67affe2": "Blågrön",
+  "554ccefc5f65dd9d": "Orange",
+  "d50284c299c1045b": "Cyan",
+  "a473efc73f2addf2": "Limegrön",
+  "1683fbf4fba594f2": "Fuchsia",
+  "5884ef13927bc359": "Skiffergrå",
+  "885d6386534ff056": "Robot",
+  "03f3b642bab61780": "Uggla",
+  "29df12bed5ecf85a": "Räv",
+  "08db994456d2de36": "Bläckfisk",
+  "5987e138082cf071": "Bi",
+  "e65c05152b55dd06": "Tvättbjörn",
+  "29e5bd6fba64e4a5": "Pingvin",
+  "cd4f1b97dcedc6c2": "Björn",
+  "4490dd16121a2732": "Katt",
+  "13818304429d17c0": "Hund",
+  "35e6d89ba4f981fd": "Groda",
+  "72fa05680c03fa9a": "Drake",
+  "6dd1a5ef21490801": "Dinosaurie",
+  "a096712801253fb1": "Val",
+  "95280174a26ae69c": "Spöke",
+  "7d505c796edbd95c": "Hjärna",
+  "c7118184946b7387": "Verktyg",
+  "7128584feb87afc3": "Raket",
+  "2ffbda82956eb387": "Sköld",
+  "bcc51742a7080e83": "Sök",
+  "5476af776f6b7959": "Blixt",
+  "f8e5d9d04386885d": "Labb",
+  "61f5fe9de924e232": "Paket",
+  "2517ef1d83eaf922": "Grodd",
+  "b2cd347b51ffa53b": "Mål",
+  "2f7b889344980ce2": "Kugghjul",
+  "da83200857d21dd6": "Böcker",
+  "3bf65aae742b59a4": "Eld",
+  "2618083ff7e20249": "Kompass",
+  "32032361cb19648c": "Satellit",
+  "0be29db3019b85cb": "Det gick inte att bearbeta den valda bilden.",
+  "ebc273ce9edfffd0": "Välj avatar",
+  "318863f789ad802b": "Förhandsvisning av avatar",
+  "3c10b088803322de": "Använder medlemssammansättning",
+  "f16569bc236a3b23": "Använder standardkaraktär",
+  "b7065f088ee1b870": "Egen bild",
+  "b86a34bc86306118": "Emoji-avatar",
+  "3dbbd9963e03c6a3": "Slumpa avatar",
+  "e518d93a8ad209fd": "Avatarläge",
+  "4d9c909ababfbe02": "Avatartemaprofil",
+  "0f04528ca014063c": "Avatarfärg",
+  "36bb22e9f4268af2": "Karaktärsaccessoar",
+  "6b8b723dfc67507d": "Ange en giltig http://- eller https://-bildadress.",
   "554628a8807cf969": "Välj en karaktär, ladda upp en bild eller välj en ikon eller emoji.",
   "4059a761653ee616": "Slumpa",
   "b8f919ebb53d714c": "Karaktärer",
@@ -41064,21 +42023,43 @@
   "88c9e2a2c594d551": "Bakgrundston (valfritt)",
   "ac5540f4c34f4e93": "Spara avatar",
   "69672f09658cef9b": "Byt avatar",
-  "9aed184998590b76": "Bot",
-  "4da5699362ee0594": "Underhåll",
-  "bf03faf7e8e4490a": "Du",
-  "3e56ed359a86bc52": "Importera",
-  "97c081c2cf30925f": "Mall",
-  "4b611fa5e46eb127": "Levererad",
-  "3891ca5fdc212314": "I kö",
-  "c22950840f160e80": "Misslyckades",
-  "f5114fb9c40fd929": "Du",
-  "f9036eeb08afdb1d": "Filtrera besluts- och minneslogg",
-  "16c7399e366bb4fa": "Svar",
-  "9ceb0f47db51f65a": "Prompt: {prompt}",
-  "3dbba78dedfc4d6d": "MEMORY.md · Revision #{revision}",
-  "c60d839516130f06": "SOUL.md · Revision #{revision}",
-  "070bc18cdeda8c84": "{from} → {to}",
+  "b52ddb61b1e8c0ab": "Bot",
+  "fc6a0d3c059d82ea": "Underhåll",
+  "8e3c9cb1d54d2dcc": "Du",
+  "a72cdf51f1744340": "Importera",
+  "b9fb8c14d6cc7ef4": "Mall",
+  "ef831e21e582f17f": "Levererad",
+  "263f7c201ca6d00a": "I kö",
+  "c8746b3edf35d9f4": "Misslyckades",
+  "0fa3e354ff4abf22": "Filtrera besluts- och minneslogg",
+  "9a726dafca1759f6": "Svar",
+  "6d8024b5a32cbc2b": [
+    "Prompt: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "41204dffc7238bcb": [
+    "MEMORY.md · Revision #",
+    [
+      "_gt_1"
+    ]
+  ],
+  "255a806c9e75aef4": [
+    "SOUL.md · Revision #",
+    [
+      "_gt_1"
+    ]
+  ],
+  "6cb4a9b0d5ed455b": [
+    [
+      "_gt_1"
+    ],
+    " → ",
+    [
+      "_gt_2"
+    ]
+  ],
   "8cf2339513f6ca29": "Visa tråd",
   "25fdcb62ec5351d9": "Besluts- och minneslogg",
   "0795f98cd0e6a13f": "Tidslinje för godkännanden, svar, minnes- och soul-uppdateringar samt överlämningar.",
@@ -41088,44 +42069,18 @@
   "f102a0c98355596c": "Överlämningar",
   "9ed792fb64e9cf0b": "Läser in logg…",
   "69eddd1ca0dc2751": "Inga registrerade beslut, minnesuppdateringar eller överlämningar ännu.",
-  "48548b9f0472bbf2": "Hela gruppen",
-  "7fae13b52d7ca81f": "Välj en medlemsbot.",
-  "f155c10cd2b87d20": "Ny gruppautomatisering",
-  "3e02ae423184b17a": "Redigera gruppautomatisering",
-  "5a38caf1a4d917ae": "t.ex. Daglig rumsstandup",
-  "96b26b78c3bea5bf": "Välj en medlem",
-  "f646331c2f2f7f45": "Spara automatisering",
+  "f5457e7842e53ff4": "Hela gruppen",
+  "01ecd6ae65bd3fe6": "Välj en medlemsbot.",
+  "07474f5ecff48255": "Ny gruppautomatisering",
+  "e19e3d8186453694": "Redigera gruppautomatisering",
+  "f23aa32ca2430d4f": "t.ex. Daglig rumsstandup",
+  "f61eecd50fdc6a14": "Välj en medlem",
+  "559801dda8aafb58": "Spara automatisering",
   "67e2cb5d1a77b139": "Lägg till en medlemsbot innan du skapar gruppautomatiseringar.",
   "f2faea5ee1757b8d": "Inga schemalagda uppgifter tillhör den här gruppen än.",
   "b663fc78bdfbce25": "Gruppkörningar använder medlemsbotens huvudprojekt, modell och arbetsyta.",
   "75745f39c2209f26": "Medlemsbot",
   "8b834666b1b0ac7c": "Rum",
-  "7ef72667dfe4bedb": "Det gick inte att uppdatera huvudchatten",
-  "b933fcd9efbf624f": "Ta bort rummet \"{name}\"?",
-  "627aa3cb280d66b5": "Meddelandena tas bort, aktiva körningar i rummet avbryts, uppgifter för rummet tas bort och objekt i rummet flyttas till hela gruppen.",
-  "210b3ad1846a8e27": "Det gick inte att ta bort rummet",
-  "00e1dd3e8e9a730d": "Skriv ett meddelande innan du skickar.",
-  "aa0e4534cf6f0f30": "Håll rumsmeddelanden till högst {max} tecken.",
-  "5f0a953bad2f7b06": "Grupprum",
-  "a23f6a80bc8334c5": "Åtgärder för {name}",
-  "2a1419da20c2bb27": "I kö",
-  "d740765d3300d20d": "{names} arbetar…",
-  "2ce3ee3cba7178e4": "Meddelande till {room}",
-  "5e401613e400d4a0": "Meddelande till #{room} (nämn @name, @slug eller @all)…",
-  "39f71bef66dd3272": "Meddelande till #{room}…",
-  "1263986d4688c80f": "Väcker: {names}",
-  "da6802cbf5b8f020": "Endast omnämnanden: välj @all eller en medlem för att väcka botar.",
-  "4fce00d7ba8078a4": "Meddelanden utan omnämnande väcker upp till {count} medlemmar.",
-  "9916af4e7b4165c8": "Ange ett rumsnamn.",
-  "45f13c5c30028061": "Använd högst {max} tecken för rumsnamnet.",
-  "7418fe50cd1afd5b": "Redigera rum",
-  "628b02b61cbbad34": "Nytt rum",
-  "3f84d55b556ee092": "Rumsnamn",
-  "f14daa7b3a41b629": "t.ex. Triage",
-  "1aa509c3a20bcf28": "Uppföljningspolicy",
-  "aa03c4345d8b1be1": "Ärv gruppinställning",
-  "3fd172d97a323880": "Spara rum",
-  "ea5a686087853b65": "Skapa rum",
   "ac3a4a6b15321cb9": "Huvud",
   "43350853622b58a1": "Ange som huvudchatt",
   "854f3b6876c12b02": "Redigera rum…",
@@ -41141,26 +42096,22 @@
   "e2f5a3551c85ac34": "Du",
   "6866c91910c02f9f": "Enter för att skicka · Shift+Enter för radbrytning",
   "af9615573305252f": "Organisera konversationer för den här botgruppen i fokuserade rum.",
-  "f409fde1807e13dc": "Ange ett gruppnamn.",
-  "2b17fea2ea0a4aa7": "Använd högst {max} tecken för gruppnamnet.",
-  "8772d0a24d0d4f39": "Välj ett huvudprojekt.",
-  "0f4b9dbe5f51d589": "En grupp kan ha högst {max} medlemmar.",
-  "57ac597b7eb8d119": "Varje bot kan bara läggas till en gång.",
-  "4178e9fcdf9ab08b": "En vald medlem är inte längre tillgänglig. Ta bort den och spara igen.",
-  "70d16428107d4e45": "Medlemsnamn måste vara unika inom en grupp. Byt namn på en av de valda bottarna först.",
-  "deb065298ae845ab": "Ta bort {names} från \"{group}\"?",
-  "8ef9b5a4096d00a3": "Deras aktiva körningar i den här gruppen avbryts, objekt som tilldelats dem flyttas till dig och deras gruppautomatiseringar pausas.",
-  "ce9cee67f152d2f5": "Ange ett gruppnamn och ett huvudprojekt.",
-  "7d294de5bdaf5987": "Redigera grupp",
-  "961793b5d466f699": "Ny grupp",
-  "556602bfaae8eaa2": "Välj gruppavatar",
-  "c12411e69fe95bad": "t.ex. Lanseringsteam",
-  "0a6fb7dfc1925511": "Hemprojekt",
-  "4679e9c470765171": "När boten är upptagen",
-  "89027d6f01bbebd8": "Ärv (standard: styr)",
-  "359d118cc5aeaed5": "Använd medlemsbotens egen uppföljningspolicy.",
-  "9388cc382e866233": "Spara grupp",
-  "18501db1d6aae788": "Skapa grupp",
+  "a4267138fb3c5b5f": "Välj ett huvudprojekt.",
+  "b8fbf9ac9d800621": [
+    "Ta bort ",
+    [
+      "_gt_1"
+    ],
+    " från \"",
+    [
+      "_gt_2"
+    ],
+    "\"?"
+  ],
+  "3b89c6cdb3d7f313": "Deras aktiva körningar i den här gruppen avbryts, objekt som tilldelats dem flyttas till dig och deras gruppautomatiseringar pausas.",
+  "ae6aa3d90833d3d1": "Ange ett gruppnamn och ett huvudprojekt.",
+  "c2cb29128044e0d2": "Ny grupp",
+  "a3ee7710781db25c": "Välj gruppavatar",
   "2524e182a32c3410": "Gruppera lokala bottar för att dela rum, objekt och automatiseringar.",
   "77778bad196b035f": "Medlemmar",
   "a5526f1ff5f0d4c0": "Inga bottar tillgängliga. Skapa en bot först.",
@@ -41168,12 +42119,17 @@
   "af4650fe5ab0955d": "Ett rumsmeddelande utan en medlemsomnämnande startar ingen bot.",
   "f87c79b38eea51c8": "Tyst som standard",
   "195b2fa394866906": "Håll medlemmarnas arbetstrådar tysta i trådlistan och aviseringarna om de inte behöver uppmärksamhet.",
-  "ae23b7d99ec079fe": "Byt gruppavatar",
-  "5d71c7ead4ac7b32": "Endast @omnämnande",
-  "d2859ccf1341cc41": "Alla medlemmar",
-  "5fb9ed6b49d790a6": "{count} botar",
-  "88c3313dfcc4528a": "Växla botgruppspanel",
-  "d45fad5ebd7ab788": "Ändra storlek på botgruppspanel",
+  "756aa4d977ddf534": "Byt gruppavatar",
+  "d964c28be73e0266": "Endast @omnämnande",
+  "a388d4212aee9852": "Alla medlemmar",
+  "34d578e63b7c288a": [
+    [
+      "_gt_1"
+    ],
+    " botar"
+  ],
+  "4a4b5cabfb670c8c": "Växla botgruppspanel",
+  "71f6ff259d36817b": "Ändra storlek på botgruppspanel",
   "83e4cf9163690a06": "Miljön är frånkopplad",
   "f9326e7535f49387": "Återanslut den här miljön för att öppna den här botgruppen.",
   "f5ced2cfb5f9575c": "Öppna botinställningar",
@@ -41182,24 +42138,54 @@
   "09cffb318a546d81": "Det gick inte att läsa in botgruppen",
   "49aca66d4e1dd4dc": "Alla botgrupper",
   "dd30d9838535fd91": "Läser in botgrupp…",
-  "9384ac6138d311e6": "Lägg till en titel.",
-  "10b7240929eaf5ab": "Använd högst {max} tecken för titeln.",
-  "c4bfa6c5b9ebb553": "Använd högst {max} tecken för anteckningar.",
-  "b7e81190cf2bccb4": "Förklara vad det här objektet väntar på.",
-  "6f78d0b4bcac4a5f": "Använd högst {max} tecken för väntanledningen.",
-  "c0aa0689b0b1b23d": "Lägg till högst {count} föreslagna svar.",
-  "43889a53190bbc3e": "Håll varje föreslaget svar till högst {max} tecken.",
-  "76dec898b99c0fc9": "Kunde inte spara det här objektet.",
-  "97d4330e2cd744c8": "Nytt objekt",
-  "1056c2dce4d54639": "Redigera objekt",
-  "d268c7d38ed847f8": "t.ex. granska misslyckad CI",
-  "e64bc5aa3af2ae0e": "Vad blockerar det här objektet?",
-  "6196b98b61ba53fb": "Ett svar per rad",
-  "4c7ef2bc5babd708": "Skapa objekt",
-  "40d016310a2ab6c3": "Spara objekt",
-  "587b9cc26c9da507": "Lägg till kontext för den som tar över.",
-  "08fc688b37e3e5db": "Lämnar över…",
-  "1826197080be3345": "Lämna över",
+  "bd537e68c2d3086a": "Kunde inte spara det här objektet.",
+  "497f18b69052d466": "Nytt objekt",
+  "85be04e47bca6e19": "Redigera objekt",
+  "15b84b70e8a191e9": "t.ex. granska misslyckad CI",
+  "fca80fa9f3ff640a": "Vad blockerar det här objektet?",
+  "f81d191eed3c2adc": "Ett svar per rad",
+  "050a2fc6dd4c2cff": "Skapa objekt",
+  "1df78665adfcbd0b": "Spara objekt",
+  "2ea6073ce7337901": "Lägg till kontext för den som tar över.",
+  "ef87d57ef09b710d": "Lämnar över…",
+  "9ef7fc9ce17c3a92": "Lämna över",
+  "37453e0ffa7a5a67": "Lägg till en titel.",
+  "2616828b1c0e1028": [
+    "Använd högst ",
+    [
+      "_gt_1"
+    ],
+    " tecken för titeln."
+  ],
+  "b1e3c91f1fd0d222": [
+    "Använd högst ",
+    [
+      "_gt_1"
+    ],
+    " tecken för anteckningar."
+  ],
+  "ce59d0e9226aa843": "Förklara vad det här objektet väntar på.",
+  "8d5bb2830c7039bf": [
+    "Använd högst ",
+    [
+      "_gt_1"
+    ],
+    " tecken för väntanledningen."
+  ],
+  "c9829fcf904b8ec7": [
+    "Lägg till högst ",
+    [
+      "_gt_1"
+    ],
+    " föreslagna svar."
+  ],
+  "650a562f3d38cd1c": [
+    "Håll varje föreslaget svar till högst ",
+    [
+      "_gt_1"
+    ],
+    " tecken."
+  ],
   "a448516e6f132698": "Delade gruppobjekt spårar arbete och överlämningar mellan medlemmar och dig.",
   "2f4ef70d15027bb0": "Anteckningar",
   "204167c06dc9fb6e": "Status",
@@ -41209,27 +42195,7 @@
   "4238a72ce6b1aa33": "Tilldela till",
   "a607fcc7fb9f6cec": "Anteckning (valfritt)",
   "331f4a68a3e65e2c": "Överlämning uppdaterar ansvarig och status. Väntande objekt återupptas när de lämnas över till en bot.",
-  "0031b0757899c9de": "Medlemmar",
-  "faaa6e60fee7d71e": "Botgruppsinspektör",
-  "8eaf16926028c50a": "Flikar för botgruppsinspektör",
-  "0da6f34a61127fea": "Stäng panel",
-  "94e7dabe6dfdd2d7": "Kunde inte uppdatera objektet",
-  "e2937394c10ad7f0": "Det här objektet behöver först en väntanledning.",
-  "152a8cb93e1b2fd5": "Detta tar även bort dess överlämningshistorik och kan inte ångras.",
-  "f4fda7e9b7550a12": "Kunde inte ta bort objektet",
-  "b58208a3d0837c82": "Det gick inte att svara på objektet",
-  "045741aa62df51f8": "Alla",
-  "370aa80e162adbf6": "Aktiv",
-  "0ff4fd09f8690921": "Objektåtgärder",
-  "698d3849f0d1a8ae": "Markera som {status}",
-  "4cb32d72e73024a2": "Filtrera objekt",
-  "1ba7198b0fab9f69": "Det gick inte att lägga till medlem",
-  "893c97d9858d2b8a": "Ta bort \"{name}\" från \"{group}\"?",
-  "3665d4937711579e": "Det gick inte att ta bort medlem",
-  "b6a5f06fe5afc8b5": "Det gick inte att uppdatera svarsläget",
-  "d3159833f9620e67": "Svara endast vid @omnämnande",
-  "b45e8f9ce31fbc2a": "Välj en bot att lägga till",
-  "f8ff3307adb1af19": "Lägg till en medlemsbot…",
+  "7cbb077c92b90863": "Medlemmar",
   "58a07cc4aae24645": "Tillbaka till objekt",
   "377cbe3baa1ea4de": "Lämna över",
   "38c28729f78d546c": "Redigera objekt",
@@ -41244,9 +42210,19 @@
   "139596e4036da394": "Meddelanden utan omnämnande väcker alla medlemmar i rummet.",
   "b6449b4fe931d6d0": "Inga botar i den här gruppen än.",
   "96ac26b81736a376": "Öppna bot",
-  "fd250edc3c8b3ca0": "Okänt projekt",
-  "52fb4595b8e8e3c6": "{count} medlemmar",
-  "3fe5c320ef9a450d": "Hem: {project}",
+  "e13121c85b52f04a": "Okänt projekt",
+  "629d1f284c30db45": [
+    [
+      "_gt_1"
+    ],
+    " medlemmar"
+  ],
+  "876b61603ced4ae3": [
+    "Hem: ",
+    [
+      "_gt_1"
+    ]
+  ],
   "02ae1e0ac4cfad32": "Botgrupper",
   "9a6923b6998e93da": "Hantera i inställningar",
   "1d8f89863e778a0b": "Anslut en miljö för att visa lokala botgrupper.",
@@ -41256,33 +42232,78 @@
   "13a3dea59a511637": "Skapa en lokal botgrupp för att samordna botar i delade rum.",
   "44bc0edf2f9082b2": "Tyst",
   "86a341a094d78a82": "Öppna arbetsyta",
-  "254b1ab67484fae4": "Ta bort ”{name}”?",
-  "8a4d99f2c908c237": "Medlemsbotarna tas bort, aktiva körningar avbryts, rummen, meddelandena, delade objekten och överlämningarna tas bort och gruppautomatiseringarna tas bort.",
-  "2dd43a81d84ab561": "Botgrupper",
-  "e55137ea06016617": "Kör flera lokala bottar i delade rum med delade objekt och automatiseringar.",
-  "9be0861d05280d50": "Kunde inte läsa in botgrupper",
-  "f30ea992d8b1c48f": "Läser in botgrupper…",
-  "246bb5749bbb1c13": "Inga botgrupper",
-  "4c58b06d5aaefdb4": "Skapa en grupp för att koordinera bottar i ett delat rum.",
-  "0693ce1e9452bc81": "Medlemmar: {members}",
-  "bde6f6d483079d15": "Inga medlemsbottar",
-  "4eb20eec704cdf4e": "Kunde inte ta bort botgruppen",
+  "9d3d3525b84962d3": "Medlemsbotarna tas bort, aktiva körningar avbryts, rummen, meddelandena, delade objekten och överlämningarna tas bort och gruppautomatiseringarna tas bort.",
+  "392cfa3e185242b9": "Botgrupper",
+  "a76725979ca54f95": "Kör flera lokala bottar i delade rum med delade objekt och automatiseringar.",
+  "9510a1afc25519d8": "Kunde inte läsa in botgrupper",
+  "422a4f52df3e6fd9": "Läser in botgrupper…",
+  "4555b6da9f7d378d": "Inga botgrupper",
+  "86ab1e59f97f9377": "Skapa en grupp för att koordinera bottar i ett delat rum.",
+  "af9862a2410fd66f": [
+    "Medlemmar: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "89bd02bde1097a23": "Inga medlemsbottar",
+  "7f20f0a6eaa39140": [
+    "Öppna ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "0ef8e4a64a35cb00": "Kunde inte ta bort botgruppen",
   "f890146a188a88d1": "Ny grupp",
   "3d8ce15e7bfaeb59": "Endast omnämnanden",
   "aba29e77e52bca46": "Ta bort",
-  "75e4bfa3ebb95975": "Avfärda tips om sessionshygien",
-  "8a9f50011cb2661a": "{count} behöver dig",
-  "8c5842e2caee1b92": "{count} pågående",
-  "53b6a1bb66a65417": "{count} väntar",
-  "e197c4963bacc746": "{count} körs",
-  "bf1a1c011c123f3d": "Den här anslutningen begränsar vilket läge botten kan använda.",
-  "58fe836e36417348": "Nytt worktree från {baseRef}",
-  "27a6259d0e7c054e": "Specifik utcheckning",
-  "e91a39ca1b5d9bbd": "Projektutcheckning",
-  "549fd3ee0d1cd600": "Vid upptagen: {policy}",
-  "02af338d7b3c0808": "Meddelande till {name}",
-  "7218ea19a82e6dbf": "Skriv till {name} för att starta hemkonversationen…",
-  "49a86bcca566ad79": "Starta chatt",
+  "29a7d4ba451dc4e9": "Avfärda tips om sessionshygien",
+  "050fcd8031c2dc00": [
+    [
+      "_gt_1"
+    ],
+    " behöver dig"
+  ],
+  "98725ed66a863465": [
+    [
+      "_gt_1"
+    ],
+    " pågående"
+  ],
+  "11ed082233140f07": [
+    [
+      "_gt_1"
+    ],
+    " väntar"
+  ],
+  "27772aaeb1adf8a4": [
+    [
+      "_gt_1"
+    ],
+    " körs"
+  ],
+  "605fa9a5ceafad8a": "Den här anslutningen begränsar vilket läge botten kan använda.",
+  "d85368dced36cc50": [
+    "Nytt worktree från ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "e5cd49b83744005e": "Specifik utcheckning",
+  "40c306c1398a9180": "Projektutcheckning",
+  "e8d9023c287ac97d": [
+    "Vid upptagen: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "d034e963e1011f11": [
+    "Skriv till ",
+    [
+      "_gt_1"
+    ],
+    " för att starta hemkonversationen…"
+  ],
+  "bda0259837dd8ba6": "Starta chatt",
   "ffb0d2f8c17cca69": "Lång Home-session: destillera bestående anteckningar till MEMORY.md och börja om på nytt för att förhindra kontextförsämring.",
   "558e5a11966d353d": "Destillera och börja om",
   "ea92bee03af569c7": "Visa i panelen",
@@ -41292,27 +42313,49 @@
   "a06a0c0939c55d52": "Behörigheter och beteende",
   "c86cbdf8889a91b9": "Konfigurera",
   "779ba46594260cf8": "Föreslagna första uppgifter",
-  "1708894033c941cb": "Själ (soul.md)",
-  "d3a0e91d2499ad29": "Minne (memory.md)",
-  "5e6da0f89dd465ec": "{file} har ändrats sedan du läste in den. Läs in den senaste versionen igen innan du sparar.",
-  "5339877f6f2b2d84": "Filen överskrider gränsen på {limit} tecken.",
-  "5f4bea355d230d22": "Revision {revision}",
+  "29b0376bed3a103d": "Själ (soul.md)",
+  "5acf8a507280d555": "Minne (memory.md)",
+  "88450e10d252cbbc": [
+    [
+      "_gt_1"
+    ],
+    " har ändrats sedan du läste in den. Läs in den senaste versionen igen innan du sparar."
+  ],
+  "46caba3b89d7b6dd": [
+    "Filen överskrider gränsen på ",
+    [
+      "_gt_1"
+    ],
+    " tecken."
+  ],
+  "2d47b3beb3d79c22": [
+    "Revision ",
+    [
+      "_gt_1"
+    ]
+  ],
   "a08dfffb58eed789": "Läser in fil…",
   "68f135dfa9d16412": "Läs in senaste versionen igen",
   "0e94bc149e1616c2": "Revisionshistorik",
   "773578f62850ac19": "Läser in revisioner…",
   "d9c57867476d5742": "Inga sparade revisioner än.",
   "4fc630d6b2bf647f": "Återställ",
-  "c06d887bb4f88d5c": "Det gick inte att starta en ny session",
-  "3dbe1485b6a32c2f": "Startade ny Home-session",
-  "5f34fb14c11fa181": "Minnesdestillering kördes och den tidigare chatten har sparats i Chats.",
-  "d7e17721ec11d8d2": "Den tidigare Home-chatten har sparats i Chats.",
-  "585548c17e556766": "Botens hem",
-  "9529af7ef456a321": "+{count} projekt",
-  "8997e48e2fa8906e": "Botinställningar",
-  "3b6b5cd4b24a6c4a": "Starta ny Home-session",
-  "029658add95617b0": "Växla botpanel",
-  "bf09e0231a0b4a2d": "Ändra storlek på botpanel",
+  "72a68659624eb3ac": "Det gick inte att starta en ny session",
+  "ff3ebaee83f031da": "Startade ny Home-session",
+  "a0110534b9b2ac52": "Minnesdestillering kördes och den tidigare chatten har sparats i Chats.",
+  "f2ddec866cc27dd3": "Den tidigare Home-chatten har sparats i Chats.",
+  "d2194a22a74ea1c3": "Botens hem",
+  "a0ec804b35a189b4": [
+    "+",
+    [
+      "_gt_1"
+    ],
+    " projekt"
+  ],
+  "18cbbfcdac8c0c40": "Botinställningar",
+  "7815ce40d4e94810": "Starta ny Home-session",
+  "039fc288d8ee75ba": "Växla botpanel",
+  "13f2e87e2e4e6b07": "Ändra storlek på botpanel",
   "9eda62107551fc6d": "Alla projekt",
   "8a135e63b19b5636": "Inställningar",
   "8f26e3a2605b17dc": "Ny session",
@@ -41322,23 +42365,65 @@
   "23afc83dad61c75c": "Slå på Aktivera bottar i Inställningar → Bots för att använda den här botten. Befintliga filer, minne, chattar och objekt behålls.",
   "5b6ccb4c94d80801": "Kunde inte läsa in botten",
   "a19f406d70f01f93": "Läser in bot…",
-  "1df5c7a27f78bb3a": "Ange en mappsökväg att granska.",
-  "885c7ee805ac9894": "Importmappen har ändrats sedan den granskades. Granska den igen innan du tillämpar.",
-  "51f013da03c7870d": "Ladda själ, minne, färdigheter och pausade automatiseringar från en botmapp till {name}.",
-  "17d49cf939919466": "Målbot",
-  "cfa217c8e7e75bf9": "Botmappens sökväg",
-  "b1be03ba4c9ae07c": "Konflikthantering",
-  "1eb02cac861af19c": "Behåll lokala ändringar (standard)",
-  "ab7805ef45bf4a67": "Skriv över lokala ändringar",
-  "4ed85de1d89f5c50": "Filer att importera ({count})",
-  "0597956bf8594517": "Uppgifter att skapa ({count})",
-  "3b1f93b4775fd5e2": "Överhoppade poster ({count})",
-  "1a0511f61aef9a7a": "Importerade filer: {count}",
-  "81fea77ab4794c2b": "Skapade pausade uppgifter: {count}",
-  "1aa58f4506b89043": "Lokala filer bevarade: {count}",
-  "7c085aba3cfe55bd": "Oförändrade filer: {count}",
-  "070487776fed89f1": "Tillämpa import",
-  "869fada8c330c92b": "{bytes} B",
+  "bc78f91f7f2ecb0d": "Ange en mappsökväg att granska.",
+  "1bc56705f1c710dd": "Importmappen har ändrats sedan den granskades. Granska den igen innan du tillämpar.",
+  "4930a16344dc3b01": [
+    "Ladda själ, minne, färdigheter och pausade automatiseringar från en botmapp till ",
+    [
+      "_gt_1"
+    ],
+    "."
+  ],
+  "069710802eb6c10e": "Målbot",
+  "3b99c36db1d8bcaf": "Botmappens sökväg",
+  "52423193aadb98f0": "Konflikthantering",
+  "a540b85d73302b35": "Behåll lokala ändringar (standard)",
+  "a83f3ed118b6d0c2": "Skriv över lokala ändringar",
+  "91177e5182a07f9a": [
+    "Filer att importera (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "3aec0dace6f64244": [
+    "Uppgifter att skapa (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "d8de386061987c0e": [
+    "Överhoppade poster (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "48dc6def853a65d9": [
+    "Importerade filer: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "2c75567cbd364da5": [
+    "Skapade pausade uppgifter: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "3a77bf41d5574fc3": [
+    "Lokala filer bevarade: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "30f0b745096e5d87": [
+    "Oförändrade filer: ",
+    [
+      "_gt_1"
+    ]
+  ],
   "cf92a421eb9ca988": "Importera mapp",
   "5f6f945bcbdb9943": "Granska",
   "6ba7bfa783bffee8": "Granska en mapp för att se vad som importeras innan filer skrivs.",
@@ -41354,78 +42439,151 @@
   "66539acb0f517f81": "Jag förstår att importerat innehåll är opålitligt och bekräftar att dessa filer skrivs.",
   "a704e5bbd33531a0": "Import klar",
   "ec35e611fd1444ea": "Granska igen",
-  "cd1b923d25c23676": "Valfri återkoppling vid avböjande…",
-  "8bd32157cfcb688f": "Återkoppling vid avböjande",
-  "1c8d1122ed586393": "Skriv ett svar…",
-  "13d8c8f90dc7f82e": "Valfri anteckning eller svar…",
-  "71cf885f9cbe94d8": "Svara på objekt",
-  "a800d78fcbf8601b": "Skriv ett svar…",
+  "36fa9e536e679b69": "Valfri återkoppling vid avböjande…",
+  "0e4a981fb87c7b31": "Återkoppling vid avböjande",
+  "c004c3f562f4b092": "Skriv ett svar…",
+  "165bff5e5681b9d5": "Valfri anteckning eller svar…",
+  "c6cb04676029ee5b": "Svara på objekt",
+  "7cc78ec952cc53af": "Skriv ett svar…",
   "096560e293dbe7eb": "Skicka svar",
   "b1c5a998eebeca7a": "Väntar på ditt svar i den aktiva tråden.",
   "11eb87269c933b01": "Den ursprungliga godkännande- eller inmatningsbegäran är inte längre aktiv. Visa tråden eller återuppta objektet för att fortsätta.",
   "8dd1af28f77c440a": "Svara",
-  "0e14df0ec2156e1a": "Lämna över till användaren",
-  "fc36a58dfd63c2c6": "Lämna över till boten",
-  "47f31853e3b917a6": "Aktuell bot",
+  "ef93ed301cab9e5b": "Lämna över till användaren",
+  "84652c86bdb995d3": "Lämna över till boten",
+  "98b73b598df37cdd": "Aktuell bot",
   "f172dad54b1fcdbc": "Objekt följer botarnas arbete och överlämningar. Konversationer stannar i trådar.",
   "ce6aa1560de08bb5": "Målbot",
-  "06f0607eef6818c5": "Kör…",
-  "48d011999584fbec": "Kör nu",
-  "9927d2de9b477de1": "Inställningar för se omkring sparade.",
-  "64a592b5f4172d32": "Senaste körning {time}",
-  "8b6a9684855160ae": "{count} förslag",
-  "41b3c432b7d360a9": "Inga nya förslag.",
-  "4235dff238c51c1d": "1 förslag skapat.",
-  "d0c95c5cb9f672c4": "{count} förslag skapade.",
-  "08af8a1eef611886": "Aktivera se omkring",
-  "29c8ead99290c36e": "Veckodagar för se omkring",
-  "9afc136a6566c560": "Från",
-  "6b571e8616a566c8": "Till",
-  "732f030a4b4c2638": "Varje",
-  "76aa78862c108a10": "{count} timmar",
-  "baeff1588f27d90d": "Välj minst en veckodag.",
-  "7e8ea6422a388307": "Sluttiden måste vara samma som eller senare än starttiden.",
-  "e8ee00db48bd4c03": "Välj giltiga start- och sluttimmar.",
-  "8e7edfeb64cf6fd0": "Välj ett intervall mellan 1 och 12 timmar.",
-  "d89e40d4f648d64a": "Välj giltiga veckodagar.",
-  "defcfad0d320c227": "Aktiv {start}–{end}",
+  "c7833cf9956f8ca1": "Kör…",
+  "ee3624f690dee81b": "Kör nu",
+  "aca02ccdc37d98ac": "Inställningar för se omkring sparade.",
+  "de7a138230d6791f": [
+    "Senaste körning ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "c3aca6a96293f663": [
+    [
+      "_gt_1"
+    ],
+    " förslag"
+  ],
+  "c028d94d06484ed6": "Inga nya förslag.",
+  "18b5d3220e03cb18": "1 förslag skapat.",
+  "f678f4b963a49065": [
+    [
+      "_gt_1"
+    ],
+    " förslag skapade."
+  ],
+  "7ce78eea284834c5": "Aktivera se omkring",
+  "c668cb43fd8ff021": "Veckodagar för se omkring",
+  "58ed033cca5d7eb0": "Från",
+  "31391221849533b5": "Till",
+  "35770001fb335daf": "Varje",
+  "ecfbc33da3c626c8": [
+    [
+      "_gt_1"
+    ],
+    " timmar"
+  ],
+  "458b943d799b127f": [
+    "Aktiv ",
+    [
+      "_gt_1"
+    ],
+    "–",
+    [
+      "_gt_2"
+    ]
+  ],
+  "04a4651274d2d11d": "Välj minst en veckodag.",
+  "826f102b6813aad3": "Sluttiden måste vara samma som eller senare än starttiden.",
+  "19724d4a194d1884": "Välj giltiga start- och sluttimmar.",
+  "0c3682d402261383": "Välj ett intervall mellan 1 och 12 timmar.",
+  "c08bdb13020da075": "Välj giltiga veckodagar.",
   "35d8b050770731d9": "Se omkring",
   "3eec7d614d8c1e74": "Skanna nyliga objekt, körningar och trådar efter förslag. Detta körs skrivskyddat.",
   "5378e99205d9d520": "Läser in se omkring…",
   "95ecb122ba4f91f1": "Kör automatiskt under aktiva timmar.",
   "ff31b8b586635648": "Aktiva dagar",
-  "f4f924e4d7d348ad": "memory.md har ändrats sedan du laddade den. Ladda om senaste minnet innan du tillämpar igen.",
-  "39606b1bc6bdfa31": "Tillämpa detta minnesförslag?",
-  "21e977d504eb84a8": "memory.md skrivs om och soul.md ändras inte.",
-  "3b41f191b32e306c": "Ångra det senaste minnesunderhållet?",
-  "566ecf12be153010": "memory.md återställs från föregående revision.",
-  "7c3cca288a82c82d": "Kör kontroll",
-  "5a163340517abe66": "Inställningar för minnesunderhåll sparade.",
-  "1d4f0672c651d582": "Senast tillämpade revision {revision}",
-  "6e477bb41bd2e75d": "Nästa körning {time}",
-  "e7e2b2a744933e32": "Ett minnesförslag krävs.",
-  "eb462ae417d3d96e": "Inga nya konversationer att sammanfatta.",
-  "02348512ea95f0b4": "Minnesförslag tillämpat.",
-  "73aeeeb87ee76604": "Inga ändringar tillämpades.",
-  "9c41b14b2a9f601b": "Nuvarande minne är revision {revision}.",
-  "1e0776e805d6f2eb": "Läser in nuvarande minne…",
-  "67c12a4984af0770": "Föreslagen memory.md",
-  "585de8aced4c4c8d": "Klistra in eller skriv föreslaget innehåll för memory.md…",
-  "746155964655dc97": "Minnesförslaget får inte vara tomt.",
-  "996cdff8c888d524": "Minnesförslaget överskrider {limit} tecken.",
-  "3f5db6d8ea86aeb5": "Minnesförslaget innehåller tecken som inte stöds.",
-  "d5161033ace44d3e": "Ångrar…",
-  "8cdb90ce112d684f": "Ångra senaste underhåll",
-  "bd6f6ad30343a414": "Tillämpar…",
-  "76d6ea1ff8af2d39": "Tillämpa förslag",
-  "f9795efe556146ba": "Minne uppdaterat till revision {revision}.",
-  "2847a06e44daa49a": "Revision {from} återställd som revision {to}.",
-  "713831752c43f94d": "Minnesunderhållet är avstängt.",
-  "3fc18a8758e9a32d": "Körs dagligen kl. {time}.",
-  "1bb374ec529bb7fd": "Körs varje {weekday} kl. {time}.",
-  "f1892de354ba8290": "Aktivera minnesunderhåll",
-  "f96baade16b912cb": "Frekvens",
-  "7a2b8e98425d7e39": "Veckodag",
+  "273b13520d108b2c": "memory.md har ändrats sedan du laddade den. Ladda om senaste minnet innan du tillämpar igen.",
+  "24e1353b063be929": "Tillämpa detta minnesförslag?",
+  "ce9797e7c6c2f6d6": "memory.md skrivs om och soul.md ändras inte.",
+  "270bf7c78f0cb8fe": "Ångra det senaste minnesunderhållet?",
+  "969733bce7de009e": "memory.md återställs från föregående revision.",
+  "ec087463e4c74c6c": "Kör kontroll",
+  "b536c5bc6fe684d2": "Inställningar för minnesunderhåll sparade.",
+  "56f405f3fb54cb54": [
+    "Senast tillämpade revision ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "ceee1a51054bfc8f": [
+    "Nästa körning ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "a50a928077d3fe17": "Ett minnesförslag krävs.",
+  "d5d2fc51504b4f59": "Inga nya konversationer att sammanfatta.",
+  "f07b799e127f0767": "Minnesförslag tillämpat.",
+  "195b4e56a946b590": "Inga ändringar tillämpades.",
+  "d2934d4cc804c107": [
+    "Nuvarande minne är revision ",
+    [
+      "_gt_1"
+    ],
+    "."
+  ],
+  "626b008e8f442fdc": "Läser in nuvarande minne…",
+  "33577a119134924e": "Föreslagen memory.md",
+  "5108f76f5fad9717": "Klistra in eller skriv föreslaget innehåll för memory.md…",
+  "7962a45837d7c72a": "Ångrar…",
+  "dd9989eb9167174d": "Ångra senaste underhåll",
+  "553b6ca4dea977db": "Tillämpar…",
+  "ba5d254d1093f6a8": "Tillämpa förslag",
+  "ef72d9467f12d402": [
+    "Minne uppdaterat till revision ",
+    [
+      "_gt_1"
+    ],
+    "."
+  ],
+  "ac935869abbd0617": [
+    "Revision ",
+    [
+      "_gt_1"
+    ],
+    " återställd som revision ",
+    [
+      "_gt_2"
+    ],
+    "."
+  ],
+  "c6fea7764e219173": "Minnesunderhållet är avstängt.",
+  "124dff74ee1a06e1": [
+    "Körs dagligen kl. ",
+    [
+      "_gt_1"
+    ],
+    "."
+  ],
+  "dae53727d433f08c": [
+    "Körs varje ",
+    [
+      "_gt_1"
+    ],
+    " kl. ",
+    [
+      "_gt_2"
+    ],
+    "."
+  ],
+  "b522797d058572ed": "Aktivera minnesunderhåll",
+  "70798b9ba78281e4": "Frekvens",
   "c063464ed3270e96": "Minnesunderhåll",
   "fdc80763e2f5c77c": "Rensa memory.md regelbundet utifrån nyliga konversationer. soul.md ändras aldrig.",
   "f0b3b236c6403524": "Läser in minnesunderhåll…",
@@ -41438,14 +42596,13 @@
   "da2c893f5b4eb412": "Revisionshistorik för minne",
   "1d6a16584353a615": "Inga minnesrevisioner än.",
   "b585854d62815a84": "Åtgärda schemat för minnesunderhållet.",
-  "438921ddaaebf956": "Startad",
-  "ec30d8cbeccfd7e9": "I kö",
-  "d8bc3190ad7573a8": "Omstyrd",
-  "b898474ceacad02e": "Omstartad",
-  "b091ff942dbee049": "Nämna en bot",
-  "30dd7ea55355094b": "Sök bottar",
-  "67d90821f06b2a21": "Vad ska den här boten undersöka?",
-  "ac129fc958605c1d": "Nämn bot",
+  "325d07a143833cc2": "Startad",
+  "43ea21e7d981c29e": "I kö",
+  "35439fd6797862aa": "Omstyrd",
+  "f6052967c2a41a5e": "Omstartad",
+  "5cc3b4b922d63740": "Nämna en bot",
+  "698df94cfb830a1c": "Sök bottar",
+  "def59f7263160d13": "Vad ska den här boten undersöka?",
   "2ed363d4af0e71d0": "Nämna en bot",
   "70b16906fe1ecd11": "Boten arbetar i sin egen tråd med sitt eget hem och minne. Detta startar inte en omgång i den aktuella konversationen.",
   "bd1627d7ec0165b5": "Omnämnande skickat",
@@ -41453,59 +42610,56 @@
   "4eb9f15722252eaf": "Bot",
   "114faa6d5812691a": "Det finns inga bottar i det här projektet än. Skapa en i Inställningar → Bottar.",
   "88d6ef5c57943bb2": "Inga matchande bottar.",
-  "d59d933aff087f67": "Endast hemprojekt",
-  "9808ebf60de1ef3b": "Valda projekt",
-  "d5003cf96ffe3ac2": "Alla projekt (Butler)",
-  "32e9359028eee08b": "Boten är ofullständig",
-  "bae6a4cfa787971f": "Lägg till ett namn, projekt och en modell.",
-  "be1f13d6a9ec94ab": "Flytta \"{name}\" från \"{from}\" till \"{to}\"?",
-  "37fc75edb47c02bd": "föregående projekt",
-  "6aea80fa01eaa53e": "valt projekt",
-  "6094d57fdd7030de": "Befintliga hemtrådar och worktrees stannar i det föregående projektet; nästa meddelande startar en ny hemtråd i det nya projektet.",
-  "2fdfca9fc5a1d680": "{count} automatisering(ar) ({active} aktiva) tillhör den här botten och kan behöva ses över eller uppdatera arbetsyta: {titles}.",
-  "c2403b3e12ef2fb8": "Kunde inte spara boten",
-  "56882e52919eb27c": "Redigera bot",
-  "204d173e2d4f54b2": "Skapa bot",
-  "513f8d99d168429a": "t.ex. ärendetriage",
-  "e72db3afddaff26a": "Projektåtkomst",
-  "77cecee4d0113e35": "Syfte",
-  "93319b2f9653c8a1": "Vad ska den här boten ta hand om?",
-  "26c28a2531ed3d3b": "Slug",
-  "7d28502f682aa568": "t.ex. issue-triage",
-  "15ca2d6e518cfe96": "Körläge",
-  "ffb03f7e9c3d11ad": "Interaktionsläge",
-  "85542faaf4c6ab85": "Spara bot",
   "7eae096e5f4a9f63": "Ge en bot ett bestående hem, syfte och minne.",
   "16e60452ad188076": "Kan arbeta i alla projekt i den här miljön.",
   "58eea93179db1e0b": "Inga ytterligare projekt i den här miljön.",
   "137eedde655f5997": "Låt personliga automatiseringar fortsätta köras som fristående projektuppgifter (som standard pausas de vid projektbyte)",
   "b242b18b1e0292fd": "Fler alternativ",
   "ce5b4926d4569192": "Använd en mall…",
-  "175257f0e58a0e31": "Chattar",
-  "4aac9fdd68fc115c": "Arbetsytepanel för bot",
-  "a9ebb05e2622d73a": "Flikar för botpanel",
-  "4e21a3d899125500": "Stäng botpanel",
-  "3861bbb6d413ed4f": "Objektfilter",
-  "db99c019183e490f": "Aktiva {count}",
-  "6a242d935c81b2d9": "Planerade {count}",
-  "5e742a527a503bc7": "Stängda {count}",
-  "9756b09ffd8a55c6": "Pågår",
-  "8d8555364510a069": "Planerad",
-  "7f7f6116f1c8f3a9": "Stängt",
-  "cbfab84097a2d2dc": "Worker",
-  "abcc8f99697cb425": "Hem · {name}",
-  "14e4de3edbd3a7e1": "Det här objektet är inte längre tillgängligt.",
-  "7b805e6dc90480d4": "Läser in objekt…",
-  "8c6d73607c7b972f": "Svara med egna ord…",
-  "12874b539f5fb5bd": "Skicka en uppföljning till det här objektet…",
-  "86d7ace9253fb9e4": "Köad → {target}",
-  "0058026d25a68366": "Filtrera chattar",
-  "e7944890436bc554": "Filtrera chattar…",
-  "1a4cd22520d8702f": "Filer i botmappen",
-  "6688dc30c9746d9d": "Rev. {revision}",
-  "2e8bba2deca575e9": "{count} tecken",
-  "11e722daab39512b": "Ta bort färdigheten ”{name}”?",
-  "c26b062df4c45b55": "Ta bort färdigheten {name}",
+  "bd0120dfa7e34f57": "Chattar",
+  "01bd8e6bec39f3b7": "Arbetsytepanel för bot",
+  "488dd31f30d7fae9": "Flikar för botpanel",
+  "e395d2f29f522f29": "Stäng botpanel",
+  "8fb6e66fbdff9db2": "Objektfilter",
+  "34d2288ba1fc0478": [
+    "Aktiva ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "60508b88e220ab52": [
+    "Planerade ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "8466e33d76708975": [
+    "Stängda ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "9f6c523d5c8281ea": "Pågår",
+  "a9aa3cec035efa0b": "Planerad",
+  "b725d5af5e6ac805": "Worker",
+  "c3affa1bd1dc08c5": [
+    "Hem · ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "15cacd37390e40c6": "Det här objektet är inte längre tillgängligt.",
+  "425d798a391cc8d2": "Läser in objekt…",
+  "6c093bf4fa7d6b87": "Svara med egna ord…",
+  "ddc4416b61754a81": "Skicka en uppföljning till det här objektet…",
+  "11e89fa47c9a9da4": [
+    "Köad → ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "c45f2f8634fb58ba": "Filtrera chattar",
+  "f061a34d2d4a5892": "Filtrera chattar…",
   "1028b7ad22caa9ea": "Läser in objekt…",
   "d696e87be76c2449": "Inga aktiva objekt.",
   "b248d90ad80cae6a": "Inga planerade objekt.",
@@ -41534,87 +42688,113 @@
   "600f395c3e734c38": "Tom. Klicka på Redigera för att definiera den här filen.",
   "7168aac650646f04": "Läser in färdighet…",
   "b2fdb65fda791d9e": "Den här färdigheten är inte längre tillgänglig.",
-  "343d75e9f9a34a94": "Manuell",
-  "3c13e4ac5804f443": "Automatisering",
-  "8871619def3cf633": "Omnämnande",
-  "32f31c2cd9cf435a": "Överlämning",
+  "7a47529aa520d136": "Manuell",
+  "5a8b36ff3454a866": "Automatisering",
+  "35fdeb37d8420190": "Omnämnande",
+  "eae5f82c13e912c9": "Överlämning",
   "4fbd3406ce57b057": "Körhistorik",
   "be34fd580b388bc6": "Läser in körningar…",
   "538af1f1ce001a29": "Inga körningar registrerade än.",
-  "9d33569ad565f3ce": "Färdigheten borttagen.",
-  "95094ea549f653ea": "Färdighetsrevision {revision}",
-  "004648543aff2ad9": "Färdigheten sparad.",
-  "720dc097407618ea": "Ange ett färdighetsnamn.",
-  "521a3c760227a4fa": "Färdighetsnamnet är för långt.",
-  "c3957d486cdafca4": "Använd bokstäver, siffror, punkter, understreck eller bindestreck för färdighetsnamnet.",
-  "c7296b879449b616": "Det finns redan en färdighet med det här namnet.",
-  "d6d9734bb70d785c": "Färdighetsinnehållet överskrider teckengränsen.",
-  "3042a7494c0157d6": "Färdighetsinnehållet överskrider bytegränsen.",
-  "3a6cfb93116f7883": "Färdighetsinnehållet innehåller tecken som inte stöds.",
-  "93147043a8619b64": "Redigera färdighet",
-  "27db8f006992b8d5": "Ny färdighet",
-  "04009945ca0d74ca": "t.ex. review-checklist",
-  "775a3976ba868128": "Innehåll",
-  "7a8471dc437bc0db": "Markdown-instruktioner med valfri YAML-frontmatter",
-  "820611b8b5b46633": "Använd upp till {count} tecken i färdighetsnamnet.",
-  "4aa0a306da5b633f": "Spara färdighet",
-  "1fdb38ad3afa1997": "Skapa färdighet",
+  "ded43a280aed9f20": "Öppna tråd",
+  "f0a09a44724c924d": "Färdigheten borttagen.",
+  "f334fb471808f2e6": [
+    "Färdighetsrevision ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "f8c9256da61830b0": "Färdigheten sparad.",
+  "95a5266a2f8278d2": "Redigera färdighet",
+  "1c3502410de7989a": "Ny färdighet",
+  "a209c1abf7376418": "t.ex. review-checklist",
+  "532e7fdbaa98ed9b": "Innehåll",
+  "61f9d503b7875185": "Markdown-instruktioner med valfri YAML-frontmatter",
+  "db0525be59ec5ed4": [
+    "Använd upp till ",
+    [
+      "_gt_1"
+    ],
+    " tecken i färdighetsnamnet."
+  ],
+  "c8fcce8132f6bac4": "Spara färdighet",
+  "d1b3eb8864c7054e": "Skapa färdighet",
+  "640541520e5a0e9b": "Ange ett färdighetsnamn.",
+  "f00e3939d8a4e994": "Färdighetsnamnet är för långt.",
+  "ab615ab02eee331f": "Använd bokstäver, siffror, punkter, understreck eller bindestreck för färdighetsnamnet.",
+  "fb28cfbebfc02826": "Det finns redan en färdighet med det här namnet.",
+  "2d3620d80374a15d": "Färdighetsinnehållet överskrider teckengränsen.",
+  "635edb2a9722a7da": "Färdighetsinnehållet överskrider bytegränsen.",
+  "378f2de65d5c2c57": "Färdighetsinnehållet innehåller tecken som inte stöds.",
   "4ebad3a0708124a9": "Färdigheter",
   "740d6a3e5f1a2246": "Markdown-färdigheter som denna bot kan läsa in i sin kontext.",
   "48c9f7a8987e8cc2": "Läser in färdigheter…",
   "49c83ede172a701d": "Inga färdigheter än. Lägg till en färdighet för att ge denna bot återanvändbara instruktioner.",
   "b8800fc503214780": "Redigera färdighet",
   "4a59674bd1453c70": "Färdigheter är Markdown-filer som lagras i denna bots hem.",
-  "6c5f80b566ff2b92": "Alla",
-  "88b2890384356140": "Ny",
-  "fa7a5ab9a702dd2a": "Avfärdad",
-  "3710ebe3c955a001": "Konverterad",
-  "23096a6364e1c657": "Avfärda ”{title}”?",
-  "ae4b158cabd7e1f8": "Avfärdade förslag finns kvar i historiken men lämnar listan över nya.",
-  "1fd8be0b5d0f3341": "Förslag avfärdat.",
-  "2a569fca9a7336b1": "Genomsökningen slutfördes utan nya förslag.",
-  "6507bc72d17c7c57": "Ser sig omkring…",
-  "94c00ff3d1c9116e": "Se sig omkring",
-  "8bae9838e7fdd56d": "Statusfilter för förslag",
-  "30226feb43b5f0a1": "Inga förslag än. Kör se omkring eller lägg till ett.",
-  "ff279733a93fb758": "Inga förslag med denna status.",
-  "5c4743d83054c524": "Skapad {time}",
-  "feffc7b46a8e5b0f": "Öppna bevislänk",
-  "d83970f7ae51491c": "Konverterad {time}",
-  "93604a3a985793d2": "Avfärdad {time}",
-  "7f46c980caf91329": "Objekt skapat: {title}",
-  "42e6bbd043363458": "Titeln är för lång.",
-  "63ebd5623c382415": "Sammanfattningen är för lång.",
-  "de9980ae731d7492": "Lägg till en föreslagen åtgärd.",
-  "946b5560cd3ffc23": "Den föreslagna åtgärden är för lång.",
-  "8b3b8e7c1576a45a": "Lägg till högst 20 bevisposter.",
-  "11f9383d09747cd6": "Lägg till en etikett för varje bevispost.",
-  "cbfa5f7e419d00fd": "En bevisetikett är för lång.",
-  "103f70a7a392dcf3": "En bevis-URL är för lång.",
-  "e9910676704bd0af": "Kontrollera fälten för förslaget.",
-  "e2d7d9a8bc77245e": "Förslag skapat.",
-  "b18f36c2f39bec9f": "Förslag uppdaterat.",
-  "a039fb8d5126f46f": "Nytt förslag",
-  "627e923ad79e4404": "Redigera förslag",
-  "c3ea24ac809a5ed5": "Titel",
-  "8074aaf129ee906c": "t.ex. Undersök misslyckade kontroller",
-  "a64bac814bb16522": "Varför spelar det roll?",
-  "7b7e49bcc9f6c257": "Föreslagen åtgärd",
-  "626e7028fa198305": "Vad bör hända härnäst?",
-  "94f7d32881c98fdd": "Åtgärdstyp",
-  "cbe05c4ce53d1ca5": "Bevisstyp",
-  "12379749960c028e": "Bevisetikett",
-  "691c0b60e0c4b574": "Etikett",
-  "ed973fa9f48b3c9c": "Bevis-URL",
-  "6d8c6adb576af39e": "URL (valfritt)",
-  "00a526f0f2a9b939": "Skapa förslag",
-  "80da45999ee4822b": "Spara förslag",
-  "2cd434f500618685": "Brödtexten är för lång.",
-  "4ba795a156f16b14": "Kontrollera fälten för konvertering.",
-  "6cf8783333bd8843": "Konverteringsmål",
-  "58c3ebd79c5f69df": "Konverterar…",
-  "145af66afe8d97a8": "Konvertera till objekt",
-  "ce45e66948393980": "Konvertera till tråd",
+  "685dfbf0a8ef97f9": "Alla",
+  "c31ca8f7a596fefd": "Ny",
+  "3878103044fe33a9": "Avfärdad",
+  "5501bb31db0e5ca2": "Konverterad",
+  "986440ba84319984": [
+    "Avfärda ”",
+    [
+      "_gt_1"
+    ],
+    "”?"
+  ],
+  "01013d86ec4ad259": "Avfärdade förslag finns kvar i historiken men lämnar listan över nya.",
+  "29b56193c028e3e3": "Förslag avfärdat.",
+  "63bf62a51fd550e6": "Genomsökningen slutfördes utan nya förslag.",
+  "45463a531895ccc0": "Ser sig omkring…",
+  "57d579f41159af8f": "Se omkring",
+  "bf2451f221aa35c2": "Statusfilter för förslag",
+  "4e9433793f83dbc8": "Inga förslag än. Kör se omkring eller lägg till ett.",
+  "84a87d323f859868": "Inga förslag med denna status.",
+  "f3a70cfe8960aec1": [
+    "Skapade ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "67f2eb49c598ddbf": "Öppna bevislänk",
+  "30140614ca0e3beb": [
+    "Konverterad ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "1fff5439fa26b604": [
+    "Avfärdad ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "dbb22dbca8483261": [
+    "Objekt skapat: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "8d86aabd0493bfdb": "Kontrollera fälten för förslaget.",
+  "8f404d631b37a4ba": "Förslag skapat.",
+  "36175f98ca94b06f": "Förslag uppdaterat.",
+  "64d5a984c8d94ace": "Nytt förslag",
+  "04856ee3eba322bc": "Redigera förslag",
+  "b8280dcc9dac7ca8": "Titel",
+  "8f805ad877a58911": "t.ex. Undersök misslyckade kontroller",
+  "8db4c85745b04422": "Varför spelar det roll?",
+  "4fba62a03e7a8b3c": "Föreslagen åtgärd",
+  "1b881a20b9d06bf1": "Vad bör hända härnäst?",
+  "c18aa03d5033c096": "Åtgärdstyp",
+  "2e22d4c6a32baaf6": "Bevisstyp",
+  "c79de29d53e7ff27": "Bevisetikett",
+  "cd31ebcb15054d4a": "Etikett",
+  "07a05457b24abbfa": "Bevis-URL",
+  "2e37500e64b5dfac": "URL (valfritt)",
+  "6a6f3ba4c0d2996e": "Skapa förslag",
+  "7e7f2008b01b8a5e": "Spara förslag",
+  "909178cb6ba2650e": "Kontrollera fälten för konvertering.",
+  "03e84f4be4242623": "Konverteringsmål",
   "e84c63c6805cf289": "Förslag",
   "740d9bc39483fe16": "Uppföljningsidéer från se omkring eller botten. Konvertera en till ett objekt eller en tråd.",
   "13c6d7a667b60a71": "Nytt förslag",
@@ -41633,20 +42813,29 @@
   "7f1f456a406cb7e1": "Konvertera till",
   "922bc95a352a52ab": "Objekt",
   "2b7f2e1c02a868ec": "Startar en ny tråd med förslagets titel, sammanfattning och föreslagna åtgärd.",
-  "523b3fd13f7cfa9b": "Välj en mall.",
-  "8950cd42b18423ee": "Välj ett hemprojekt.",
-  "25f55c0a9d62467c": "Välj en modell.",
-  "2060438e3976fdb8": "Kontrollera mall, namn, projekt och modell.",
-  "09f9c73241678d0f": "Namn (valfritt)",
-  "57a0a7c7bd4b3f03": "Standard är mallens namn",
-  "313bf49c687d15c4": "Mallnamn",
-  "b9512f6a73aa7ba2": "Slug (valfritt)",
-  "1389cc0646998ded": "Automatiskt genererad",
-  "7eb25219b1bcf9b8": "t.ex. env-doctor",
-  "0f9bf770b0262951": "Avatar (valfritt)",
-  "205c3f19b53e12f5": "v{version}",
-  "eba00638c6719508": "Vald",
-  "bf0f37f53a4e2d62": "Förhandsvisning",
+  "7190dba3397a2a49": "Välj en mall.",
+  "a5836a93c1b3b709": "Välj ett hemprojekt.",
+  "9ef055b41c52244f": "Välj en modell.",
+  "3ac2c009c09b4919": "Kontrollera mall, namn, projekt och modell.",
+  "7f879e9053679146": "Namn (valfritt)",
+  "9bfc376e0f146ca3": "Standard är mallens namn",
+  "e473ad1e69e64804": "Mallnamn",
+  "067460d64d1a233d": "Slug (valfritt)",
+  "a4750a3eb36ba966": "Automatiskt genererad",
+  "998cfed8d6e4fba7": "t.ex. env-doctor",
+  "6b8dc3f7288360f1": "Avatar (valfritt)",
+  "72cf4a324e8b5ce0": [
+    "v",
+    [
+      "_gt_1"
+    ]
+  ],
+  "1fec1bee998092ab": [
+    "Förhandsvisa ",
+    [
+      "_gt_1"
+    ]
+  ],
   "e06aa345ec632b6b": "Skapa bot från mall",
   "2111bfc74589c9f2": "Mallar lägger till startfiler, färdigheter och pausade automatiseringar.",
   "fdde8921e9f62e39": "Återanslut denna miljö innan du skapar en bot.",
@@ -41657,23 +42846,16 @@
   "5cd634194a63e222": "Läser in mallförhandsvisning…",
   "4f2a34bd51ec1f5d": "Inga schemalagda uppgifter.",
   "ac4f6451bd5d67bf": "Schemalagda uppgifter skapas pausade.",
-  "7ebf9b845b677e12": "Verktygspolicyn sparad.",
-  "3169b6c102c547a3": "Läge för verktygspolicy",
-  "a128a22767e81d6d": "Skrivskyddad verktygspolicy",
-  "10717dc0d561a5a8": "Tillåtna funktioner",
-  "c8e834f17fb0baa2": "Alla funktioner",
-  "c95d90bfb79071bc": "Valda funktioner",
-  "f985acc9b09448e2": "Tillåtna verktyg",
-  "de345e8904e30c4c": "Ett verktygsnamn per rad",
-  "e32e11060370dd46": "Tillåtna MCP-servrar",
-  "dd3ba3bc3b89834e": "Ett servernamn per rad",
-  "79e949755a7086f3": "En funktion kan inte både tillåtas och nekas.",
-  "750b62d2f8474a80": "En åsidosättande policy måste tillåta minst en funktion eller alla funktioner.",
-  "97982499d5117bdd": "Lägg till högst 200 tillåtna verktyg.",
-  "9c726380c1666634": "Ett verktygsnamn är för långt.",
-  "01a83cc5a7a2d205": "Lägg till högst 50 tillåtna MCP-servrar.",
-  "1fbb3fb38c794488": "Ett MCP-servernamn är för långt.",
-  "634b98e8ed9ca1ca": "Spara policy",
+  "da04cfa5c49c3b0d": "Verktygspolicyn sparad.",
+  "8c76be52248fce43": "Läge för verktygspolicy",
+  "fbd7309c6bc0fb81": "Skrivskyddad verktygspolicy",
+  "0618dd9a392e0655": "Tillåtna funktioner",
+  "359edf7630a1636f": "Alla funktioner",
+  "af732b40d02a4c61": "Valda funktioner",
+  "551ab057879cb102": "Tillåtna verktyg",
+  "a45208e2e4e5ed64": "Ett verktygsnamn per rad",
+  "eac465b7a3785fcf": "Tillåtna MCP-servrar",
+  "ccaabac7381d30e9": "Ett servernamn per rad",
   "4fe963b21586e809": "Verktygspolicy",
   "cdc885dce7376085": "Tillämpas för T3:s inbyggda MCP-verktyg (tools/list, tool_search och anropsskydd). Leverantörens egna skal- och filverktyg följer bottens körningsläge och sandlådegränser.",
   "528f41ed7b6bd8b8": "Läser in verktygspolicy…",
@@ -41688,115 +42870,6 @@
   "35bd2de2406c9d73": "Tillämpningsdetaljer",
   "c491dea1d7238178": "Tillämpas av T3",
   "7a695ad188bda19b": "Beror på leverantörens sandlåda",
-  "a146b5e80d24eff3": "I kö",
-  "5e118165e7355bd8": "Körs",
-  "73b01abb2ee965ff": "Behöver dig",
-  "6b47bd1ea33b3621": "Väntar",
-  "a7dcee384dcc411a": "Lyckades",
-  "57c97ebbb083de41": "Misslyckades",
-  "b3b25a4beffe88cc": "Överhoppad",
-  "949d4f1835ab7593": "Avbruten",
-  "e935356812aa4170": "Botomnämnanden",
-  "17b3f108fb3ccd2b": "Planerad",
-  "81211df345e37b30": "Pågår",
-  "a8c3aca9c41f4ecd": "Behöver dig",
-  "88ca9e6b9b36bfc1": "Klar",
-  "1f34b5b4173c770a": "Stängt",
-  "e8d64cb8c3db5540": "Bot",
-  "c5094070a73d7bcb": "Du",
-  "e69836d58239af6e": "Inaktiv",
-  "b09857b5c1e1253a": "I kö",
-  "c5fe284aff6b7dc3": "Körs",
-  "621cbe42fcb5f749": "Behöver dig",
-  "dba3f9b665dc1ac7": "Väntar",
-  "a3c496a2700d1094": "Startad",
-  "ffde5ab319d9873b": "I kö",
-  "30af1ea28e48565b": "Omstyrd",
-  "c231b4d6103c5557": "Omstartad",
-  "a9df68bc030e36fa": "Aldrig körd",
-  "8280293f02ba899b": "Körs",
-  "785945eb62cf4739": "Lyckades",
-  "81cea111a58206de": "Misslyckades",
-  "499a988b89f1782d": "Överhoppad",
-  "94db3e945c7e5bbf": "Denna automatisering är avstängd.",
-  "e31d9df75f9bac8e": "Botten är upptagen med en annan körning. Försök igen när den är klar.",
-  "a0de52eeaad8d467": "Botens verktygspolicy tillåter inte denna automatisering.",
-  "dda1c452b9241696": "Bottar är inaktiverade i Inställningar.",
-  "3d5eebea30b375c3": "Inga nya konversationer sedan senaste underhållskörningen.",
-  "3065e2191716f80e": "Nya konversationer kräver ett minnesförslag. Granska förslaget nedan.",
-  "25e570b0a7798658": "Denna automatisering är inte due än.",
-  "c4fa4b01d4efb329": "Skapa objekt",
-  "482c9959318ce52f": "Starta tråd",
-  "3b1af000ec10f4b4": "Granska",
-  "2b596f49b7a88b9a": "Ingen åtgärd",
-  "0f9453b485d284d3": "Användare",
-  "54864e84ced465cd": "Se omkring",
-  "d085a7c66de6dc7f": "Modell",
-  "539938bfa45bd6bc": "Tråd",
-  "1c8c195df744f959": "Objekt",
-  "cfa74a092762df71": "Projekt",
-  "21f971681115aaa3": "Pull request",
-  "cd0bc06e5e8624a2": "Ärende",
-  "e6bfa7218c2d63f4": "Obs",
-  "74cac516255068e4": "Se omkring",
-  "6b382089b4cc2658": "Minnesunderhåll",
-  "46d1fad057ca1042": "Färdigheter",
-  "291d0308039fa6b2": "Objekt",
-  "b1d9ac6bea554f11": "Meddelanden",
-  "06260101b6c5424b": "Mallar",
-  "9ad2019eecff0383": "Förslag",
-  "0016a0240cd75909": "Trådar",
-  "9a3fef939011637f": "Verktygspolicy",
-  "c061bfe44005797e": "Ärv",
-  "a7ee6f1fc11ca75d": "Åsidosätt",
-  "098a279df8b8fbb5": "Av",
-  "9caaaa14c63af7b3": "Dagligen",
-  "604dc0a6d08b3f44": "Veckovis",
-  "161b83b30bef3abe": "Orca",
-  "dafcbcf9b7e027d5": "OpenClaw",
-  "629ad6932304a802": "Hermes",
-  "eb4ba47bf37b3839": "Allmän",
-  "e19134052e68648f": "Okänd",
-  "11a6e5ad6ffc6e86": "Själ",
-  "7a34f2a1176c990c": "Minne",
-  "ec5ba69b6662e977": "Färdighet",
-  "3ae30a5d6e78e9cb": "Inloggningar överhoppade",
-  "f06aea267032b054": "Symbolisk länk överhoppad",
-  "5a784e23c895ac7d": "Inte en fil",
-  "98733666923599c2": "Filen är för stor",
-  "549d0c7e7f395393": "Färdighetsgränsen nådd",
-  "63f8fa4cb62a9922": "Filtypen stöds inte",
-  "f56d96d272d19f4c": "Ogiltigt färdighetsnamn",
-  "d387f3d8552a767b": "Ogiltigt innehåll",
-  "5d3b48f87fc18a25": "Ogiltig färdighet",
-  "045a0b0c130b17bb": "Ingen färdighetsfil som stöds",
-  "411512fd2a74bb95": "Otydlig färdighetsmapp",
-  "c72c380a90d7b9f4": "För stor för botens hem",
-  "1a74e5e44230408b": "Färdighetsfilen är för stor",
-  "94f0b20b3958fbce": "Användare",
-  "2238aef17f77b241": "Agent",
-  "ef3bc99ceeda8edb": "Den valda texten är för lång för att markeras",
-  "ceae7420b27ea7a7": "Gränsen för markeringar är nådd ({count} per tråd). Ta bort en markering för att lägga till en ny.",
-  "2de53976a42cb313": "Det gick inte att spara markeringen",
-  "59e0d7e2eda2f21d": "Texten är redan markerad",
-  "92c2ed216af314a3": "Markeringen är för lång att förklara",
-  "48af29693705245d": "Förklara markeringen med enkla ord",
-  "b4283a84eca20587": "Kunde inte skapa den här förklaringen",
-  "a3f488b311b42bbf": "Åtgärder för markerad text",
-  "a7bfd6535c8d46a4": "Avbryt ({shortcut})",
-  "393308c663f983cb": "Datorns belastning",
-  "9429f8ff8866edac": "Processor",
-  "09d64bd5fdc06a60": "{count, plural, one {{count} processor} other {{count} processorer}}",
-  "c51c980459a069c6": "Minne",
-  "f2794ede6bf61adb": "{available} tillgängligt",
-  "4c5abe08ddf306a2": "Disk",
-  "aa178bd3094f0e60": "{free} ledigt",
-  "81aafe06d7fede9a": "Där T3 Code sparar sina data och worktrees",
-  "707c4d6dd144a876": "Indata: {tokens}, {cached} cachade",
-  "b4a6858114601d55": "Indata: {tokens}",
-  "a57489cff46fac5f": "Utdata: {tokens}",
-  "bd53e4b1b0f33aa3": "Öppna översikten",
-  "28beda95146befbd": "Fråga {index}: {preview}",
   "92f4a6ab0a36e33c": "Frågeöversikt",
   "99b10e25bea800f6": "Följ dina frågor genom den här konversationen.",
   "05246c2fea83fa32": "Läser in frågor…",
@@ -41804,177 +42877,12 @@
   "c5faed22fa3a9678": "Tidigare frågor ingår också.",
   "27f5ddb23a5ecdbc": "Dina frågor visas här när konversationen börjar.",
   "e285f6242461c786": "Hoppar…",
-  "6211452cca49f534": "Namnlöst avsnitt",
-  "7bf57d0b2a7d6fa1": "Datorns belastning",
-  "310a2aa7c0c8e221": "Markeringen hittades inte",
-  "1272eb4756860d15": "Markdown-filen har ändrats så markeringen går inte längre att hitta.",
-  "7b94912576bcbcf5": "Visa de 3 översta nivåerna",
-  "2f6e708b68dcf369": "Visa alla rubriknivåer",
-  "5c8bc5927858edb7": "Filtrera rubriker",
-  "060a6f0e3778018c": "Filtrera rubriker…",
-  "b8dffbd33a3336b8": "Dokumentdisposition",
-  "4ea63316d979ff2b": "Inga matchande rubriker",
-  "b013a67c9135ac5f": "Inga rubriker i den här filen",
-  "3ae184e3445af378": "Dölj disposition",
-  "ec4cb3bb2e86efd0": "Visa disposition",
-  "9e6edd810dd7f75b": "Disposition",
-  "d80f81a744fade06": "Fäst disposition",
-  "a48ea461a34dbf35": "Lossa disposition",
-  "482080c294f2759a": "Ändra storlek på disposition",
-  "a743055dc84dffeb": "Gå till källan",
-  "6385692438ddb6d1": "Välj markering {position}: {quote}",
-  "4d9ae62885c9eeb1": "Välj färg för markering {position}",
-  "7fdb5f710e4fff2f": "Markeringsfärg",
-  "289ce561241bf519": "Citera",
-  "abec54f8ca2d6b73": "Radera markering {position}",
-  "4367a663461293d6": "Åtgärder för markeringen",
-  "1cc089ef455f2d72": "Citera markeringen i inmatningsfältet",
-  "4e6ff82395c5f2e2": "Anteckningar ({count, number})",
-  "f3439d1621a2cd1a": "Lägg till anteckning",
-  "78eb4d2fbe2e1701": "Ändra markeringsfärg: {color}",
-  "13b99472921d9800": "Fler åtgärder för markeringen",
-  "5d7c6f22ec3ca71a": "Ta bort markering",
-  "0d64efb020afc30d": "Öppna markeringens anteckningar ({count, number})",
-  "05cd1d0ec14d0dec": "Spara anteckningen eller avbryt redigeringen först",
-  "869476f2b8ee80ad": "Anteckningar för markeringen",
-  "69056aba4e81ad5b": "Stäng anteckningar",
-  "c441d0a2c7c1c871": "Det gick inte att spara anteckningen",
-  "22d86168569bb964": "Redigera anteckning",
-  "bc80c8da63270030": "Lägg till en anteckning för markeringen…",
-  "c34d50c079e7126f": "Anteckningar får innehålla upp till {count, number} tecken.",
-  "59482661ee640193": "Spara anteckning",
-  "296dbf89153d4c59": "Lägg till i chattutkastet",
-  "42f3e87b017920d6": "Anteckningsåtgärder",
-  "ae6923705c2dd17f": "Förklara anteckningen med enkla ord",
-  "f8f1c0781a55efcc": "Det gick inte att ta bort anteckningen",
-  "b16f3e9dd292ba66": "Ta bort anteckningen",
-  "5632ebc18c416019": "Lägg till anteckning för markering {position}",
-  "c0cddcba0de66f18": "Lägg till en anteckning till",
-  "ac4414768e56c283": "Webbläsaren stöder inte markeringar",
-  "d8922bdf39be1eaf": "Den valda texten är för lång för att markeras (högst {count} tecken)",
-  "ebe4327e328c7694": "Markera vald text",
-  "cea0f366e9422c4f": "För lång",
-  "a403366b2964c310": "Markera",
-  "55d12db84bf4f69b": "Trådens markeringsfärg",
-  "a0de29a22510b467": "Trådens markeringspalett",
-  "f9f24b2dce73b180": "Markera vald text med {color} och ange färgen som trådens standardfärg",
-  "b3e16c92210eff29": "Markera vald text med {color}",
-  "0054c5646da63187": "Sök bland markeringar och anteckningar",
-  "701964090d7b3438": "Rensa sökning",
-  "e4a9ace613d9b0cf": "Omfattning",
-  "473878bcf98e514b": "Aktuellt projekt",
-  "7576b03af8df3fb9": "Alla markeringar",
-  "d8ff792c8eedcf4b": "Gruppera efter",
-  "62bd35aa81596821": "Efter källa",
-  "55caf5e920f2a82d": "Efter färg",
-  "d2d74490983a5ce2": "Anteckningsstatus",
-  "3cbe10523fb3918a": "Med anteckningar",
-  "c834d90e94071def": "Utan anteckning",
-  "27dcae60ba950bd2": "Källkod",
-  "caf3e6e79a3b8ed3": "Alla källor",
-  "d8d67ff58a76913f": "Meddelanden",
-  "f8ee3c8e76ab4d42": "Markdown-filer",
-  "c4aea8ea7c72393d": "Färg",
-  "681d6d8fea481967": "Filtrera efter färg",
-  "237c6a800ef36e64": "Filtrera på {color}",
-  "6091d5339dbf2942": "Rensa färgfilter",
-  "36a205470a481301": "Arkiverad eller frånkopplad tråd",
-  "fbc24f7f35476151": "Måltråd: {title}",
-  "91e6e3cfb0017e96": "Flytta mellan markeringar",
-  "64d7b7a13dcfe2ab": "Visa eller dölj sammanhang",
-  "fc14d23b1863c326": "Markera eller avmarkera",
-  "d2ce1a637e2d02c9": "Spara anteckningen och lägg sedan till den i chattutkastet",
-  "8870719fac56aba2": "Markeringar och anteckningar",
-  "1ab50db28dbddd0d": "Kortkommandon",
-  "a010dbcf4a62fa3a": "Filtrera markeringar",
-  "f1a72c7d93012ee3": "Välj en markering för att påbörja ett utkast",
-  "13c3c12d4afafe46": "{count, plural, one {# objekt tillagt i utkastet} other {# objekt tillagda i utkastet}}",
-  "d224ad8652228960": "Välj en måltråd för att slå ihop markeringar från olika trådar.",
-  "7c0a7eedbae5db9d": "Använd källtråden",
-  "ad43f0b4eff3d9a3": "Ange som mål för utkastet",
-  "7a95c050ee062bf0": "Tillbaka till utkastet (Esc)",
-  "a7079f198e9042ea": "Stäng (Esc)",
-  "d732e1efc3ac87b0": "Assistentmeddelande",
-  "ab85a6fb80156ae1": "Borttagningen kunde inte ångras",
-  "f335548f76c3fdaf": "{count, plural, one {# markering borttagen} other {# markeringar borttagna}}",
-  "5cda8d72ddc19c31": "Alla valda markeringar kunde inte tas bort",
-  "e4bf23eb75348989": "Anteckning borttagen",
-  "1b2f90974c5b4d80": "Välj alla markeringar",
-  "e4c06ef0b9085a78": "{count, plural, one {# markering} other {# markeringar}}",
-  "e9588a648a8ff20a": "{total, plural, one {{count} of {total} highlight} other {{count} of {total} highlights}}",
-  "a47579536eba12d7": "Återställ filter",
-  "ee9e26fe4aaf138e": "Inga markeringar matchar filtret",
-  "0bbdaeb33387b75e": "Inga markeringar än",
-  "cb89b0d8fb3abbac": "Massåtgärder",
-  "02155a6c2ff34c49": "{count} selected",
-  "eb08cca3dd65dd01": "Byt färg på valda markeringar",
-  "92e7c70b55094c6c": "Slå ihop i utkastet",
-  "da49b8271b9dffa0": "Ta bort",
-  "6287212fed0deec6": "Samma som chatten",
-  "70ce0af7f78d5957": "Låter HTML-förhandsvisningar i en chatt bli bredare än meddelandena, som förblir centrerade.",
-  "f2b119bf02ae2558": "Återställ bredd för HTML-förhandsvisning till standard",
-  "7d7f65967cc821e3": "Bredd för HTML-förhandsvisning",
-  "dc8e85ea0364649c": "Samma som chatten (standard)",
-  "6b6bdd5bd6b4ca4e": "Visar tiden till första utdata, uppskattade token per sekund och antal utdatatoken enligt leverantören under varje slutfört svar.",
-  "8f73d74c056cd3b2": "Prestandastatistik för svar",
-  "7d86504ad12734fa": "Markera använder trådens standardfärg. När du väljer en färg i paletten vid den valda texten markeras vald text med den och färgen blir trådens standardfärg. Nya trådar börjar med färgen som visas här.",
-  "2c63dd332015eeba": "Välj en färg bredvid den valda texten varje gång du markerar.",
-  "bea633a8bf6000a0": "Återställ färgläget för markeringar",
-  "63731a5ede8402d6": "Återställ markeringsfärgen",
-  "a211b478bdbe7448": "Läge för markeringsfärg",
-  "c96238bb2f757df0": "Trådens standardfärg",
-  "3a93ed51346fb05a": "Per markering",
-  "5642cf0af40c473c": "Välj om paletten ska öppnas när du klickar på markerad text.",
-  "70efb2912ea146bd": "Öppen som standard",
-  "02f81fce5d81c2f1": "Stängd som standard",
-  "61ca4335c54cf373": "Aktivera bottar",
-  "ca80e9be943e29a2": "Låter bottar i den här miljön ta emot meddelanden och köra automatiseringar.",
-  "c29b74b0848cb7c1": "Visa ett hopfällbart Botar-avsnitt i sidofältet för snabb åtkomst.",
-  "663c49fa296c8d2a": "Bot-avatartema",
-  "8d22e7a2d43128fb": "Standardavatarstil för botar utan egen bild eller explicit avatar.",
-  "7daa4b4153b9bb6a": "Återanslut {label} för att visa dess bottar.",
-  "edfc8bfaf49e4914": "Bottar är inaktiverade",
-  "8d7f9e3a186b11d9": "Slå på ”Aktivera bottar” för att visa och köra dem. Befintliga filer, minne, chattar och objekt behålls.",
-  "6e9b5c37bbdf7346": "Kunde inte läsa in bottar",
-  "9e32000c10f34fb3": "Läser in bottar…",
-  "844969c42ad705b8": "Inga bottar",
-  "639de69fd0d1c74d": "Skapa en bot för att ge en agent ett bestående hem, syfte och minne.",
-  "29816d98e8be9864": "Kunde inte uppdatera boten",
-  "b0f92f4370570681": "Dess hemfiler (soul.md, memory.md) och bakgrundsautomatiseringar tas bort.",
-  "1aac859148a1fedf": "{count} öppna",
-  "b03b2a9283a4657b": "{count} automatisering(ar) ({active} aktiva) tillhör den här botten: {titles}. Som standard pausas personliga automatiseringar och kopplas bort, medan gruppautomatiseringar tas bort.",
-  "842a1afab63d2b57": "Ta bort bot",
   "718c04d0d9260eaa": "Från mall",
   "15803be23a4fc975": "Ny bot",
   "c93f5209c49af99e": "Anslut en miljö för att hantera bottar.",
   "7fa67e7a03904543": "Inget syfte angivet",
   "134e8f1378b68ef3": "Öppna hem",
   "7eab9cde902236ca": "Låt personliga automatiseringar fortsätta köras som fristående projektuppgifter",
-  "0cc0231eafdb3b8f": "Återställ konversationsnavigering",
-  "2ef98cc81234b429": "Inmatningsfält: skicka och gå till nästa tråd",
-  "435aeccabef61a7a": "Markeringar: Öppna",
-  "c6800ed17ab23995": "Visar chatt-, aktivitets-, kör- och kommentarstider i den tidszon du väljer i stället för enhetens. Uppgiftsscheman, användningsfönster och snooze behåller sina egna zoner.",
-  "a68317818650f687": "Visad tidszon",
-  "e89f570dd053bd29": "”Följ systemet” behåller enhetens klocka.",
-  "c67ce22b49e123e8": "Tidszon: {zone}",
-  "a7b4d8955fa8d65b": "Sök tidszoner",
-  "3d7e412b630fad56": "Inga matchande tidszoner.",
-  "e39e880dd92c0a72": "Återställ {setting}",
-  "c9aefc96b00c3d38": "Cron-uttryck",
-  "0e581be89374719b": "RRULE-uttryck",
-  "0489375fdef8b34b": "0 9 * * 1-5",
-  "1b6088b62ba71f0d": "FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9",
-  "044286af877f7f1e": "Tidszon",
-  "8201fec92d1b1a45": "IANA, valfritt",
-  "911156e7f10bd17d": "Serverns tidszon",
-  "7d884fe34b5ad169": "t.ex. npm test",
-  "44df43935c68e12d": "Tidsgräns",
-  "ee9facf554a5abda": "ms, valfritt",
-  "7a63f80a8647c3e6": "Max utdata",
-  "4f5413f3c1b9935f": "byte, valfritt",
-  "9cdfaf3d6ba0086a": "Ange hela millisekunder från {min} till {max}.",
-  "8f0a85db4e472c09": "Ange hela byte från {min} till {max}.",
-  "4fd15174b21b83fd": "Utdata från senaste förkontroll",
   "dc797371956718d8": "Cron",
   "c74057fd600ad2c0": "RRULE",
   "97eef47e012c3b0f": "Ange ett cron-uttryck med 5 fält, till exempel 0 9 * * 1-5.",
@@ -41989,64 +42897,8 @@
   "755db44f3c948a79": "Förkontrollkommandon kräver en nyare server. Uppdatera den här miljön för att använda dem.",
   "3d0555595c9dec74": "Körs med serverkontots behörigheter. Dess stdout skickas till prompten som ej betrodda data och trunkeras till utmatningsgränsen.",
   "37083f224b5d12dd": "Senaste förkontroll",
-  "650ec04ddcb46870": "Överhoppad",
-  "12b298d3ac5bc436": "Förkontrollen är inte tillgänglig här",
   "610f5eb2e2accd14": "Kör en prompt automatiskt med ett intervall, vid en fast tid, enligt ett cron- eller RRULE-schema, en gång på ett angivet datum eller när en webhook anropas.",
-  "54249ccba9ceef5f": "Navigeringsposter",
-  "d4d47985769f5b25": "Återställ Botar-avsnittet i sidofältet till standard",
-  "71b6d9fd9066eb6d": "Hoppa alltid",
-  "631befd49d0a4c80": "Endast vid slutet",
-  "c05fdbacf38a5f11": "Hoppa aldrig",
-  "954f96bd663e7014": "Välj om tidslinjen ska rulla till ditt meddelande när du skickar det",
-  "9071ddd8aee0a726": "Återställ rullningsbeteendet vid sändning",
-  "e65c1bc01e254a56": "Efter sändning",
   "7b93b965f391ab1b": "Visa avsnittet Botar i sidofältet när botar är aktiverade för en miljö. Du kan dölja eller visa det när som helst här, i Inställningar → Botar eller från kommandopaletten.",
-  "19d84d988d27ebce": "Visa alla navigeringsposter",
-  "c3da3749dc441102": "Visa {entry} i navigeringen",
-  "cadde1c1929b7f2e": "Cron-schema {expression}",
-  "49d0713d482827a7": "Cron-schema {expression} {zone}",
-  "b85d6c3ca5901ec6": "RRULE-schema {expression}",
-  "c52c1a8c945c85d3": "RRULE-schema {expression} {zone}",
-  "0d9fc3d28c8d6c8b": "Ogiltig tidszon",
-  "011da3367e97c8d0": "Ange en IANA-tidszon, till exempel America/New_York, eller lämna tomt.",
-  "eda6a4ccc66dea8a": "Ogiltigt cron-uttryck",
-  "0a3536bc7f35965d": "Använd 5 fält: minut timme dag-i-månad månad veckodag, till exempel 0 9 * * 1-5.",
-  "8aa3b3f7d1ca451b": "Ogiltigt RRULE-uttryck",
-  "afb63380984f637e": "Använd FREQ=DAILY|WEEKLY|MONTHLY|YEARLY med INTERVAL, BYMONTH, BYMONTHDAY, BYDAY, BYHOUR, BYMINUTE eller WKST. WEEKLY kräver BYDAY.",
-  "78e35f7720d04787": "Ange minuter, minst 1.",
-  "d79b388d903d170d": "Ange ett kommando som körs före varje körning, eller stäng av förkontrollen.",
-  "7af6c9b83ffd97a1": "Ogiltigt förkontrollskommando",
-  "14b5f876cc7f89d5": "Använd högst {max} tecken.",
-  "eb2c1e29064bc39e": "Ogiltig tidsgräns för förkontroll",
-  "a226561d56ccc1e9": "Ange hela millisekunder från {min} till {max}, eller lämna tomt.",
-  "4b5f969724a0173d": "Ogiltig utmatningsgräns för förkontroll",
-  "4969b6b531e3e57e": "Ange hela byte från {min} till {max}, eller lämna tomt.",
-  "7fe9011c0214f0b5": "Förkontroll: {command} · tidsgräns {timeoutMs} ms · max utdata {maxOutputBytes} byte",
-  "503bb04a4e3e5db5": "Förkontroll godkändes",
-  "fb6e288c158cf278": "Förkontroll hoppades över",
-  "947fc4eca7e3556b": "Förkontroll hoppades över (avslutningskod {code})",
-  "187e0d4c2e3d6686": "Förkontroll misslyckades",
-  "085f3d64c434cafd": "Bottar",
-  "9d5c7430a7ff76cf": "bred full bredd inbäddad sida rendera diagram instrumentpanel artefakt centrerad",
-  "0f9e4d5a4645fe60": "Markeringsfärger",
-  "b99b89766fb3e6ea": "Palett för befintliga markeringar",
-  "d2d5845a736f6a85": "dölj visa sidofält flikar pull requests ärenden användning",
-  "371ef37b1de4ffef": "dölj visa botar sidofält navigering avsnitt agenter",
-  "c5b29e74f6096ae9": "pokemon gba pixel tränare rpg maskot minimal geometrisk avatar profil",
-  "23d9eb3d7d954793": "beta tidsstämpel klocka zon utc gmt est pst cet resa utlandet fjärrserver maskin tidszon",
-  "c575235eb86e6d38": "iana utc gmt est pst cet cst jst följ systemet zon tidszon",
-  "0f6fe5e0ed4be3b6": "Konversationsnavigering",
-  "e46e168be1e79542": "Smalltalk-modell",
-  "5823fbb4842f8606": "Modellväljarordning",
-  "e9d67a6e43528c8d": "bot agenter hem själ minne syfte bestående",
-  "5c0dc2d39718ac40": "Botar dolda i sidofältet",
-  "82d854dea06fd749": "Du kan visa Botar igen när som helst i Inställningar → Botar eller från kommandopaletten.",
-  "e6ff565d3d131981": "Alternativ för Botar-avsnittet",
-  "e430a19d2a330c23": "Ny bot",
-  "7342bfc328008926": "Körs",
-  "5531bddb15c508c3": "Fäll ihop medlemmar för {name}",
-  "6cd5b084fa3c2ffa": "Expandera medlemmar för {name}",
-  "563363b1a00071d9": "Åtgärder för {name} i {group}",
   "b6363a52eb8619d8": "Botar",
   "aecc7973e360ec49": "Ny bot…",
   "3dddcba1ce1cad93": "Ny botgrupp…",
@@ -42054,8 +42906,5 @@
   "714105e52799f649": "Hantera botar…",
   "e9a6ed9daf2d6ca2": "Dölj botar i sidofältet",
   "927701523efdb837": "Skapa din första bot…",
-  "b14dcf1254d0ace1": "Ta bort från grupp",
-  "aabea71b4b26c4ea": "Senaste sökningar",
-  "33407bb997d2b213": "Rensa sökhistorik",
-  "2108b938d989cf54": "Kvot"
+  "b14dcf1254d0ace1": "Ta bort från grupp"
 }

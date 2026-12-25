@@ -7480,6 +7480,21 @@
   ],
   "95b073613e3f05cc": "Untitled session",
   "72c4913365ddfd69": "The ACP operation failed.",
+  "fbee77f8436ffbbe": "You",
+  "3fbd6e9bc471d904": "Bot",
+  "862b4aef4689857c": "Created item",
+  "f2ea6fbc3dd66fa0": "Started worker",
+  "aab4583dd4b55a4a": "Worker finished",
+  "2871ca639886893c": "Worker cancelled",
+  "a17288790b30ed90": "Worker failed",
+  "1aea7eb97a6ba4f6": [
+    "Handed off to ",
+    [
+      "target"
+    ]
+  ],
+  "c5a23ad68bc2495f": "Approved / Answered",
+  "6f97b551c769497f": "Decision reply",
   "222f13f4adfb81ed": [
     "Continue as ",
     [
@@ -14032,6 +14047,10 @@
   ],
   "9dbe8b76006179c9": "Connection failed",
   "d6cc08524015978e": "Waiting for approval",
+  "e73baca695fdf0f7": "Waiting for your input",
+  "d392bfcf2c793ab7": "Waiting",
+  "af69ac8ff5ae380a": "Decisions & activity log",
+  "f25471213ca96994": "Bot configuration",
   "1519e7e4a83d00bb": "Failed to connect. Reconnecting...",
   "279a88b41264b2ee": "Pull request routing preferences are unavailable on this client.",
   "6321741d2a855181": "This environment does not have a saved connection endpoint.",
@@ -15447,6 +15466,16 @@
       "v": "v"
     }
   ],
+  "325d07a143833cc2": "Started",
+  "43ea21e7d981c29e": "Queued",
+  "35439fd6797862aa": "Steered",
+  "f6052967c2a41a5e": "Restarted",
+  "7cf4b2f9bf739a1d": "Mention sent",
+  "7d9779c45aaf94da": "Open bot thread",
+  "96cbb624713162a2": "The bot works in its own thread with its own home and memory. This does not start a turn in the current conversation.",
+  "698df94cfb830a1c": "Search bots",
+  "def59f7263160d13": "What should this bot look into?",
+  "ac1c4a97a0eb1a18": "Mention bot",
   "3e1325a7c4923f84": "Needs you",
   "94d9357656f20c22": [
     "Waiting on you · ",
@@ -19011,10 +19040,20 @@
   "891e0ec4c7b45484": "VS Code theme",
   "a7bcc4ed3e4e3383": "That VS Code theme has no \"editor.background\" color, so there is nothing to build a palette from.",
   "816a5b426cba009e": "Archive",
+  "a46ed730961c1afd": "Time zone",
   "16da8b4d8924a6a2": "Chat",
   "e16a5f04ad34bea6": "Edit scheduled task",
+  "03027d58fe8e299a": "Bots",
+  "d2194a22a74ea1c3": "Bot home",
+  "fdb07d6509f37d90": "Bot",
+  "5b4ac8879a3fbd76": "Create from template",
+  "91c15ff39451a698": "Import bot folder",
+  "392cfa3e185242b9": "Bot groups",
+  "9bbf92982b131f5e": "Bot group",
   "fc4d22d805be5987": "Account",
   "62a91d7d9601d676": "UI components",
+  "1f1d015af8bcab7c": "Smalltalk",
+  "5cc3b4b922d63740": "Mention a bot",
   "2fbd421139ce3c29": "Go back",
   "515074fe681f38bb": "Return home",
   "ca91bde751481f6e": "Route not found",
@@ -19408,6 +19447,7 @@
   "0ace4a65809cf492": "Copy model reference",
   "9b718218125680d9": "Share model reference",
   "9fe5d463353fda2c": "Copy thought",
+  "1e1082c53a32bf21": "Explain in plain language",
   "a4551afb9f8ca5db": "Cite",
   "121f65863c7ba81c": "Copy",
   "7e1af7e45a4afe12": "Copy code",
@@ -20006,6 +20046,109 @@
   "28c0be74dd5fad3b": "Refresh archived threads",
   "ef5fd3138f95f318": "Could not load every archive",
   "26a8e439cedbce61": "Loading archive...",
+  "869f9cf5b9969cb9": "GBA Trainers",
+  "59847551995cf22a": "16-Bit RPG",
+  "3a8592177064ca58": "Vector Mascots",
+  "96748b921f15e0bb": "Minimal Geo",
+  "d3e9b933a08070b0": "Red",
+  "2efb003927005e3c": "Blue",
+  "0b82cfb0392edf86": "Leaf",
+  "6c33ad68618e6bf6": "Misty",
+  "9d9bda28be0b0742": "Brock",
+  "deb34ee7a5dcd60d": "Ethan",
+  "8800af8e04e20203": "Brendan",
+  "e66d902357cbf57c": "May",
+  "f1e86f990663b835": "Steven",
+  "ccf62c03e37905c4": "Cynthia",
+  "fff35fdbbea1b5fb": "Dawn",
+  "1e085a66c945dd9b": "N",
+  "8203886f8d54aa6e": "Lillie",
+  "0cd0e8b60eae498c": "Lance",
+  "1876427eea15f494": "Prof. Oak",
+  "439788956d438655": "Rocket",
+  "60c7f7452eeb49e6": "Knight",
+  "733b1d6c2b599de9": "Mage",
+  "a925cf3efdb37e15": "Ranger",
+  "d2c7f96f4e621fa8": "Rogue",
+  "b16f34dddf391e01": "Alchemist",
+  "5b448d21d5d51afa": "Cleric",
+  "5ab7902eb3f688bb": "Bard",
+  "b344decb8317d95f": "Smith",
+  "5d7ef16084ca7088": "Scholar",
+  "3a3176687860a913": "Paladin",
+  "9f096ab5aeb26395": "Summoner",
+  "9e56300830674a7b": "Pilot",
+  "4fa6f0ddd1c1d661": "Prism",
+  "fba607b6d8f93733": "Orbit",
+  "e4cb627ee2aeb56a": "Horizon",
+  "779caaa895d96e7d": "Diamond",
+  "7a7a968bc99d16cf": "Compass",
+  "2b07a1af95fce621": "Arch",
+  "05f6ea39a050e7ea": "Grid",
+  "20ca2398b14c0104": "Crescent",
+  "bdd3756cb72d9b69": "Chevron",
+  "3a015d6314079f48": "Monolith",
+  "28a8b119235dfd07": "Pulse",
+  "6530d3e396e50e00": "Knot",
+  "96958386aa084f0b": "None",
+  "3f39061dd2298006": "Glasses",
+  "9ab02d5eb1bf78ef": "Hardhat",
+  "cfffb1658cb004bc": "Bow tie",
+  "590127d64ceebd92": "Headset",
+  "4ad6e0858a78c2eb": "Crown",
+  "cfe49b74944105f8": "Shield",
+  "5dcc403b5ab95b1e": "Visor",
+  "ed5ccaba5071f93e": "Sprout",
+  "19c6b7af1e68b9fe": "Wrench",
+  "6c33d9adc4973778": "Orb Bot",
+  "d05b2fc69bda9d1c": "Owl Scout",
+  "24ae5fe7eeee0e0f": "Fox Coder",
+  "a0c8741c5000481e": "Cat Pilot",
+  "4a386d8f79121f06": "Astro Pup",
+  "b461dbf885c71f46": "Octo Ops",
+  "f6a69c08dbc0a7c4": "Frog Sage",
+  "c57dbccc608fd0b7": "Bear Guard",
+  "4a342ac4a1e884bd": "Bunny Spark",
+  "8ec84a1020ee822a": "Penguin Captain",
+  "855cef8b860f64f4": "Koala Calm",
+  "c581227e52dbb398": "Dragon Forge",
+  "0eb186daf4e06c0b": "Dino Build",
+  "a330bf16738567b1": "Axolotl Glow",
+  "9cce16c3ca5e1901": "Raccoon Sleuth",
+  "aa6e3b3dbe0ba984": "Bee Worker",
+  "e301b65b054bc160": "Ghost Whisper",
+  "4ef81e8b7837fda3": "Whale Nav",
+  "d4ea65ea9bb2eb48": "Shiba Butler",
+  "d42dfbc552f34bc0": "Chameleon Lens",
+  "1e2df646dd997009": "Sky",
+  "c2d8fe6973d48f5e": "Indigo",
+  "36bd56815a3639bc": "Violet",
+  "f897fbd7ba841dd3": "Rose",
+  "e2dd867be0014d60": "Amber",
+  "f1210121da9ccab4": "Emerald",
+  "b7e2645dd67affe2": "Teal",
+  "554ccefc5f65dd9d": "Orange",
+  "d50284c299c1045b": "Cyan",
+  "a473efc73f2addf2": "Lime",
+  "1683fbf4fba594f2": "Fuchsia",
+  "5884ef13927bc359": "Slate",
+  "3c10b088803322de": "Using member composite",
+  "f16569bc236a3b23": "Using default character",
+  "b7065f088ee1b870": "Custom picture",
+  "b86a34bc86306118": "Emoji avatar",
+  "f0e599d9a7db9026": "Custom avatar",
+  "8e5371551d9b487c": "Randomize",
+  "3dbbd9963e03c6a3": "Randomize avatar",
+  "b35f3e01cce70c76": "Reset",
+  "87e8eda65fa6a375": "Reset avatar",
+  "c9ef3876530f3018": [
+    "Avatar ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "d02a31a4a5ddeedb": "Bot avatar",
+  "65e57754cf092d23": "Emoji or https:// image URL",
   "b95d1b796e53bf8f": "Close browser",
   "08155183d8929aa3": "Back",
   "31e04598b19a2d2d": "Address",
@@ -21494,6 +21637,96 @@
   "e53efea34895f488": "Update ready",
   "e0f68c2e11d6a0a1": "Restarting…",
   "18040c4f55f3b533": "Version",
+  "615fe2b342e24007": [
+    "Remove \"",
+    [
+      "_gt_1"
+    ],
+    "\" from \"",
+    [
+      "_gt_2"
+    ],
+    "\"?"
+  ],
+  "3b89c6cdb3d7f313": "Their active runs in this group are interrupted, items assigned to them move to you, and their group automations are paused.",
+  "f74be2e22aa95c91": "Member names must be unique within a group. Rename one of the selected bots first.",
+  "7902d616fdc1e8b7": [
+    "Delete room \"",
+    [
+      "_gt_1"
+    ],
+    "\"?"
+  ],
+  "1f1c55b64b2d6693": "Its messages are deleted, active runs in this room are interrupted, tasks for this room are deleted, and items in this room move to the whole group.",
+  "f1078342ec98de83": [
+    "Bot group · ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "629d1f284c30db45": [
+    [
+      "_gt_1"
+    ],
+    " members"
+  ],
+  "2cb8dac3fa962595": "Room",
+  "7cbb077c92b90863": "Members",
+  "964170d5e9680955": "Add member",
+  "c966b483ab9837ee": [
+    "Remove ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "5c60c66007e91321": "Rooms",
+  "0998f5cd003b6d23": "New room",
+  "ba540931acde4e59": "Set as main chat",
+  "4b320cd7df92bfa4": [
+    "Set ",
+    [
+      "_gt_1"
+    ],
+    " as main chat"
+  ],
+  "11119f783bf35035": "Edit room",
+  "12f84c5082d21f34": "Delete room",
+  "a3249e2ca22c6162": "Create a room to send messages to this group's members.",
+  "b6c748ee5fea40dd": "Add a member bot to let this room receive replies.",
+  "62456f001227d68a": [
+    [
+      "_gt_1"
+    ],
+    " members · ",
+    [
+      "_gt_2"
+    ],
+    " busy"
+  ],
+  "0862f001e217ba5f": [
+    "Follow-up: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "d214ea6f26024cf5": "Handoff",
+  "825cad6549712439": "@all",
+  "8c5944deb9ef0133": "Message this room",
+  "b64ae1da716e0fd5": "Message the room…",
+  "39f618bba6a05b83": [
+    "Mentions: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "bdc5c360a1ee9adb": "Mention a member to trigger a reply.",
+  "b3e8922291fa74f2": [
+    "Sends to the first ",
+    [
+      "_gt_1"
+    ],
+    " members."
+  ],
   "89607fc089432360": [
     "Clear cache for ",
     [
@@ -21528,6 +21761,8 @@
   "e29224da859cdcd9": "Offline cache records will appear here after environments are used.",
   "0f8f21eb6c71c604": "Clearing caches never removes environment connections, credentials, account data, or appearance preferences.",
   "66c6b478f21bc67a": "Client storage is temporarily unavailable. Try again after restarting the app.",
+  "0acdabe0cc54abe7": "Follow system",
+  "18354d0054fd8cc6": "Search time zones",
   "d1ea933de69c01dd": "Update environment?",
   "c83f1bb3e7755ff6": [
     "Install ",
@@ -21577,6 +21812,7 @@
     }
   ],
   "d3284a7eb4a66f1b": "Update this provider on the environment's machine.",
+  "ec1c102a53f49abe": "After sending",
   "c44d11fba59128ae": [
     "Long-press the send button to use the other option for a single message. With a hardware keyboard, hold ",
     {
@@ -21768,6 +22004,43 @@
   "b10ae6065e6c2f3f": "Unavailable on this platform",
   "2c4a1f91841daf05": "One thread, same conversation",
   "f6073c3a3b8a7b7a": "One thread, fresh session",
+  "b1f44c39232ab0f5": "Never run",
+  "fc52382a95ac165d": "Running",
+  "4a1b1702d2f44ab0": "Succeeded",
+  "3151fa577f0a6433": "Failed",
+  "ebabd0963c9c3e64": "Skipped",
+  "ad885e061b84a9aa": [
+    "Cron ",
+    [
+      "expression"
+    ]
+  ],
+  "12fb576e83e7cddd": [
+    "Cron ",
+    [
+      "expression"
+    ],
+    " ",
+    [
+      "zone"
+    ]
+  ],
+  "c7cd0b8ff1e5af34": [
+    "RRULE ",
+    [
+      "expression"
+    ]
+  ],
+  "3548bc874fbc3672": [
+    "RRULE ",
+    [
+      "expression"
+    ],
+    " ",
+    [
+      "zone"
+    ]
+  ],
   "767c5d67fe1a1da5": [
     [
       "label"
@@ -21784,6 +22057,72 @@
     ]
   ],
   "88811154ed734369": "No environments match these filters. Change the filter above.",
+  "e13121c85b52f04a": "Unknown project",
+  "9d3d3525b84962d3": "Its member bots are removed, active runs are interrupted, its rooms, messages, shared items, and handoffs are deleted, and its group automations are deleted.",
+  "86ab1e59f97f9377": "Create a group to coordinate bots in one shared room.",
+  "876b61603ced4ae3": [
+    "Home: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "1dcb75405dd0c604": "Mention only",
+  "ad5308946ae39b1c": "Quiet by default",
+  "af9862a2410fd66f": [
+    "Members: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "7b0aa21dde485b57": "Open",
+  "7f20f0a6eaa39140": [
+    "Open ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "ae6aa3d90833d3d1": "Add a group name and home project.",
+  "a4267138fb3c5b5f": "Pick a home project.",
+  "b8fbf9ac9d800621": [
+    "Remove ",
+    [
+      "_gt_1"
+    ],
+    " from \"",
+    [
+      "_gt_2"
+    ],
+    "\"?"
+  ],
+  "743b36cc0acfbe67": "You don't have permission to manage bot groups.",
+  "15b45edda58fe770": "Group details",
+  "82817876bbce8174": "e.g. Launch crew",
+  "0cf290c86f3cba4f": "Group avatar",
+  "dc2fcc2354440fcb": "No bots available. Create a bot first.",
+  "fe80cde9618e6df1": "Only respond to mentions",
+  "f483ace06234f66c": "A room message without a member mention triggers no bot.",
+  "aac21155be0375c1": "Keep group member worker threads quiet in the thread list and notifications unless they need attention.",
+  "a2cf9f7f6b7eb5a0": "Use the member bot's own follow-up policy.",
+  "20ff74d5a41c867f": "Save group",
+  "17a26127d9e6c769": "Create group",
+  "0cfa7b12a40eb004": "Add a group name.",
+  "b41cb064dbb7122c": [
+    "Use at most ",
+    [
+      "_gt_1"
+    ],
+    " characters for the group name."
+  ],
+  "694b46eaf70a1173": [
+    "A group can have at most ",
+    [
+      "_gt_1"
+    ],
+    " members."
+  ],
+  "ec98012a1c26cbe4": "Each bot can only be added once.",
+  "6461ffb6cadd4e07": "A selected member is no longer available. Remove it and save again.",
+  "09fc6243c93b3d5a": "Pick Queue or Steer. A stored group policy cannot be cleared.",
   "a4a6198c6841fb28": "Saving task",
   "2b79cc41a1d0bc6a": "Wait for the task to finish saving before leaving.",
   "1019f7f4e0084b01": "Discard changes?",
@@ -21792,6 +22131,20 @@
   "a96c8598ac960564": "Discard changes",
   "ca125bcb6f054c11": "Connect an environment to create a scheduled task.",
   "6736b8861264ef69": "No environments match the current filters. Change the filters to create a task.",
+  "d5b8847e6eb4b9c0": "Invalid cron schedule",
+  "442f28796dac1a3d": "Enter a 5-field cron expression, such as 0 9 * * 1-5, and a valid IANA time zone if set.",
+  "c38c523e822c7e03": "Invalid RRULE schedule",
+  "834cf1b538eede61": "Enter an RRULE such as FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9, and a valid IANA time zone if set.",
+  "9f3502f75c3d1ebe": "Precheck is not available here",
+  "f3f5ba058ef4c63e": [
+    "This environment runs an older ",
+    [
+      "product"
+    ],
+    ". Update it to run precheck commands."
+  ],
+  "22a206e12e3b122a": "Invalid precheck",
+  "351937808b185121": "Check the precheck settings.",
   "88371b74f569f3ce": [
     "Time, ",
     [
@@ -21816,6 +22169,9 @@
     ]
   ],
   "6fd2a4b4beb6fdc4": "Task enabled",
+  "95189fe7d0ae601d": "Precheck",
+  "b88a74f83af74e5e": "Timeout",
+  "eaf6a4e700f06f3f": "Max output",
   "240d74d5b3cc8755": "Copy webhook URL",
   "79d270b92d8840c2": "Copies the URL to the clipboard",
   "a856c8aadc52ce1a": "No tasks in this project.",
@@ -21824,6 +22180,35 @@
     [
       "title"
     ]
+  ],
+  "8f3a63af6e304780": [
+    "Use at most ",
+    [
+      "max"
+    ],
+    " characters."
+  ],
+  "873e386f774b4fee": [
+    "Enter whole milliseconds from ",
+    [
+      "min"
+    ],
+    " to ",
+    [
+      "max"
+    ],
+    ", or leave blank."
+  ],
+  "545f15577255f3a0": [
+    "Enter whole bytes from ",
+    [
+      "min"
+    ],
+    " to ",
+    [
+      "max"
+    ],
+    ", or leave blank."
   ],
   "8dcb8bfee463ca18": [
     "Filter ",
@@ -22137,6 +22522,8 @@
       "item"
     ]
   ],
+  "b93ac97b25cf2c04": "Display time zone",
+  "98a382abd874c108": "Show chat, activity, run, and comment times in a time zone you pick instead of this device’s. Task schedules, usage windows, and snooze keep their own zones. The choice is kept while this is off.",
   "c8c52fccfab3ed12": "Inactive days",
   "bd1801b4c1402c9f": "Auto-settle defaults differ",
   "a39859173ceced06": "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.",
@@ -22199,6 +22586,17 @@
     },
     "% error)"
   ],
+  "50ace24c45311c70": "Idle",
+  "b290a17d1fc6e9b9": "Queued",
+  "4d273dc20d0b5d3d": "Running",
+  "ff7a5ba44f216bf7": "Needs you",
+  "403a00b5ef354cf8": "Waiting",
+  "3608594e102253c8": "Started",
+  "4fa71c455ba4b38c": "Queued",
+  "bd4c3666bb6ec2ac": "Steered",
+  "1f3a0e49bea417de": "Restarted",
+  "b0dce9333531690d": "Wait for the current turn to finish before handling a new message.",
+  "6f95018fcce76ece": "Send a new message into the turn the bot is already running.",
   "ac6e291d0364e865": [
     "Could not check releases (",
     [
@@ -22208,6 +22606,31 @@
   ],
   "fd5639b545281ae6": "Could not check for updates.",
   "caa740edef55246a": "Checking for updates timed out. Try again.",
+  "12fce04676eab7e0": [
+    "Precheck: ",
+    [
+      "command"
+    ],
+    " · timeout ",
+    [
+      "timeoutMs"
+    ],
+    " ms · max output ",
+    [
+      "maxOutputBytes"
+    ],
+    " bytes"
+  ],
+  "359b03197f2d56d6": "Precheck passed",
+  "60cc3243261514d8": "Precheck skipped",
+  "e66c80a1641b86c3": [
+    "Precheck skipped (exit ",
+    [
+      "code"
+    ],
+    ")"
+  ],
+  "54cf633a55f41553": "Precheck failed",
   "843add799b088347": "font size",
   "96cc94129a2d07b1": "code",
   "6478d64cbee44450": "diffs",
@@ -22230,6 +22653,11 @@
   "4caa6ffee1092bb4": "read aloud",
   "546215171deda60b": "text to speech",
   "2146c98fa97a90de": "speech provider",
+  "1b3aca609f19918c": "bot",
+  "f3a770596c22f713": "home",
+  "33e2574ac34c0d35": "soul",
+  "9e09d40ef2078af9": "memory",
+  "f7fa04c8d9e0530e": "purpose",
   "dc845cca193227bc": "pinned projects",
   "4152826c1131416d": "translation",
   "ecda66e1e997fa4d": "english",
@@ -22245,6 +22673,12 @@
   "b97458947ebf9019": "clone into host folders",
   "a9030c9eba6d00fd": "link machine",
   "1760c55a7a195c2c": "clone cache",
+  "d4d329335a115f8d": "display time zone",
+  "2c944cd101cc31e9": "time zone",
+  "3936c7466672d7ad": "timezone",
+  "f78d42d32c75b608": "clock",
+  "3d3b5e4bf176da35": "utc",
+  "5c9d82b101942001": "gmt",
   "356b52cd742988fa": "background compaction",
   "e35396ecf826c594": "Could not import shared content",
   "e081de9587c0d7b0": "The shared content could not be saved.",
@@ -22931,6 +23365,7 @@
   "95954cda3130bded": "Send approval feedback without attachments or added context.",
   "3dc87739c7bec663": "Could not edit message",
   "2d70e3b344c65591": "The conversation couldn't be displayed",
+  "ca5f6804c54a5bec": "Back to bot",
   "3931dd33281646aa": "Starting the task…",
   "1e4799a24780496c": "Copy prompt link",
   "c8b554791f39f200": [
@@ -22969,6 +23404,9 @@
     ],
     " template"
   ],
+  "84e12d8d34bb2880": "Could not create this explanation",
+  "7fd5437d68beaa29": "Selection is too long to explain",
+  "b66c1adca1788636": "Select more surrounding text to explain its source accurately.",
   "de47f523169f904e": "Choose quote source",
   "5d8e9eaa0b66771c": "This text appears more than once. Choose the passage you selected.",
   "24c1aec317862a40": [
@@ -23014,6 +23452,73 @@
   "980ec2f26bf88a09": "Try copying this context again.",
   "0cd2f28e806054ac": "Copy skill",
   "173bb3a942561a0e": "New session",
+  "ad6c783c29b6b578": "Give it a first job",
+  "1525a69ff6d0ce99": "Start first conversation",
+  "5faf669b7edeee99": [
+    "Starts ",
+    [
+      "_gt_1"
+    ],
+    "'s home thread with its soul, memory, and default model. Busy follow-ups default to ",
+    [
+      "_gt_2"
+    ],
+    "."
+  ],
+  "239e02315a53e240": "Message",
+  "82fc23b38a6a0e40": [
+    "Say hello and tell ",
+    [
+      "_gt_1"
+    ],
+    " what to focus on…"
+  ],
+  "7473d86b23486f66": "Send a message to this bot's home thread…",
+  "bda0259837dd8ba6": "Start chat",
+  "1bbecf7ef7f3ce31": "Message sent",
+  "c45f2f8634fb58ba": "Filter chats",
+  "f061a34d2d4a5892": "Filter chats…",
+  "756f9750b4c2161c": "Home chat",
+  "fd2d98bb789c995c": "No home thread yet. Send a message to start one.",
+  "e3e12025347d46b1": "Workers & mentions",
+  "ead4e4631d3510ea": "No worker threads yet.",
+  "39d2d251b999f970": "Scheduled runs",
+  "8d98ce06a41c040c": "No scheduled runs yet.",
+  "97ecae668553e6be": [
+    "Rev ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "2cb5994d94302101": "Edit & import",
+  "e2b022294492c1b3": "Edit bot settings",
+  "c9e27931a940212d": "Rename, change project access, workspace, or delete this bot.",
+  "020eed94a77b9126": "Import another bot configuration into this environment.",
+  "5b04a533a64b9940": [
+    [
+      "_gt_1"
+    ],
+    " chars"
+  ],
+  "c126bfbec487e70b": "Loading file…",
+  "297f415036fbc412": "History",
+  "ca31a524af20ad2e": "Scheduled",
+  "88450e10d252cbbc": [
+    [
+      "_gt_1"
+    ],
+    " changed since you loaded it. Reload the latest version before saving."
+  ],
+  "46caba3b89d7b6dd": [
+    "This file is over its ",
+    [
+      "_gt_1"
+    ],
+    "-character limit."
+  ],
+  "89d885eae535a924": "Reload latest version",
+  "fa8b82a342f63f95": "Current",
+  "38cff4f1fa314e4a": "Restore",
   "e068ab7312d3a55a": "Context handoff pending",
   "0eacc25529bfcee6": "Loading skipped activity…",
   "b305d7ec9afe74c5": "Load skipped activity",
@@ -23043,6 +23548,7 @@
   "a87c05459518cd4a": "A message is still waiting to send from this device. Send or discard it first.",
   "7fa8a4d836b4d075": "This machine has no linked machines. Link one in Settings on desktop or web.",
   "195408eb265c7db4": "Close files",
+  "e29d0c23ebcc831c": "Smalltalk",
   "895fa5806e9d7771": [
     "Audio · ",
     [
@@ -23354,6 +23860,20 @@
   "f7f2709e6c390635": "Could not switch machine",
   "432b9348e3be0d06": "The server could not prepare triage.",
   "d709f5b9ca38b7d9": "Sending…",
+  "418ea182dbcccdf7": "Add a room name.",
+  "01bd63ff4f324cb5": "Room name",
+  "cddf90d49cb74110": "e.g. Launch room",
+  "c1d1af26571c4294": "Inherit (default steer)",
+  "c741f4b09304fd7f": "Fall back to the group's or member bot's follow-up policy.",
+  "1ffabb22dbd93b96": "Save room",
+  "765cff869ed51b4e": "Create room",
+  "9de401b23f69bad7": [
+    "Use at most ",
+    [
+      "_gt_1"
+    ],
+    " characters for the room name."
+  ],
   "55122b5dbc32e6d1": "Provider discovery failed.",
   "346e42415ac6d374": "Earlier output not shown",
   "fcbb0fb807f28ffe": "Show provider account",
@@ -24963,6 +25483,98 @@
   "086ef2384b10a2f5": "Hosted providers receive response text through your selected environment, use API billing, and share keys with dictation. A local model runs on that environment. Playback stops when you leave the thread.",
   "261386581f512a13": "Speech provider",
   "38a217dd7e45602f": "Unavailable environment",
+  "b6e5f69b44a37cb9": "Home project",
+  "e473ad1e69e64804": "Template name",
+  "54dbead5711d4f49": "e.g. local-dev-maintainer",
+  "d94a7f62b6f5720f": "Emoji or image URL",
+  "26f70f659dfdc490": "Templates",
+  "72cf4a324e8b5ce0": [
+    "v",
+    [
+      "_gt_1"
+    ]
+  ],
+  "a375dcd0b23c850d": "Preview",
+  "1fec1bee998092ab": [
+    "Preview ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "b5b3d198aa838658": "Show file content",
+  "5ae14923e83934a8": "Hide file content",
+  "7bfc95e5cd0e0765": "Show prompt",
+  "4e25f30a3979c72c": "Hide prompt",
+  "bc78f91f7f2ecb0d": "Enter a folder path to inspect.",
+  "1bc56705f1c710dd": "The import folder changed since it was inspected. Inspect it again before applying.",
+  "4930a16344dc3b01": [
+    "Load soul, memory, skills, and paused automations from a bot folder into ",
+    [
+      "_gt_1"
+    ],
+    "."
+  ],
+  "78e32f793e74cf6f": "Load soul, memory, skills, and paused automations from a bot folder into a bot.",
+  "93f609f49323cb9a": "Choose bot",
+  "8e0d3ef2d381d5f3": "Bot folder",
+  "3b99c36db1d8bcaf": "Bot folder path",
+  "d742508853115c88": "Inspecting…",
+  "0635b2d5968758f7": "Inspect",
+  "7159b0ac03c13572": "Import plan",
+  "91177e5182a07f9a": [
+    "Files to import (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "3aec0dace6f64244": [
+    "Tasks to create (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "d8de386061987c0e": [
+    "Skipped entries (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "2cf4200705fa8c67": "Keep local edits",
+  "f3c4872c740354a7": "Overwrite local",
+  "ae69245d8c30e533": "I understand imported content is untrusted and confirm writing these files.",
+  "5db58e03052fae3a": "Import complete",
+  "48dc6def853a65d9": [
+    "Files imported: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "2c75567cbd364da5": [
+    "Paused tasks created: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "65e08b0b8e9f8342": "Inspect again",
+  "1739fc1fef5f4d19": "Apply import",
+  "c0d22160f2df40d1": [
+    "Every day at ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "10d6b57b06c367ea": [
+    [
+      "_gt_1"
+    ],
+    " at ",
+    [
+      "_gt_2"
+    ]
+  ],
   "dae732e30148d98c": "Off",
   "16686b85fec51704": "System voices",
   "1b2183fa95a0b204": [
@@ -24977,6 +25589,10 @@
   "53e6bb4bce806746": "unavailable environment",
   "b4ce3aedbbaf7da7": "Model",
   "0bd010593ad7eac7": "Choose a model",
+  "7190dba3397a2a49": "Select a template.",
+  "a5836a93c1b3b709": "Select a home project.",
+  "9ef055b41c52244f": "Select a model.",
+  "0fd0a8584b838dcc": "Check the template, name, home project, and model.",
   "19e2a9ff13a49122": "Voice",
   "3a00471c7a24c9ca": "Default",
   "b971c34c2a6001c1": "Speed",
@@ -26951,6 +27567,142 @@
       "number"
     ]
   ],
+  "f5457e7842e53ff4": "Whole group",
+  "916cac37cfe13e64": "This cannot be undone.",
+  "3338b85242d34e67": "You don't have permission to manage group automations.",
+  "78807d2cfb173b59": "Automations",
+  "de5560e6ddeaa78d": "No scheduled tasks belong to this group yet.",
+  "71b21096ae0610c2": "New automation",
+  "9e98a0d8bea35636": [
+    "Grace: ",
+    [
+      "_gt_1"
+    ],
+    "m"
+  ],
+  "0325345a208bc875": "Active",
+  "4abe42507da01b45": [
+    "Pause ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "6fdab0f2fa5f0481": [
+    "Resume ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "bd916a51297fe7a6": [
+    "Run ",
+    [
+      "_gt_1"
+    ],
+    " now"
+  ],
+  "8eb73457114eff7e": "Run (skip precheck)",
+  "b5eb164977a3857d": [
+    "Run ",
+    [
+      "_gt_1"
+    ],
+    " skipping precheck"
+  ],
+  "0b93e835b9c80309": [
+    "Edit ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "6fee48360145da6b": [
+    "Delete ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "68ecbf2aab3c0c28": "Cron",
+  "4afe8d5a75ff74fd": "RRULE",
+  "608ecd5e38bf9759": [
+    "This environment runs an older ",
+    [
+      "_gt_1"
+    ],
+    ". Update it to run precheck commands."
+  ],
+  "a485101ecf16d446": "Pick a valid schedule.",
+  "07474f5ecff48255": "New group automation",
+  "e19e3d8186453694": "Edit group automation",
+  "714379c2b82aaccc": "Group runs use the member bot's home project, model, and workspace.",
+  "e64427f3006d2892": "Automation title",
+  "f23aa32ca2430d4f": "e.g. Daily room stand-up",
+  "2e8499844aa11953": "Automation prompt",
+  "f5e43b6505282702": "What should the bot do each time?",
+  "899d31d864e8a9d3": "Run time",
+  "a1ebe663f55465b5": "Run on",
+  "e212aa36c055f337": "Interval minutes",
+  "08336f8433289149": "Cron expression",
+  "88758385985418c3": "0 9 * * 1-5",
+  "609f062b29cefc38": "RRULE expression",
+  "53b3ca760442b7ef": "FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9",
+  "6a9d8289afc2da2d": "Server time zone",
+  "b5dde1abce8eb461": "Missed run grace minutes",
+  "bfe26ebd9eb97d4f": "Default",
+  "3e269b4f814f8c94": "Run a precheck command",
+  "b36b38991b99c333": "Runs in the project root before each run. A non-zero exit skips the run without starting the agent.",
+  "b3b8cf16203d87ec": "Precheck command",
+  "9a0f899b03f9bbc2": "e.g. npm test",
+  "f2780e029ff41fd7": "Precheck timeout",
+  "0aee0fdcb7999771": "Precheck max output",
+  "23cc7e0ba76b3ae0": "Create automation",
+  "559801dda8aafb58": "Save automation",
+  "9b2695bd7c22b474": [
+    "Enter whole minutes from ",
+    [
+      "_gt_1"
+    ],
+    " to ",
+    [
+      "_gt_2"
+    ],
+    ", or leave blank."
+  ],
+  "5db6b4911738394d": "Add a title and prompt.",
+  "01ecd6ae65bd3fe6": "Pick a member bot.",
+  "b9bf4d26bd6a2cbc": "Pick a valid room.",
+  "8717a38de691b3cc": "Pick a date and time.",
+  "4834b19b62356f43": "Enter a 5-field cron expression, such as 0 9 * * 1-5.",
+  "4f084ae6e5263710": "Enter an RRULE such as FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9. WEEKLY needs BYDAY.",
+  "635abaada9d15143": "Enter an IANA time zone, such as America/New_York, or leave it blank.",
+  "de06a1fa330569b7": "Enter a command to run before each run, or turn precheck off.",
+  "2f97bdc9f8f5fdad": [
+    "Use at most ",
+    [
+      "_gt_1"
+    ],
+    " characters."
+  ],
+  "379c4d24c7e633cd": [
+    "Enter whole milliseconds from ",
+    [
+      "_gt_1"
+    ],
+    " to ",
+    [
+      "_gt_2"
+    ],
+    ", or leave blank."
+  ],
+  "8cc8236674ae7930": [
+    "Enter whole bytes from ",
+    [
+      "_gt_1"
+    ],
+    " to ",
+    [
+      "_gt_2"
+    ],
+    ", or leave blank."
+  ],
   "efb19324bb4104ae": [
     [
       "label"
@@ -27546,185 +28298,149 @@
     ],
     "."
   ],
-  "42079d1212e4f8b9": "You",
-  "2962b9990762c01a": "Bot",
-  "d2ba38eb46cbc3a4": "Created item",
-  "ac519cd7a5e464df": "Started worker",
-  "bb0391b1aa51be00": "Worker finished",
-  "0262242408f43520": "Worker cancelled",
-  "f2623f169bb17ac3": "Worker failed",
-  "1052843afa6bf9c9": "Handed off to {target}",
-  "fa788f65a48ea26e": "Approved / Answered",
-  "d6a6547f159cd5b1": "Decision reply",
-  "9ab41a2703bcaae8": "Waiting for your input",
-  "697386fd46a4b17a": "Waiting",
-  "d502d2b62e98d5ee": "Decisions & activity log",
-  "59ece96869f76a72": "Bot configuration",
-  "8e9626aa27cb188a": "Issues",
-  "044286af877f7f1e": "Time zone",
-  "085f3d64c434cafd": "Bots",
-  "585548c17e556766": "Bot home",
-  "ae4ee49c01c45edf": "Bot",
-  "0847ccead3acc3b5": "Create from template",
-  "ffa384c49fe17861": "Import bot folder",
-  "2dd43a81d84ab561": "Bot groups",
-  "8cd77f77bf7921cf": "Bot group",
-  "8d3d46f39bb5fe94": "Smalltalk",
-  "b091ff942dbee049": "Mention a bot",
-  "0352e77cb79ea27a": "Explain in plain language",
-  "5ee60dfcfb01a4f9": "GBA Trainers",
-  "ca126ade1ec780db": "16-Bit RPG",
-  "660eaeca58f9e24f": "Vector Mascots",
-  "71762eb02fc7dd2d": "Minimal Geo",
-  "ec673c9b01cb8d70": "Red",
-  "3ba0dd6a467be216": "Blue",
-  "d9bc2d0bb61e2dac": "Leaf",
-  "6f15203a5d71be03": "Misty",
-  "0eeeb33a83e9add8": "Brock",
-  "42382ed2a950c593": "Ethan",
-  "ccb5f0e36e0b0817": "Brendan",
-  "95543dbe7dfdc4de": "May",
-  "5659e3be33074fb6": "Steven",
-  "1ac0b62b16a7dc38": "Cynthia",
-  "af42876fc4b8c4b0": "Dawn",
-  "6619d8b6226333f9": "N",
-  "49c68257e939f9c4": "Lillie",
-  "83b14ddd8d0699c1": "Lance",
-  "52dbdcd1252faf9b": "Prof. Oak",
-  "ca5b066e8ca43cc7": "Rocket",
-  "55dabde87edf7d82": "Knight",
-  "8bea6619b51fae86": "Mage",
-  "272667a82e2d8c5e": "Ranger",
-  "cfd7b588f5f78895": "Rogue",
-  "dc525ed02a1b4818": "Alchemist",
-  "c0ba703481861e07": "Cleric",
-  "4d5e24c21a9b549b": "Bard",
-  "2e7be7bb9d1176e5": "Smith",
-  "15932a5cb03d45ae": "Scholar",
-  "62b519d60e649e32": "Paladin",
-  "f7dba0a13602c4c4": "Summoner",
-  "a43c8380f4fb9d7b": "Pilot",
-  "c1bc5a5c570fea71": "Prism",
-  "d87e8e7f92b95dca": "Orbit",
-  "abca1fb5109c1738": "Horizon",
-  "71cd1d745965d429": "Diamond",
-  "556a71226e40d5ce": "Compass",
-  "7e60bdf9e10273a0": "Arch",
-  "49c348a6e263093d": "Grid",
-  "f13cfcfa05ad66f2": "Crescent",
-  "061dfeb1c68f1e5f": "Chevron",
-  "b6cf0b7c118c23b9": "Monolith",
-  "83d8f5263bb5874d": "Pulse",
-  "0565f8588302fde1": "Knot",
-  "f5b6fee86bcae196": "None",
-  "ceefac6141180514": "Glasses",
-  "674c63d3d8f5c6a1": "Hardhat",
-  "06a7c6951c547374": "Bow tie",
-  "52af3d0d5dc81374": "Headset",
-  "df616ade4c870782": "Crown",
-  "b5b60c0c150bf917": "Shield",
-  "e0615e81f4dc0135": "Visor",
-  "92894219fe2f0b77": "Sprout",
-  "be3cb529226aa3be": "Wrench",
-  "b9972f35ec50d73e": "Orb Bot",
-  "35f6ad55d7a89151": "Owl Scout",
-  "b6f22663ab8a9bc7": "Fox Coder",
-  "495c79b3de245939": "Cat Pilot",
-  "7e8384c01d02cf83": "Astro Pup",
-  "929428e0fa7b3047": "Octo Ops",
-  "7263c74f60b333b6": "Frog Sage",
-  "19dd105d2cd12f7b": "Bear Guard",
-  "c6bac1849f7ccf4a": "Bunny Spark",
-  "c4574bf9c1c102d3": "Penguin Captain",
-  "861b19b7259ed461": "Koala Calm",
-  "847612fbe2eee174": "Dragon Forge",
-  "ffcea291c4e32544": "Dino Build",
-  "39673521f0ff265b": "Axolotl Glow",
-  "9e0f44553fc372f4": "Raccoon Sleuth",
-  "f0f588855c58f564": "Bee Worker",
-  "fe843b7e5dc4b8d9": "Ghost Whisper",
-  "cac2f90f5eb1c321": "Whale Nav",
-  "9d09723ccaa81468": "Shiba Butler",
-  "323a208a22c11fd5": "Chameleon Lens",
-  "5810362378918e84": "Sky",
-  "eb56278c91b03178": "Indigo",
-  "579e6431bdfad2b1": "Violet",
-  "21a135c6ac13a967": "Rose",
-  "73ea69b4592a1b33": "Amber",
-  "618f7f51fcfeb09c": "Emerald",
-  "24e9e238e4108d77": "Teal",
-  "7daa16d087d0fa5b": "Orange",
-  "faf9c739326c8775": "Cyan",
-  "e8bb7a376d09dbdb": "Lime",
-  "7731d6947e1367ee": "Fuchsia",
-  "a1a7b69fe4f54a98": "Slate",
-  "b6e2e3259533e837": "Using member composite",
-  "e5e71507c8b207b8": "Using default character",
-  "5cc3a1e770d82f17": "Custom picture",
-  "3b72ac7f3107b1bd": "Emoji avatar",
-  "266847a633bdb15f": "Custom avatar",
-  "d1ea028e09f7e032": "Randomize",
-  "9f4a624d3f8cdaf9": "Randomize avatar",
-  "abaacba7b0f79fe8": "Reset",
-  "739e4aa9cdcc83b2": "Reset avatar",
-  "0307137be0230475": "Avatar {preset}",
-  "00f872ae73c7756a": "Bot avatar",
-  "83ebd52d5a4dfe3e": "Emoji or https:// image URL",
   "f11d8c9f4a9ee220": "Avatar",
   "b8f919ebb53d714c": "Characters",
   "b0cbc9acb4698e63": "Color",
   "468771be00d576b1": "Accessory",
   "35f139fc16235443": "Or choose an emoji / image URL",
-  "d59d933aff087f67": "Home project only",
-  "9808ebf60de1ef3b": "Selected projects",
-  "d5003cf96ffe3ac2": "All projects (Butler)",
-  "5b82413c5ac77b23": "Default",
-  "1a78d904eb7f31ae": "Plan",
-  "34610f15e42c78df": "Steer",
-  "bf4bec5d81bc81b8": "Queue",
-  "204d173e2d4f54b2": "Create bot",
-  "c95ae98374b2b18e": "Enable bots on a connected environment before creating a bot.",
-  "56882e52919eb27c": "Edit bot",
-  "d943afa05a37513c": "Add a name, home project, and model.",
-  "254b1ab67484fae4": "Delete \"{name}\"?",
-  "296a97e880d2fa3e": "This permanently deletes the bot and its home files. This cannot be undone.",
-  "5401d24716272542": "Identity",
-  "e430a19d2a330c23": "New bot",
-  "26589874edffe5db": "Optional handle for @mentions",
-  "5a4a8bbd4495f323": "Bot name",
-  "513f8d99d168429a": "e.g. Issue triage",
-  "4de6ff9cb6b7aea6": "Bot purpose",
-  "167d1a6b17643abe": "What is this bot responsible for?",
-  "9a6873bcf79d77ff": "Home project & access",
-  "b374aa96cb39c78d": "Butler bots cover every project in this environment and can be @mentioned anywhere.",
-  "77e0f051c938d26b": "Choose additional projects this bot can cover and be @mentioned in.",
-  "0356e707786f5eb7": "More options",
-  "cfda19e330db0d66": "Handle (@slug), avatar, model, permissions, workspace, and busy behavior.",
-  "5d15d11d57c8ab5f": "Hide more options",
-  "955eee00b277a087": "Default model",
-  "51e8e23f7cf8c592": "Handle & avatar",
-  "5840b9045a303741": "Use @{slug}",
-  "75ca12d62e2758ec": "Bot slug",
-  "7d28502f682aa568": "e.g. issue-triage",
-  "61afeae9b0eaeb64": "Base branch (leave empty for default)",
-  "01a02bd07bcf10c5": "/path/to/checkout",
-  "46fa6a07315a8f67": "Agent & behavior",
-  "45bfafd12b5816f2": "Hide models",
-  "9c7aefdc06e2c5a0": "Follow-up messages steer into the current turn by default.",
-  "22032745cca68f53": "Follow-up messages queue until the current turn finishes.",
-  "6195ea7ac2398b25": "Automation impact before moving",
-  "be090bf44e669de7": "Bot automations must run in the bot's home project. Choose how to handle them before saving.",
-  "c99341284e06b2ff": "Moving \"{name}\" from {from} to {to} affects {count, plural, one {{count} automation} other {{count} automations}} ({active} active).",
-  "9fade267bd0af8df": "Pause unlinked automations",
-  "2dc04d63ed0ec1e5": "Keep unlinked running",
-  "eacdfdaf2b2422a6": "Move automations to {project} (paused)",
-  "9f618edf75aec6fc": "Keep automations on {project} as standalone tasks",
-  "494a89a93dfb09a8": "Automation impact before deleting",
-  "3e32fc5155849b34": "Choose whether to keep this bot's automations as standalone paused tasks or delete them with the bot.",
-  "05cf424feec76b4c": "\"{name}\" owns {count, plural, one {{count} automation} other {{count} automations}} ({active} active).",
-  "114b7ec8ecf5d192": "Keep automations as standalone paused tasks",
-  "7ffd361c4042d719": "Delete automations with bot",
-  "842a1afab63d2b57": "Delete bot",
+  "cccc2fe4235a3d85": "Home project only",
+  "92bab51fd3c52a35": "Selected projects",
+  "feaf369a1beb54a1": "All projects (Butler)",
+  "4a41aa88b02dd8dc": "Default",
+  "52a23faf2d6b0d6b": "Plan",
+  "1217c9b744e7e3c2": "Steer",
+  "9587a0230fff61ba": "Queue",
+  "8866d9e772241d4d": "Create bot",
+  "f788b27e942bacb0": "Enable bots on a connected environment before creating a bot.",
+  "33c1c64b13b7c2ba": "Edit bot",
+  "8f9d8ffac05d4f8c": "Add a name, home project, and model.",
+  "6d4d541f9eb9f1dd": [
+    "Delete \"",
+    [
+      "_gt_1"
+    ],
+    "\"?"
+  ],
+  "2ee8a13b75da888a": "This permanently deletes the bot and its home files. This cannot be undone.",
+  "e408c57aea8cdeb9": "Identity",
+  "22bce906cfb793b2": "New bot",
+  "def2d5bae3f226b0": "Optional handle for @mentions",
+  "70c4276eea57cad1": "Bot name",
+  "70541a0e5ffda5cb": "e.g. Issue triage",
+  "fda525de0316235e": "Bot purpose",
+  "1408c235b8bba69e": "What is this bot responsible for?",
+  "3cd8391dafab3572": "Home project & access",
+  "40ddda3c0850c847": "Butler bots cover every project in this environment and can be @mentioned anywhere.",
+  "1cfda742098b6d51": "Choose additional projects this bot can cover and be @mentioned in.",
+  "64c8feac50855905": "More options",
+  "f805b545107fd6df": "Handle (@slug), avatar, model, permissions, workspace, and busy behavior.",
+  "cdf5a9b323fd212d": "Hide more options",
+  "6a8eb002d70c2a5f": "Default model",
+  "bf61957b64bb2152": "Handle & avatar",
+  "b5973825b42b6f2d": [
+    "Use @",
+    [
+      "_gt_1"
+    ]
+  ],
+  "62467e0c5e28ee8c": "Bot slug",
+  "dfa400c9e1578e83": "e.g. issue-triage",
+  "883c6d66bc31814a": "Base branch (leave empty for default)",
+  "226e299e09f7eaa5": "/path/to/checkout",
+  "d2f5481cbb3ddf3e": "Agent & behavior",
+  "817b69d5da051737": "Hide models",
+  "fbb57c0809bf7cc2": "Follow-up messages steer into the current turn by default.",
+  "e004770f577588a8": "Follow-up messages queue until the current turn finishes.",
+  "03a5c6a61d0fc497": "Automation impact before moving",
+  "4435357be0790cad": "Bot automations must run in the bot's home project. Choose how to handle them before saving.",
+  "5b65bd09379e7f61": [
+    "Moving ",
+    [
+      "name"
+    ],
+    " from ",
+    [
+      "from"
+    ],
+    " to ",
+    [
+      "to"
+    ],
+    " affects ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " automation"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " automations"
+        ]
+      }
+    ],
+    " (",
+    [
+      "active"
+    ],
+    " active)."
+  ],
+  "49d95a88e1e02d5b": "Pause unlinked automations",
+  "0ff4354cfbdd109e": "Keep unlinked running",
+  "fee9ea164a31390c": [
+    "Move automations to ",
+    [
+      "_gt_1"
+    ],
+    " (paused)"
+  ],
+  "a08924ec285be5e8": [
+    "Keep automations on ",
+    [
+      "_gt_1"
+    ],
+    " as standalone tasks"
+  ],
+  "61331b216168e21a": "Automation impact before deleting",
+  "cb9139482118ac4f": "Choose whether to keep this bot's automations as standalone paused tasks or delete them with the bot.",
+  "d500dd56da189670": [
+    [
+      "name"
+    ],
+    " owns ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " automation"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " automations"
+        ]
+      }
+    ],
+    " (",
+    [
+      "active"
+    ],
+    " active)."
+  ],
+  "24aeb8a237ba18b7": "Keep automations as standalone paused tasks",
+  "164be42c5052c968": "Delete automations with bot",
+  "7113d83818d63d48": "Delete bot",
   "a19f406d70f01f93": "Loading bot…",
   "f4ef548b1abcb538": "Purpose (optional)",
   "aab6c43fba5e3c98": "Add a project in this environment before creating a bot.",
@@ -27736,99 +28452,131 @@
   "6b708fb3fb2b6b03": "Runtime permissions",
   "07fe00eba221d93c": "Interaction mode",
   "8f5718bb49c9de75": "While busy",
-  "0da11c0e7f4536e9": "Stale request",
-  "8a9f50011cb2661a": "{count} needs you",
-  "6d52a0548d018b4e": "Groups · {count}",
-  "a119c06a9cceeca6": "Groups",
-  "3fa5c58e99e2de25": "Hide from sidebar",
-  "20acbc4015c89be2": "{count, plural, one {{count} bot} other {{count} bots}}",
-  "53b6a1bb66a65417": "{count} waiting",
-  "1aac859148a1fedf": "{count} open",
-  "9529af7ef456a321": "+{count} projects",
-  "185c47873cbc3a58": "No members yet",
-  "fb59438420015713": "{names} +{extra}",
+  "cfc21118e259aca1": "Stale request",
+  "050fcd8031c2dc00": [
+    [
+      "_gt_1"
+    ],
+    " needs you"
+  ],
+  "4d6ba6d90bc6d83a": [
+    "Groups · ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "54182e3ac0810b4a": "Groups",
+  "1538da092812d9e6": "Hide from sidebar",
+  "2b5a06d75af41a16": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " bot"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " bots"
+        ]
+      }
+    ]
+  ],
+  "11ed082233140f07": [
+    [
+      "_gt_1"
+    ],
+    " waiting"
+  ],
+  "d9ecae6c7bb6531b": [
+    [
+      "_gt_1"
+    ],
+    " working"
+  ],
+  "fc72a6c85ecd3de4": [
+    [
+      "_gt_1"
+    ],
+    " open"
+  ],
+  "a0ec804b35a189b4": [
+    "+",
+    [
+      "_gt_1"
+    ],
+    " projects"
+  ],
+  "eea70653672817f0": "No members yet",
+  "08fd939f457a6fe9": [
+    [
+      "_gt_1"
+    ],
+    " +",
+    [
+      "_gt_2"
+    ]
+  ],
   "10d803caf7a59871": "Needs your attention",
   "b6363a52eb8619d8": "Bots",
   "955a564bd72e0b77": "No bots yet. Create one to get started.",
   "baaf07d893736ec8": "Create",
   "9eda62107551fc6d": "All projects",
   "43e6d5b948742ed5": "Group",
-  "e1d164532ba00cf6": "this project",
-  "8537d9d942c1830e": "Introduce yourself and outline how you will handle: {purpose}",
-  "11f7cb1ddd47ebcb": "Introduce yourself and review the current state of {project}.",
-  "c69c9c540065fe9f": "Check {project} for anything urgent that needs my attention.",
-  "7aa2f36744b7c55a": "Suggest 2–3 recurring automations that would be useful for {project}.",
-  "ae606b9f2691fbff": "Slug must be {max} characters or fewer.",
-  "78a07d6020d06d5d": "Use lowercase letters, numbers, and hyphens, starting and ending with a letter or number.",
-  "cd7d8453566cddea": "New worktree ({branch})",
-  "7e23f39747816631": "Approval required",
-  "8231c1e600ddcbae": "Asks before running commands or editing outside approved paths.",
-  "6da53b13689bf66c": "Applies file edits automatically and asks before running commands.",
-  "674055574593dcdf": "Runs routine workspace actions automatically and asks for riskier steps.",
-  "cf3410c6f4a382ec": "Runs commands without approval prompts. Not a sandbox.",
-  "354a2c0f7a9f07db": "Worktrees and runtime modes are not sandboxes. Commands run with this environment's local permissions.",
-  "aabea71b4b26c4ea": "Recent searches",
-  "33407bb997d2b213": "Clear search history",
-  "48548b9f0472bbf2": "Whole group",
-  "3dd2df6f4840a9cc": "Delete \"{title}\"?",
-  "0462d816f2982a92": "This cannot be undone.",
-  "afabaa5c078a6a13": "You don't have permission to manage group automations.",
-  "cb96d2ca669800f2": "Automations",
-  "db9e6bd32701eac9": "No scheduled tasks belong to this group yet.",
-  "c2c4a426bbaa329a": "New automation",
-  "ca33049bf95a870c": "Grace: {minutes}m",
-  "370aa80e162adbf6": "Active",
-  "0a1ab3194d17d5de": "Paused",
-  "f7913e5d92ae8b24": "Pause {name}",
-  "a31f32bb9b3c36b1": "Resume {name}",
-  "1d048c131b08af68": "Run {name} now",
-  "af1e382c58448014": "Run (skip precheck)",
-  "160a036822c34883": "Run {name} skipping precheck",
-  "06690d4ce0d19c30": "Edit {name}",
-  "34901bb929deb832": "Delete {name}",
-  "955c72bef3234e8a": "Cron",
-  "6df436badf8e057c": "RRULE",
-  "bcf3bfe96a1e16ac": "This environment runs an older {product}. Update it to run precheck commands.",
-  "4892a4dc4d8c72ef": "Enter whole minutes from {min} to {max}, or leave blank.",
-  "96988bcf40efe50b": "Add a title and prompt.",
-  "7fae13b52d7ca81f": "Pick a member bot.",
-  "1bb20f87c417cfb8": "Pick a valid room.",
-  "2b5678bf6b6792d4": "Pick a date and time.",
-  "6a3edb00b1f19895": "Intervals must be at least 1 minute. Update this interval before saving.",
-  "39389ba1d022ac88": "Pick a valid schedule.",
-  "f6619615f94af332": "Enter a 5-field cron expression, such as 0 9 * * 1-5.",
-  "721fbbd439df2758": "Enter an RRULE such as FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9. WEEKLY needs BYDAY.",
-  "011da3367e97c8d0": "Enter an IANA time zone, such as America/New_York, or leave it blank.",
-  "d79b388d903d170d": "Enter a command to run before each run, or turn precheck off.",
-  "14b5f876cc7f89d5": "Use at most {max} characters.",
-  "a226561d56ccc1e9": "Enter whole milliseconds from {min} to {max}, or leave blank.",
-  "4969b6b531e3e57e": "Enter whole bytes from {min} to {max}, or leave blank.",
-  "f155c10cd2b87d20": "New group automation",
-  "3e02ae423184b17a": "Edit group automation",
-  "d0199b8aab75856c": "Group runs use the member bot's home project, model, and workspace.",
-  "a81c8169b5de2428": "Automation title",
-  "5a38caf1a4d917ae": "e.g. Daily room stand-up",
-  "7dc60d162fd789ed": "Automation prompt",
-  "9f9e94531ac48588": "What should the bot do each time?",
-  "f62db7ca5ce71d28": "Enabled",
-  "1621647be7ad7e67": "Run time",
-  "97405c12100cb246": "Run on",
-  "9540b845008d305e": "Interval minutes",
-  "c9aefc96b00c3d38": "Cron expression",
-  "0489375fdef8b34b": "0 9 * * 1-5",
-  "0e581be89374719b": "RRULE expression",
-  "1b6088b62ba71f0d": "FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9",
-  "911156e7f10bd17d": "Server time zone",
-  "d6e45c282c895680": "Missed run grace minutes",
-  "e40e6d4ec89b5365": "Default",
-  "c4ff399534e0ed49": "Run a precheck command",
-  "985e084cd338327e": "Runs in the project root before each run. A non-zero exit skips the run without starting the agent.",
-  "f9454e5383f18094": "Precheck command",
-  "7d884fe34b5ad169": "e.g. npm test",
-  "0743fb24c6b4fac6": "Precheck timeout",
-  "70c64216a89ce1c5": "Precheck max output",
-  "9487bb001cf5a428": "Create automation",
-  "f646331c2f2f7f45": "Save automation",
+  "9251ccc5daf015ed": "this project",
+  "e381ca231d890c18": [
+    "Introduce yourself and outline how you will handle: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "d1f010800a8599ce": [
+    "Introduce yourself and review the current state of ",
+    [
+      "_gt_1"
+    ],
+    "."
+  ],
+  "eb0626474ad7e6eb": [
+    "Check ",
+    [
+      "_gt_1"
+    ],
+    " for anything urgent that needs my attention."
+  ],
+  "84090274c0d32aa8": [
+    "Suggest 2–3 recurring automations that would be useful for ",
+    [
+      "_gt_1"
+    ],
+    "."
+  ],
+  "c29fa7dae0ca3aec": [
+    "Slug must be ",
+    [
+      "_gt_1"
+    ],
+    " characters or fewer."
+  ],
+  "1229308c1bcdedad": "Use lowercase letters, numbers, and hyphens, starting and ending with a letter or number.",
+  "86849c9a02305150": [
+    "New worktree (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "27164853a02e45f0": "Approval required",
+  "4e7d2fcb7d065585": "Asks before running commands or editing outside approved paths.",
+  "b196058cbf3b7654": "Applies file edits automatically and asks before running commands.",
+  "6cb6863c39e2b914": "Runs routine workspace actions automatically and asks for riskier steps.",
+  "28700763151bc3be": "Runs commands without approval prompts. Not a sandbox.",
+  "06275369842e4d02": "Worktrees and runtime modes are not sandboxes. Commands run with this environment's local permissions.",
   "67e2cb5d1a77b139": "Add a member bot before creating group automations.",
   "1059bf468fab1969": "Loading automations…",
   "f2faea5ee1757b8d": "No scheduled tasks belong to this group yet.",
@@ -27850,64 +28598,128 @@
   "d069b8516fb6237b": "Timeout",
   "87dbbb5fafb1cf11": "Max output",
   "755db44f3c948a79": "Precheck commands need a newer server. Update this environment to use them.",
-  "e2937394c10ad7f0": "This item needs a waiting reason first.",
-  "152a8cb93e1b2fd5": "This also deletes its handoff history and cannot be undone.",
-  "02bef312bf6539a5": "You cannot edit group items.",
-  "763fa156fae3a4d3": "Answer all required questions before submitting.",
-  "ae711307ce5ced64": "You cannot hand off group items.",
-  "c1a8f26a2ba7e595": "Decline feedback for {title}",
-  "cd1b923d25c23676": "Optional feedback if declining…",
-  "f56d3a6e6b66e0f3": "Answer for {question}",
-  "58dde6b226f9ffe1": "Enter your answer…",
-  "53871c5d7745a76d": "This runtime request is no longer active. Open the thread or resume to continue.",
-  "edb49928d84d1e60": "Reply to {title}",
-  "a800d78fcbf8601b": "Write a reply…",
-  "90bf1723da8ca816": "Send reply",
-  "f9d57d366f336685": "View thread",
-  "30c53f2f85ed34da": "Reopen",
-  "accec296ee887aae": "Reopen {name}",
-  "4b49ceca64766eba": "Mark in progress",
-  "d268507534aae925": "Mark {name} in progress",
-  "10ff5ab47a6d9e18": "Close item",
-  "6d13c68fa4fce9f7": "Close {name}",
-  "8c869f5364cb7d44": "Hand off item",
-  "9f6fbd9d3a683704": "Hand off {name}",
-  "563b8ce64f9ed350": "You don't have permission to edit items in this group.",
-  "b227a54bbdb9b6cf": "Items",
-  "a687d0d3e110cc42": "No items yet.",
-  "97d4330e2cd744c8": "New item",
-  "d25661576338fcf0": "Needs you",
-  "fa9255bcd0497475": "Nothing needs your reply.",
-  "9756b09ffd8a55c6": "In progress",
-  "3e1c91204671155f": "No items in progress.",
-  "4d2cc373b5b9e355": "No items are waiting.",
-  "8d8555364510a069": "Planned",
-  "a03fda4376c67964": "No planned items.",
-  "7f7f6116f1c8f3a9": "Closed",
-  "a30cb3e73b52f63b": "No closed items.",
-  "9384ac6138d311e6": "Add a title.",
-  "10b7240929eaf5ab": "Use at most {max} characters for the title.",
-  "c4bfa6c5b9ebb553": "Use at most {max} characters for notes.",
-  "b7e81190cf2bccb4": "Explain what this item is waiting for.",
-  "6f78d0b4bcac4a5f": "Use at most {max} characters for the waiting reason.",
-  "c0aa0689b0b1b23d": "Add at most {count} suggested replies.",
-  "43889a53190bbc3e": "Keep each suggested reply to at most {max} characters.",
-  "76dec898b99c0fc9": "Could not save this item.",
-  "1056c2dce4d54639": "Edit item",
-  "1e27d57a4c8154a0": "Item title",
-  "d268c7d38ed847f8": "e.g. Review failing CI",
-  "7866bb1dd7124dc2": "Item notes",
-  "6aa245a618ac92c3": "Waiting reason",
-  "e64bc5aa3af2ae0e": "What is blocking this item?",
-  "ce7d78e07d8c4785": "Suggested replies",
-  "6196b98b61ba53fb": "One reply per line",
-  "4c7ef2bc5babd708": "Create item",
-  "40d016310a2ab6c3": "Save item",
-  "f5114fb9c40fd929": "You",
-  "737d2fe2290bc91a": "Handoff note",
-  "587b9cc26c9da507": "Add context for whoever picks this up.",
-  "08fc688b37e3e5db": "Handing off…",
-  "1826197080be3345": "Hand off",
+  "fd2dd8b5f53659c9": "This item needs a waiting reason first.",
+  "b5b497c0f54711d5": "This also deletes its handoff history and cannot be undone.",
+  "10a9e28b9cf13a4c": "You cannot edit group items.",
+  "1a525f8d5889250d": "Answer all required questions before submitting.",
+  "45cd754106419e28": "You cannot hand off group items.",
+  "f70c1d5fd072ed10": [
+    "Decline feedback for ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "36fa9e536e679b69": "Optional feedback if declining…",
+  "7004497230d2fdb4": [
+    "Answer for ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "5b16792855b8b3ce": "Enter your answer…",
+  "c20b620240addea0": "This runtime request is no longer active. Open the thread or resume to continue.",
+  "00dce04101374839": [
+    "Reply to ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "7cc78ec952cc53af": "Write a reply…",
+  "f61468b177b2655c": "Send reply",
+  "e6a303e4c6bade09": "View thread",
+  "9f25feb90583ab95": "Reopen",
+  "8c83a61e27d92f5c": [
+    "Reopen ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "36fab7f2f6d2d0d6": "Mark in progress",
+  "3a1b49c0b45a8120": [
+    "Mark ",
+    [
+      "_gt_1"
+    ],
+    " in progress"
+  ],
+  "886cfb00dc1d677a": "Close item",
+  "79017253e4362596": [
+    "Close ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "68a94c46f0f38fd3": "Hand off item",
+  "df64361e880ab23f": [
+    "Hand off ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "466266d7ac413e35": "You don't have permission to edit items in this group.",
+  "eb7268008024350c": "Items",
+  "7d5ec7bc6903d072": "No items yet.",
+  "497f18b69052d466": "New item",
+  "4b4347a583a51a97": "Needs you",
+  "39dac6271a9d79ea": "Nothing needs your reply.",
+  "9f6c523d5c8281ea": "In progress",
+  "a7a4a933b4431c15": "No items in progress.",
+  "e60ce2d749ebeaca": "No items are waiting.",
+  "a9aa3cec035efa0b": "Planned",
+  "d97fe46010cc8c4a": "No planned items.",
+  "7b2c647532e5445d": "No closed items.",
+  "bd537e68c2d3086a": "Could not save this item.",
+  "85be04e47bca6e19": "Edit item",
+  "ddb349e7ef5df2fb": "Item title",
+  "15b84b70e8a191e9": "e.g. Review failing CI",
+  "0dd780026a72ae8e": "Item notes",
+  "cb0b7f6397d425b2": "Waiting reason",
+  "fca80fa9f3ff640a": "What is blocking this item?",
+  "a02a92c1ef18d378": "Suggested replies",
+  "f81d191eed3c2adc": "One reply per line",
+  "050a2fc6dd4c2cff": "Create item",
+  "1df78665adfcbd0b": "Save item",
+  "fee482c1447f81ba": "Handoff note",
+  "2ea6073ce7337901": "Add context for whoever picks this up.",
+  "ef87d57ef09b710d": "Handing off…",
+  "9ef7fc9ce17c3a92": "Hand off",
+  "37453e0ffa7a5a67": "Add a title.",
+  "2616828b1c0e1028": [
+    "Use at most ",
+    [
+      "_gt_1"
+    ],
+    " characters for the title."
+  ],
+  "b1e3c91f1fd0d222": [
+    "Use at most ",
+    [
+      "_gt_1"
+    ],
+    " characters for notes."
+  ],
+  "ce59d0e9226aa843": "Explain what this item is waiting for.",
+  "8d5bb2830c7039bf": [
+    "Use at most ",
+    [
+      "_gt_1"
+    ],
+    " characters for the waiting reason."
+  ],
+  "c9829fcf904b8ec7": [
+    "Add at most ",
+    [
+      "_gt_1"
+    ],
+    " suggested replies."
+  ],
+  "650a562f3d38cd1c": [
+    "Keep each suggested reply to at most ",
+    [
+      "_gt_1"
+    ],
+    " characters."
+  ],
   "516ffa09c2f64283": "Focused",
   "0813e9142f0486a6": "Handoff history",
   "1028b7ad22caa9ea": "Loading items…",
@@ -27919,297 +28731,519 @@
   "4238a72ce6b1aa33": "Assign to",
   "a607fcc7fb9f6cec": "Note (optional)",
   "331f4a68a3e65e2c": "Handing off updates the assignee and status. Waiting items resume when handed to a bot.",
-  "17b3f108fb3ccd2b": "Planned",
-  "81211df345e37b30": "In progress",
-  "a8c3aca9c41f4ecd": "Needs you",
-  "88ca9e6b9b36bfc1": "Done",
-  "1f34b5b4173c770a": "Closed",
-  "e8d64cb8c3db5540": "Bot",
-  "c5094070a73d7bcb": "You",
-  "343d75e9f9a34a94": "Manual",
-  "3c13e4ac5804f443": "Automation",
-  "8871619def3cf633": "Mention",
-  "32f31c2cd9cf435a": "Handoff",
-  "a146b5e80d24eff3": "Queued",
-  "5e118165e7355bd8": "Running",
-  "73b01abb2ee965ff": "Needs you",
-  "6b47bd1ea33b3621": "Waiting",
-  "a7dcee384dcc411a": "Succeeded",
-  "57c97ebbb083de41": "Failed",
-  "b3b25a4beffe88cc": "Skipped",
-  "949d4f1835ab7593": "Cancelled",
-  "a9df68bc030e36fa": "Never run",
-  "8280293f02ba899b": "Running",
-  "785945eb62cf4739": "Succeeded",
-  "81cea111a58206de": "Failed",
-  "499a988b89f1782d": "Skipped",
-  "a5121c372cc0dcc6": "Look around",
-  "00f58bcc2dfeb180": "Memory upkeep",
-  "acea5ac78bf5e56a": "Active",
-  "6a965984298d158f": "Active",
-  "f5dc995aa1698062": "Planned",
-  "81afc538df46559d": "Closed",
-  "92ad3a8c11b5586e": "All",
-  "61cc4784f7892ca2": "Decisions",
-  "b83dd9315cf20096": "Memory & soul",
-  "c10e4cda5cf70a34": "Handoffs",
-  "9aed184998590b76": "Bot",
-  "4da5699362ee0594": "Upkeep",
-  "bf03faf7e8e4490a": "You",
-  "3e56ed359a86bc52": "Import",
-  "97c081c2cf30925f": "Template",
-  "4b611fa5e46eb127": "Delivered",
-  "3891ca5fdc212314": "Queued",
-  "c22950840f160e80": "Failed",
-  "abcc8f99697cb425": "Home · {name}",
-  "14e4de3edbd3a7e1": "This item is no longer available.",
-  "7b805e6dc90480d4": "Loading item…",
-  "d01f1f42a8a0ec91": "Back to Home",
-  "8c6d73607c7b972f": "Reply in your own words…",
-  "12874b539f5fb5bd": "Send a follow-up to this item…",
-  "86d7ace9253fb9e4": "Queued → {target}",
-  "6f0fbc2dac6baf1b": "Handoff queued for {name} once the active run finishes.",
-  "e5167391890c18fa": "Worker · Diff",
-  "00fcdba5017ad845": "Source thread",
-  "bcc9a4b1c42d2680": "Start",
-  "0e14df0ec2156e1a": "Hand off to user",
-  "fc36a58dfd63c2c6": "Hand off to bot",
-  "1a4a5fda846d1a5e": "Hand off to {name}",
-  "67abefbce68fe085": "Activity & decisions",
-  "e0388bc957b0b12d": "Needs your response",
-  "16c7399e366bb4fa": "Reply",
-  "71cf885f9cbe94d8": "Reply to item",
-  "bb081b4501ebd5a7": "Send",
-  "cbfab84097a2d2dc": "Worker",
-  "9899cd5150df11e9": "No active items right now.",
-  "548f9db69b69ff04": "Adding…",
-  "e32e18f774f16428": "Add item",
-  "702152d796e8dad5": "Hide agents",
-  "64941ec5a85b72c9": "Change agent",
-  "4679e9c470765171": "While busy",
-  "75f1e502719f8c25": "New messages wait for the current turn to finish, or steer into the running turn.",
-  "e468ef5966d29029": "No scheduled tasks belong to this bot yet.",
-  "eabd188d487d0a95": "Run history",
-  "9997a68e800c6b1f": "Active work",
-  "8c5842e2caee1b92": "{count} in progress",
-  "e197c4963bacc746": "{count} running",
-  "a949f25dddfecc40": "Worker thread",
-  "4bba3c14af0044b9": "Decisions & memory log",
-  "4ee4416ec2c5b4f8": "Timeline of approvals, replies, memory and soul updates, and handoffs.",
-  "9ceb0f47db51f65a": "Prompt: {prompt}",
-  "3dbba78dedfc4d6d": "MEMORY.md · Revision #{revision}",
-  "c60d839516130f06": "SOUL.md · Revision #{revision}",
-  "070bc18cdeda8c84": "{from} → {to}",
+  "13097397aaaa0455": "Planned",
+  "d2341b3bde3cbac9": "In progress",
+  "1bb932baceb36df3": "Needs you",
+  "e1b43281bdb379bc": "Done",
+  "e7ac0764bafbd40b": "Closed",
+  "34825e50cadc2391": "Bot",
+  "18530471e46e8428": "You",
+  "7a47529aa520d136": "Manual",
+  "5a8b36ff3454a866": "Automation",
+  "35fdeb37d8420190": "Mention",
+  "eae5f82c13e912c9": "Handoff",
+  "683d74cef8b77127": "Queued",
+  "3a1dd61d4cf04a3f": "Running",
+  "28a2af59e5ca2500": "Needs you",
+  "3638cd126e03e3ee": "Waiting",
+  "8a0119589e9c6416": "Succeeded",
+  "792c9d4a020ac46f": "Failed",
+  "9beb2b9c5abd2761": "Skipped",
+  "dcc2bdfe185740f8": "Cancelled",
+  "7ab5c753f514791b": "Never run",
+  "5374b1aaca3c3ad5": "Running",
+  "94cd7d8b0c9c4e26": "Succeeded",
+  "3808c508ecf16bc5": "Failed",
+  "49ee0b750459387e": "Skipped",
+  "0e755f01917e8325": "Look around",
+  "e66ff0030d37b5e4": "Memory upkeep",
+  "1e8d06e8c9d77a8b": "Active",
+  "36a00206f03fcf4f": "Active",
+  "95f480675cbe7668": "Planned",
+  "465bddd8fc1cdeff": "Closed",
+  "ab96a822c5ebc0f0": "All",
+  "50d555cbf425ba5e": "Decisions",
+  "d6d1d8d674fe2c55": "Memory & soul",
+  "f005e5877a2a7104": "Handoffs",
+  "b52ddb61b1e8c0ab": "Bot",
+  "fc6a0d3c059d82ea": "Upkeep",
+  "8e3c9cb1d54d2dcc": "You",
+  "a72cdf51f1744340": "Import",
+  "b9fb8c14d6cc7ef4": "Template",
+  "ef831e21e582f17f": "Delivered",
+  "263f7c201ca6d00a": "Queued",
+  "c8746b3edf35d9f4": "Failed",
+  "c3affa1bd1dc08c5": [
+    "Home · ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "15cacd37390e40c6": "This item is no longer available.",
+  "425d798a391cc8d2": "Loading item…",
+  "16e8205b7aa755f4": "Back to Home",
+  "6c093bf4fa7d6b87": "Reply in your own words…",
+  "ddc4416b61754a81": "Send a follow-up to this item…",
+  "11e89fa47c9a9da4": [
+    "Queued → ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "6778aaabd4e78938": [
+    "Handoff queued for ",
+    [
+      "_gt_1"
+    ],
+    " once the active run finishes."
+  ],
+  "96c9980d4633d503": "Worker · Diff",
+  "06833c1a3d034eac": "Source thread",
+  "b72e8f72cbb9e9b3": "Start",
+  "ef93ed301cab9e5b": "Hand off to user",
+  "84652c86bdb995d3": "Hand off to bot",
+  "1a12bae732133eb5": [
+    "Hand off to ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "2c504d0a5414c1a8": "Activity & decisions",
+  "e3cdfdfa20abdd93": "Needs your response",
+  "9a726dafca1759f6": "Reply",
+  "c6cb04676029ee5b": "Reply to item",
+  "b725d5af5e6ac805": "Worker",
+  "6168983d9aaedaeb": "No active items right now.",
+  "c18dce2d67661902": "Add item",
+  "da7a9faf11288a2b": "Hide agents",
+  "21d1814dae311392": "Change agent",
+  "8fa6a8be0a5ed96e": "While busy",
+  "25144d5e4f35ca97": "New messages wait for the current turn to finish, or steer into the running turn.",
+  "1787d03d1be89016": "No scheduled tasks belong to this bot yet.",
+  "dd8ad7131ca34290": "Run history",
+  "6a3cc10368d86ce0": "Active work",
+  "98725ed66a863465": [
+    [
+      "_gt_1"
+    ],
+    " in progress"
+  ],
+  "27772aaeb1adf8a4": [
+    [
+      "_gt_1"
+    ],
+    " running"
+  ],
+  "bad1a3ceba8f76d1": "Worker thread",
+  "d77672ad13173121": "Decisions & memory log",
+  "997b261325c09620": "Timeline of approvals, replies, memory and soul updates, and handoffs.",
+  "6d8024b5a32cbc2b": [
+    "Prompt: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "41204dffc7238bcb": [
+    "MEMORY.md · Revision #",
+    [
+      "_gt_1"
+    ]
+  ],
+  "255a806c9e75aef4": [
+    "SOUL.md · Revision #",
+    [
+      "_gt_1"
+    ]
+  ],
+  "6cb4a9b0d5ed455b": [
+    [
+      "_gt_1"
+    ],
+    " → ",
+    [
+      "_gt_2"
+    ]
+  ],
   "bd71ce11dca19647": "No available models.",
   "be34fd580b388bc6": "Loading runs…",
   "538af1f1ce001a29": "No runs recorded yet.",
   "9ed792fb64e9cf0b": "Loading log…",
   "69eddd1ca0dc2751": "No recorded decisions, memory updates, or handoffs yet.",
-  "c6ecee717dfa118b": "Su",
-  "47ef4ce689384c76": "Mo",
-  "05b6ad57ddc9cf50": "Tu",
-  "8c0815761bf5b061": "We",
-  "cf2974e9fbb75853": "Th",
-  "aa92b88e3adcf48a": "Fr",
-  "43fe8ba8a74537d9": "Sa",
-  "94db3e945c7e5bbf": "This automation is turned off.",
-  "e31d9df75f9bac8e": "The bot is busy with another run. Try again when it finishes.",
-  "a0de52eeaad8d467": "The bot's tool policy does not allow this automation.",
-  "dda1c452b9241696": "Bots are disabled in Settings.",
-  "3d5eebea30b375c3": "No new conversations since the last upkeep run.",
-  "3065e2191716f80e": "New conversations need a memory proposal. Review the proposal below.",
-  "25e570b0a7798658": "This automation is not due yet.",
-  "098a279df8b8fbb5": "Off",
-  "9caaaa14c63af7b3": "Daily",
-  "604dc0a6d08b3f44": "Weekly",
-  "88b2890384356140": "New",
-  "fa7a5ab9a702dd2a": "Dismissed",
-  "3710ebe3c955a001": "Converted",
-  "6c5f80b566ff2b92": "All",
-  "c4fa4b01d4efb329": "Create item",
-  "482c9959318ce52f": "Start thread",
-  "3b1af000ec10f4b4": "Review",
-  "2b596f49b7a88b9a": "No action",
-  "0f9453b485d284d3": "User",
-  "54864e84ced465cd": "Look around",
-  "d085a7c66de6dc7f": "Model",
-  "539938bfa45bd6bc": "Thread",
-  "1c8c195df744f959": "Item",
-  "cfa74a092762df71": "Project",
-  "21f971681115aaa3": "Pull request",
-  "cd0bc06e5e8624a2": "Issue",
-  "e6bfa7218c2d63f4": "Note",
-  "74cac516255068e4": "Look around",
-  "6b382089b4cc2658": "Memory upkeep",
-  "46d1fad057ca1042": "Skills",
-  "291d0308039fa6b2": "Items",
-  "b1d9ac6bea554f11": "Messaging",
-  "06260101b6c5424b": "Templates",
-  "9ad2019eecff0383": "Suggestions",
-  "0016a0240cd75909": "Threads",
-  "9a3fef939011637f": "Tool policy",
-  "c061bfe44005797e": "Inherit",
-  "a7ee6f1fc11ca75d": "Override",
-  "5e2236ccf9b5ffba": "Day",
-  "94c00ff3d1c9116e": "Look around",
-  "e3a6d3d8c2099162": "Scan recent items, runs, and threads for suggestions. This runs read-only.",
-  "06f0607eef6818c5": "Running…",
-  "9927d2de9b477de1": "Look around settings saved.",
-  "64a592b5f4172d32": "Last run {time}",
-  "fbc1d548c8a2c0d4": "{count, plural, one {{count} suggestion} other {{count} suggestions}}",
-  "6e477bb41bd2e75d": "Next run {time}",
-  "56d0800f14eff34b": "Read-only enforced by {by}",
-  "41b3c432b7d360a9": "No new suggestions.",
-  "1b30cc8b05516591": "{count, plural, one {{count} suggestion created.} other {{count} suggestions created.}}",
-  "c884c176a8a83c33": "Run automatically during active hours.",
-  "5359b8d82b24ec69": "Start hour",
-  "2bf23852a009468f": "End hour",
-  "732f030a4b4c2638": "Every",
-  "76aa78862c108a10": "{count} hours",
-  "baeff1588f27d90d": "Pick at least one weekday.",
-  "7e8ea6422a388307": "End time must be at or after the start time.",
-  "b9ed04bd589e63f1": "Pick a valid hour.",
-  "8e7edfeb64cf6fd0": "Pick an interval between 1 and 12 hours.",
-  "d89e40d4f648d64a": "Pick valid weekdays.",
-  "3a653bcd820ea704": "Pick a valid frequency.",
-  "1fd8be0b5d0f3341": "Suggestion dismissed.",
-  "23096a6364e1c657": "Dismiss \"{title}\"?",
-  "ae4b158cabd7e1f8": "Dismissed suggestions stay in history but leave the new list.",
-  "c71dfd8692cfe440": "Look around skipped.",
-  "01d115ca1d7d9bf5": "Look around started.",
-  "460288eb454f86b3": "Suggestions",
-  "98aebe9d917ab120": "Follow-up ideas from look around or the bot. Convert one into an item or thread.",
-  "6507bc72d17c7c57": "Looking around…",
-  "a039fb8d5126f46f": "New suggestion",
-  "30226feb43b5f0a1": "No suggestions yet. Run look around or add one.",
-  "ff279733a93fb758": "No suggestions in this status.",
-  "5c4743d83054c524": "Created {time}",
-  "962ee5de1ac4261c": "Suggested action:",
-  "c2c20cabb7f304e9": "Open evidence thread",
-  "09a84ae486c5671b": "Convert",
-  "9377c9470bc64da0": "Open converted thread",
-  "d83970f7ae51491c": "Converted {time}",
-  "93604a3a985793d2": "Dismissed {time}",
-  "04370faf3fe9baa5": "Suggestion converted",
-  "7f46c980caf91329": "Created item: {title}",
-  "317ac4cbd0379e5e": "Started a new thread.",
-  "42e6bbd043363458": "The title is too long.",
-  "63ebd5623c382415": "The summary is too long.",
-  "de9980ae731d7492": "Add a suggested action.",
-  "946b5560cd3ffc23": "The suggested action is too long.",
-  "8b3b8e7c1576a45a": "Add at most 20 evidence entries.",
-  "11f9383d09747cd6": "Add a label to each evidence entry.",
-  "cbfa5f7e419d00fd": "An evidence label is too long.",
-  "103f70a7a392dcf3": "An evidence URL is too long.",
-  "e9910676704bd0af": "Check the suggestion fields.",
-  "e2d7d9a8bc77245e": "Suggestion created.",
-  "b18f36c2f39bec9f": "Suggestion updated.",
-  "627e923ad79e4404": "Edit suggestion",
-  "229f764e1891d47c": "Suggestion title",
-  "8074aaf129ee906c": "e.g. Investigate failing checks",
-  "7647e839ec91f019": "Suggestion summary",
-  "a64bac814bb16522": "Why does this matter?",
-  "7b7e49bcc9f6c257": "Suggested action",
-  "626e7028fa198305": "What should happen next?",
-  "7fae105ec76732a0": "Add evidence",
-  "12379749960c028e": "Evidence label",
-  "691c0b60e0c4b574": "Label",
-  "ed973fa9f48b3c9c": "Evidence URL",
-  "6d8c6adb576af39e": "URL (optional)",
-  "00a526f0f2a9b939": "Create suggestion",
-  "80da45999ee4822b": "Save suggestion",
-  "2cd434f500618685": "The body is too long.",
-  "4ba795a156f16b14": "Check the conversion fields.",
-  "fd9835390db5a20c": "Convert suggestion",
-  "6e073b34868506db": "Item",
-  "060252196f16b26e": "Item body",
-  "58c3ebd79c5f69df": "Converting…",
-  "145af66afe8d97a8": "Convert to item",
-  "ce45e66948393980": "Convert to thread",
-  "f4f924e4d7d348ad": "memory.md changed since you loaded it. Reload the latest memory before applying again.",
-  "39606b1bc6bdfa31": "Apply this memory proposal?",
-  "21e977d504eb84a8": "memory.md will be rewritten and soul.md will not change.",
-  "76d6ea1ff8af2d39": "Apply proposal",
-  "3b41f191b32e306c": "Undo the last memory upkeep?",
-  "566ecf12be153010": "memory.md will be restored from the previous revision.",
-  "8cdb90ce112d684f": "Undo last upkeep",
-  "c342401245c6c241": "Memory upkeep",
-  "18e7487e68cb3179": "Periodically tidy memory.md from recent conversations. soul.md is never changed.",
-  "7c3cca288a82c82d": "Run check",
-  "5a163340517abe66": "Memory upkeep settings saved.",
-  "1d4f0672c651d582": "Last applied revision {revision}",
-  "e7e2b2a744933e32": "A memory proposal is needed.",
-  "eb462ae417d3d96e": "No new conversations to summarize.",
-  "02348512ea95f0b4": "Memory proposal applied.",
-  "73aeeeb87ee76604": "No changes were applied.",
-  "83fbf49aaa3a7118": "Memory proposal",
-  "9c41b14b2a9f601b": "Current memory is revision {revision}.",
-  "1e0776e805d6f2eb": "Loading current memory…",
-  "31ff3c3a81585ea8": "Use current memory",
-  "67c12a4984af0770": "Proposed memory.md",
-  "585de8aced4c4c8d": "Paste or write the proposed memory.md content…",
-  "746155964655dc97": "The memory proposal cannot be empty.",
-  "996cdff8c888d524": "The memory proposal exceeds {limit} characters.",
-  "3f5db6d8ea86aeb5": "The memory proposal contains unsupported characters.",
-  "d5161033ace44d3e": "Undoing…",
-  "bd6f6ad30343a414": "Applying…",
-  "f9795efe556146ba": "Memory updated to revision {revision}.",
-  "c7271e3b222d5b51": "Memory restored",
-  "2847a06e44daa49a": "Restored revision {from} as revision {to}.",
-  "7810b950aa5641a5": "Reload memory",
-  "a88f56a33ee3ac00": "Memory revision history",
-  "5f4bea355d230d22": "Revision {revision}",
-  "94f0b20b3958fbce": "User",
-  "2238aef17f77b241": "Agent",
-  "713831752c43f94d": "Memory upkeep is off.",
-  "3fc18a8758e9a32d": "Runs daily at {time}.",
-  "1bb374ec529bb7fd": "Runs every {weekday} at {time}.",
-  "d89ad31bf0aebe92": "Hour",
-  "9d33569ad565f3ce": "Skill deleted.",
-  "11e722daab39512b": "Delete skill \"{name}\"?",
-  "c313b8012973bd81": "Markdown skills this bot can load into its context.",
-  "95094ea549f653ea": "Skills revision {revision}",
-  "8a98398878132403": "Loading skills…",
-  "27db8f006992b8d5": "New skill",
-  "869fada8c330c92b": "{bytes} B",
-  "004648543aff2ad9": "Skill saved.",
-  "93147043a8619b64": "Edit skill",
-  "720dc097407618ea": "Add a skill name.",
-  "521a3c760227a4fa": "The skill name is too long.",
-  "c3957d486cdafca4": "Use letters, numbers, dots, underscores, or dashes for the skill name.",
-  "c7296b879449b616": "A skill with this name already exists.",
-  "d6d9734bb70d785c": "The skill content exceeds the character limit.",
-  "3042a7494c0157d6": "The skill content exceeds the byte limit.",
-  "3a6cfb93116f7883": "The skill content contains unsupported characters.",
-  "2cb4642422c935c3": "Skill name",
-  "04009945ca0d74ca": "e.g. review-checklist",
-  "f61859a6230bcec2": "Skill content",
-  "7a8471dc437bc0db": "Markdown instructions with optional YAML frontmatter",
-  "820611b8b5b46633": "Use up to {count} characters in the skill name.",
-  "4aa0a306da5b633f": "Save skill",
-  "1fdb38ad3afa1997": "Create skill",
-  "85f7e2aec4bb0500": "Tool policy",
-  "998655594e36266f": "Limits which T3 built-in MCP tools and capabilities this bot may use. Provider-native shell or file tools follow the bot's runtime permissions.",
-  "7ebf9b845b677e12": "Tool policy saved.",
-  "baac71b9ea1505ec": "Block write actions for bot tools.",
-  "c8e834f17fb0baa2": "All capabilities",
-  "c95d90bfb79071bc": "Selected capabilities",
-  "f985acc9b09448e2": "Allowed tools",
-  "de345e8904e30c4c": "One tool name per line",
-  "e32e11060370dd46": "Allowed MCP servers",
-  "dd3ba3bc3b89834e": "One server name per line",
-  "779a71d5f5908af5": "Allowed:",
-  "f86d1b3defd75cea": "None",
-  "061f805cc0199d7d": "Denied:",
-  "ade620c8f4060eca": "Allowed tools:",
-  "8ab8e8f91637c6ed": "Allowed MCP servers:",
-  "79e949755a7086f3": "A capability cannot be both allowed and denied.",
-  "750b62d2f8474a80": "An override policy must allow at least one capability or all capabilities.",
-  "97982499d5117bdd": "Add at most 200 allowed tools.",
-  "9c726380c1666634": "A tool name is too long.",
-  "01a83cc5a7a2d205": "Add at most 50 allowed MCP servers.",
-  "1fbb3fb38c794488": "An MCP server name is too long.",
-  "634b98e8ed9ca1ca": "Save policy",
+  "b7ea7dfbb8ca647c": "Su",
+  "eaa3e59bdbab5a0c": "Mo",
+  "e18b319fd0e2ab91": "Tu",
+  "83474bc01c31f7d2": "We",
+  "4998003903fcb08c": "Th",
+  "a362363cc4ed0814": "Fr",
+  "3f459a0b99bccb51": "Sa",
+  "da352e2cfbab81ee": "This automation is turned off.",
+  "69c772d8aa637797": "The bot is busy with another run. Try again when it finishes.",
+  "bfcf5538bf68350c": "The bot's tool policy does not allow this automation.",
+  "328d8fbdceed615f": "Bots are disabled in Settings.",
+  "9f153c3724b11b00": "No new conversations since the last upkeep run.",
+  "0afc9e83568d076d": "New conversations need a memory proposal. Review the proposal below.",
+  "6b1701fa583f6af5": "This automation is not due yet.",
+  "46a2c07c248649db": "Off",
+  "fdd8ce4c828c7229": "Daily",
+  "7c3111bba1b187b7": "Weekly",
+  "c31ca8f7a596fefd": "New",
+  "3878103044fe33a9": "Dismissed",
+  "5501bb31db0e5ca2": "Converted",
+  "685dfbf0a8ef97f9": "All",
+  "9ee8baddda09df1f": "Create item",
+  "837336f633793ca7": "Start thread",
+  "640dcd622991a608": "Review",
+  "64da9f5b76631b24": "No action",
+  "80ec87ee19efdbb3": "User",
+  "1954ae9f0b70afe0": "Look around",
+  "48952b65ac104280": "Model",
+  "e50e81598ed6525c": "Thread",
+  "9f7f50c2cef234e9": "Item",
+  "627202ddb38f069b": "Project",
+  "6d54745e4fd7e978": "Pull request",
+  "2bc8681ce9fb1a42": "Issue",
+  "079962ca8c86b218": "Note",
+  "4cba65b428bbb99f": "Look around",
+  "4693e97d7270990c": "Memory upkeep",
+  "8f082f717d47b6d4": "Skills",
+  "09df76d1843a486e": "Items",
+  "acf8331658253502": "Messaging",
+  "8d4be13351451f50": "Templates",
+  "e9d1b6660fda373c": "Suggestions",
+  "e6ffeb74db981b62": "Threads",
+  "efe3643c87a8a4f9": "Tool policy",
+  "8d74634502160391": "Inherit",
+  "fd2caa2a7dc519c3": "Override",
+  "1a0bf0162853daed": "Day",
+  "67a24e75a7ae44d3": [
+    "Decrease ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "989c365f44e00a50": [
+    "Increase ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "57d579f41159af8f": "Look around",
+  "aa51702d9fc4d9b8": "Scan recent items, runs, and threads for suggestions. This runs read-only.",
+  "c7833cf9956f8ca1": "Running…",
+  "aca02ccdc37d98ac": "Look around settings saved.",
+  "de7a138230d6791f": [
+    "Last run ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "0fa43b2b4fbf7b7a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " suggestion"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " suggestions"
+        ]
+      }
+    ]
+  ],
+  "ceee1a51054bfc8f": [
+    "Next run ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "2f5ff57b587d86d1": [
+    "Read-only enforced by ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "c028d94d06484ed6": "No new suggestions.",
+  "f6cf96c08d189389": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " suggestion created."
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " suggestions created."
+        ]
+      }
+    ]
+  ],
+  "3f55a95d6b887584": "Run automatically during active hours.",
+  "907b7ef16a097762": "Start hour",
+  "d5794e0e8ae56f96": "End hour",
+  "35770001fb335daf": "Every",
+  "ecfbc33da3c626c8": [
+    [
+      "_gt_1"
+    ],
+    " hours"
+  ],
+  "29b56193c028e3e3": "Suggestion dismissed.",
+  "986440ba84319984": [
+    "Dismiss \"",
+    [
+      "_gt_1"
+    ],
+    "\"?"
+  ],
+  "01013d86ec4ad259": "Dismissed suggestions stay in history but leave the new list.",
+  "b49593c2ff85f92e": "Look around skipped.",
+  "0d177c5a6670b837": "Look around started.",
+  "c3d067503b300cdb": "Suggestions",
+  "703bcf30f70ca94d": "Follow-up ideas from look around or the bot. Convert one into an item or thread.",
+  "45463a531895ccc0": "Looking around…",
+  "64d5a984c8d94ace": "New suggestion",
+  "4e9433793f83dbc8": "No suggestions yet. Run look around or add one.",
+  "84a87d323f859868": "No suggestions in this status.",
+  "f3a70cfe8960aec1": [
+    "Created ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "93cb94aff0618a48": "Suggested action:",
+  "926ac1c0e4db9c84": "Open evidence thread",
+  "1a5348c34ec4ab54": "Convert",
+  "beef3072bc6c8107": "Open converted thread",
+  "30140614ca0e3beb": [
+    "Converted ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "1fff5439fa26b604": [
+    "Dismissed ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "fb3a51f2ad9ff0fd": "Suggestion converted",
+  "dbb22dbca8483261": [
+    "Created item: ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "3df04757db249af4": "Started a new thread.",
+  "8d86aabd0493bfdb": "Check the suggestion fields.",
+  "8f404d631b37a4ba": "Suggestion created.",
+  "36175f98ca94b06f": "Suggestion updated.",
+  "04856ee3eba322bc": "Edit suggestion",
+  "65a00c22dd00c2e5": "Suggestion title",
+  "8f805ad877a58911": "e.g. Investigate failing checks",
+  "acbb569baa8d8cce": "Suggestion summary",
+  "8db4c85745b04422": "Why does this matter?",
+  "4fba62a03e7a8b3c": "Suggested action",
+  "1b881a20b9d06bf1": "What should happen next?",
+  "fc41a06995c4c5d4": "Add evidence",
+  "c79de29d53e7ff27": "Evidence label",
+  "07a05457b24abbfa": "Evidence URL",
+  "2e37500e64b5dfac": "URL (optional)",
+  "6a6f3ba4c0d2996e": "Create suggestion",
+  "7e7f2008b01b8a5e": "Save suggestion",
+  "909178cb6ba2650e": "Check the conversion fields.",
+  "9b057aa7dd68ec41": "Convert suggestion",
+  "d5a50c0c7939b579": "Item",
+  "8a74e305ae3a7888": "Item body",
+  "48be334d8e0a19a3": "Converting…",
+  "980e7cb8b207c3f3": "Convert to item",
+  "4df87fdab63d2c86": "Convert to thread",
+  "273b13520d108b2c": "memory.md changed since you loaded it. Reload the latest memory before applying again.",
+  "24e1353b063be929": "Apply this memory proposal?",
+  "ce9797e7c6c2f6d6": "memory.md will be rewritten and soul.md will not change.",
+  "ba5d254d1093f6a8": "Apply proposal",
+  "270bf7c78f0cb8fe": "Undo the last memory upkeep?",
+  "969733bce7de009e": "memory.md will be restored from the previous revision.",
+  "dd9989eb9167174d": "Undo last upkeep",
+  "5246eaa5307e163a": "Memory upkeep",
+  "04478d470199f573": "Periodically tidy memory.md from recent conversations. soul.md is never changed.",
+  "ec087463e4c74c6c": "Run check",
+  "b536c5bc6fe684d2": "Memory upkeep settings saved.",
+  "56f405f3fb54cb54": [
+    "Last applied revision ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "a50a928077d3fe17": "A memory proposal is needed.",
+  "d5d2fc51504b4f59": "No new conversations to summarize.",
+  "f07b799e127f0767": "Memory proposal applied.",
+  "195b4e56a946b590": "No changes were applied.",
+  "fd875e1439dc8d9f": "Memory proposal",
+  "d2934d4cc804c107": [
+    "Current memory is revision ",
+    [
+      "_gt_1"
+    ],
+    "."
+  ],
+  "626b008e8f442fdc": "Loading current memory…",
+  "4b17911f377440a9": "Use current memory",
+  "33577a119134924e": "Proposed memory.md",
+  "5108f76f5fad9717": "Paste or write the proposed memory.md content…",
+  "7962a45837d7c72a": "Undoing…",
+  "553b6ca4dea977db": "Applying…",
+  "ef72d9467f12d402": [
+    "Memory updated to revision ",
+    [
+      "_gt_1"
+    ],
+    "."
+  ],
+  "61adcc55a3fece0c": "Memory restored",
+  "ac935869abbd0617": [
+    "Restored revision ",
+    [
+      "_gt_1"
+    ],
+    " as revision ",
+    [
+      "_gt_2"
+    ],
+    "."
+  ],
+  "09b9217b4ec8fd4b": "Reload memory",
+  "0062e6aef255505b": "Memory revision history",
+  "2d47b3beb3d79c22": [
+    "Revision ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "0285c60dcf77d205": "User",
+  "32aee2aa6435ea63": "Agent",
+  "c6fea7764e219173": "Memory upkeep is off.",
+  "124dff74ee1a06e1": [
+    "Runs daily at ",
+    [
+      "_gt_1"
+    ],
+    "."
+  ],
+  "dae53727d433f08c": [
+    "Runs every ",
+    [
+      "_gt_1"
+    ],
+    " at ",
+    [
+      "_gt_2"
+    ],
+    "."
+  ],
+  "867635f7b1a0258b": "Hour",
+  "f0a09a44724c924d": "Skill deleted.",
+  "e65fa7637adba598": [
+    "Delete skill \"",
+    [
+      "_gt_1"
+    ],
+    "\"?"
+  ],
+  "d6ce53ecadd68617": "Markdown skills this bot can load into its context.",
+  "f334fb471808f2e6": [
+    "Skills revision ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "e59856a251390a12": "Loading skills…",
+  "1c3502410de7989a": "New skill",
+  "233cee96377a80a3": [
+    [
+      "_gt_1"
+    ],
+    " B"
+  ],
+  "f8c9256da61830b0": "Skill saved.",
+  "95a5266a2f8278d2": "Edit skill",
+  "9caed881c8b20a6f": "Skill name",
+  "a209c1abf7376418": "e.g. review-checklist",
+  "03c50a5be9511336": "Skill content",
+  "61f9d503b7875185": "Markdown instructions with optional YAML frontmatter",
+  "db0525be59ec5ed4": [
+    "Use up to ",
+    [
+      "_gt_1"
+    ],
+    " characters in the skill name."
+  ],
+  "c8fcce8132f6bac4": "Save skill",
+  "d1b3eb8864c7054e": "Create skill",
+  "ce72c4b488071b5b": "Tool policy",
+  "83b1156f9a0d6b40": "Limits which T3 built-in MCP tools and capabilities this bot may use. Provider-native shell or file tools follow the bot's runtime permissions.",
+  "da04cfa5c49c3b0d": "Tool policy saved.",
+  "d87be150ee547cb0": "Block write actions for bot tools.",
+  "359edf7630a1636f": "All capabilities",
+  "af732b40d02a4c61": "Selected capabilities",
+  "551ab057879cb102": "Allowed tools",
+  "a45208e2e4e5ed64": "One tool name per line",
+  "eac465b7a3785fcf": "Allowed MCP servers",
+  "ccaabac7381d30e9": "One server name per line",
+  "376098d937a2cc55": "Allowed:",
+  "fb3f717ae530e2b5": "Denied:",
+  "dffa13a43338dd0d": "Allowed tools:",
+  "db7d4681a630934e": "Allowed MCP servers:",
+  "93256e7082ebbed8": "Save policy",
+  "04a4651274d2d11d": "Pick at least one weekday.",
+  "826f102b6813aad3": "End time must be at or after the start time.",
+  "bb11297bd3ef3d01": "Pick a valid hour.",
+  "0c3682d402261383": "Pick an interval between 1 and 12 hours.",
+  "c08bdb13020da075": "Pick valid weekdays.",
+  "0d295af206f06968": "Pick a valid frequency.",
+  "9499c6268ae11431": "The title is too long.",
+  "ae21ffc000bf636a": "The summary is too long.",
+  "fcd88a74fd00865b": "Add a suggested action.",
+  "f57c7485bcb1ceee": "The suggested action is too long.",
+  "3b93b48a49b22c32": "Add at most 20 evidence entries.",
+  "c2346a3cfdba460b": "Add a label to each evidence entry.",
+  "3c6781139e2441f2": "An evidence label is too long.",
+  "59ab40b6288ae0b4": "An evidence URL is too long.",
+  "33ee7556e23614d4": "The body is too long.",
+  "7da21a33fc582749": "The memory proposal cannot be empty.",
+  "adf69f9e94d3473a": [
+    "The memory proposal exceeds ",
+    [
+      "_gt_1"
+    ],
+    " characters."
+  ],
+  "e8dfa71a47db2066": "The memory proposal contains unsupported characters.",
+  "640541520e5a0e9b": "Add a skill name.",
+  "f00e3939d8a4e994": "The skill name is too long.",
+  "ab615ab02eee331f": "Use letters, numbers, dots, underscores, or dashes for the skill name.",
+  "fb28cfbebfc02826": "A skill with this name already exists.",
+  "2d3620d80374a15d": "The skill content exceeds the character limit.",
+  "635edb2a9722a7da": "The skill content exceeds the byte limit.",
+  "378f2de65d5c2c57": "The skill content contains unsupported characters.",
+  "96626efa0a1020c8": "A capability cannot be both allowed and denied.",
+  "0d61be382782b793": "An override policy must allow at least one capability or all capabilities.",
+  "77f81479f4e25f04": "Add at most 200 allowed tools.",
+  "2538ed368c9bb6d4": "A tool name is too long.",
+  "7c61c78bfd458a9e": "Add at most 50 allowed MCP servers.",
+  "dd466ad9565e420d": "An MCP server name is too long.",
   "5378e99205d9d520": "Loading look around…",
   "ff31b8b586635648": "Active days",
   "fd6c1a805f8616a4": "You don't have permission to change look around settings.",
@@ -28246,78 +29280,45 @@
   "c491dea1d7238178": "Enforced by T3",
   "7a695ad188bda19b": "Depends on provider sandbox",
   "f45a23c01488ef56": "You don't have permission to change the tool policy.",
-  "b011e78bc0380cdd": "Orca",
-  "eb0277b8f533a87d": "OpenClaw",
-  "663b40ab2c33123b": "Hermes",
-  "20d23e09574825a3": "Generic",
-  "9ccc3fecb25e3c9d": "Unknown",
-  "11a6e5ad6ffc6e86": "Soul",
-  "7a34f2a1176c990c": "Memory",
-  "ec5ba69b6662e977": "Skill",
-  "45307d3f7ed93e54": "Add",
-  "cb8bdfe01e4c7f4a": "Update",
-  "765af822725153b9": "Unchanged",
-  "2a21925137e3ec5f": "Conflict",
-  "ff5712759cfbbcc1": "Review",
-  "3963fd33b4e9a79b": "Release",
-  "65f840dedb1b109f": "Triage",
-  "0894d7d840e77699": "Development",
-  "7cdaa883aedb4675": "Maintenance",
-  "3ae30a5d6e78e9cb": "Credentials skipped",
-  "f06aea267032b054": "Symlink skipped",
-  "5a784e23c895ac7d": "Not a file",
-  "98733666923599c2": "File too large",
-  "549d0c7e7f395393": "Skill limit reached",
-  "63f8fa4cb62a9922": "Unsupported file type",
-  "f56d96d272d19f4c": "Invalid skill name",
-  "d387f3d8552a767b": "Invalid content",
-  "5d3b48f87fc18a25": "Invalid skill",
-  "045a0b0c130b17bb": "No supported skill file",
-  "411512fd2a74bb95": "Ambiguous skill folder",
-  "c72c380a90d7b9f4": "Too large for bot home",
-  "1a74e5e44230408b": "Skill file too large",
-  "692ab6310c81b85f": "Choose a model",
-  "523b3fd13f7cfa9b": "Select a template.",
-  "8950cd42b18423ee": "Select a home project.",
-  "25f55c0a9d62467c": "Select a model.",
-  "0e929f7b876bfcab": "Check the template, name, home project, and model.",
-  "8cbd6854fc18ea5d": "Unavailable environment",
-  "0a6fb7dfc1925511": "Home project",
-  "313bf49c687d15c4": "Template name",
-  "a440aa3397fbf112": "e.g. local-dev-maintainer",
-  "97764c69ad6aeb4d": "Emoji or image URL",
-  "81c1821a798da1fe": "Templates",
-  "205c3f19b53e12f5": "v{version}",
-  "eba00638c6719508": "Selected",
-  "bf0f37f53a4e2d62": "Preview",
-  "04b1b34311fa563d": "Show file content",
-  "11c6619e2fb4a528": "Hide file content",
-  "ec19de85039d2e9f": "Every day at {time}",
-  "790314e234d8e262": "Show prompt",
-  "1827884e4a8f02f7": "Hide prompt",
-  "f8d29f698314bb6e": "Creating…",
-  "1df5c7a27f78bb3a": "Enter a folder path to inspect.",
-  "885c7ee805ac9894": "The import folder changed since it was inspected. Inspect it again before applying.",
-  "51f013da03c7870d": "Load soul, memory, skills, and paused automations from a bot folder into {name}.",
-  "c027ac4c32ddf45c": "Load soul, memory, skills, and paused automations from a bot folder into a bot.",
-  "19b227b735b241a6": "Choose bot",
-  "751989a157020883": "Bot folder",
-  "cfa217c8e7e75bf9": "Bot folder path",
-  "a1af57148f495eab": "Inspecting…",
-  "78fea3acd9f19d61": "Inspect",
-  "7da1d7e84b508bea": "Import plan",
-  "4ed85de1d89f5c50": "Files to import ({count})",
-  "0597956bf8594517": "Tasks to create ({count})",
-  "3b1f93b4775fd5e2": "Skipped entries ({count})",
-  "ea29607f53d68cb8": "Keep local edits",
-  "b80d0da84a8a49ad": "Overwrite local",
-  "e6b1dab24625f76f": "I understand imported content is untrusted and confirm writing these files.",
-  "16d601a88540c843": "Import complete",
-  "1a0511f61aef9a7a": "Files imported: {count}",
-  "81fea77ab4794c2b": "Paused tasks created: {count}",
-  "9052eedb4a4039b9": "Inspect again",
-  "fd8f75f97a5c0e6d": "Importing…",
-  "070487776fed89f1": "Apply import",
+  "1dee507194b7f1a7": "Orca",
+  "32006a22e3b8849c": "OpenClaw",
+  "cc8727c30c14c6b4": "Hermes",
+  "a56e32a2b444de24": "Generic",
+  "317db6e47531dfcb": "Unknown",
+  "6d873647d4d74f09": "Soul",
+  "4f06a84a9a92bac5": "Memory",
+  "8b978c1337d10071": "Skill",
+  "7d9ca3364f173889": "Add",
+  "00a9940be4aa8067": "Update",
+  "7f1a889793f2d23f": "Unchanged",
+  "474b891924df9d23": "Conflict",
+  "2e4810e6ced1c8db": "Review",
+  "d3dbc6a3b275d867": "Release",
+  "a556c30defb28ff5": "Triage",
+  "55c9129158507199": "Development",
+  "bdaaaa070f4c698e": "Maintenance",
+  "28d008e44566f86b": "Credentials skipped",
+  "9ffd92767c0a6978": "Symlink skipped",
+  "addd30e14527e440": "Not a file",
+  "cb181ddff193002a": "File too large",
+  "d8380b7320302922": "Skill limit reached",
+  "5f118abb49eda2dc": "Unsupported file type",
+  "e56d7d5954abfd7a": "Invalid skill name",
+  "55ee673bff0df8f9": "Invalid content",
+  "bad030708dd02982": "Invalid skill",
+  "734ff233c943c6f5": "No supported skill file",
+  "357ca3434ee75150": "Ambiguous skill folder",
+  "824ddb5842284d1f": "Too large for bot home",
+  "4234ac0591334c9d": "Skill file too large",
+  "c95c21328706a885": [
+    [
+      "_gt_1"
+    ],
+    ", ",
+    [
+      "_gt_2"
+    ]
+  ],
   "2111bfc74589c9f2": "Templates add starter files, skills, and paused automations.",
   "0ec91c648515b204": "Connect an environment to create a bot from a template.",
   "9e245fe8f383f3cc": "No environments match these filters. Change the filter above.",
@@ -28349,42 +29350,6 @@
   "1849784daaf55112": "Nothing to import from this folder.",
   "240c68a9f2b5cff9": "Choose the bot to import into.",
   "1ca2a42c0d6d642d": "You don't have permission to import into this environment.",
-  "893c97d9858d2b8a": "Remove \"{name}\" from \"{group}\"?",
-  "8ef9b5a4096d00a3": "Their active runs in this group are interrupted, items assigned to them move to you, and their group automations are paused.",
-  "70d16428107d4e45": "Member names must be unique within a group. Rename one of the selected bots first.",
-  "b933fcd9efbf624f": "Delete room \"{name}\"?",
-  "627aa3cb280d66b5": "Its messages are deleted, active runs in this room are interrupted, tasks for this room are deleted, and items in this room move to the whole group.",
-  "8f07c95105f67b70": "Bot group · {name}",
-  "52fb4595b8e8e3c6": "{count} members",
-  "7d294de5bdaf5987": "Edit group",
-  "fdfedc3ae3a80450": "Room",
-  "0031b0757899c9de": "Members",
-  "f81ac6a7cad64430": "Add member",
-  "10ca555c4413704d": "Rooms",
-  "628b02b61cbbad34": "New room",
-  "a44526595980719a": "Set as main chat",
-  "bcf20ee18d2ade2e": "Set {name} as main chat",
-  "7418fe50cd1afd5b": "Edit room",
-  "a5e7274be807438c": "Delete room",
-  "1d7fd215183cc242": "Create a room to send messages to this group's members.",
-  "a08df0d48c543626": "Add a member bot to let this room receive replies.",
-  "d66d16c86d19fca5": "{total} members · {busy} busy",
-  "d951021130f92862": "Follow-up: {policy}",
-  "e7e75911cd852c8e": "Handoff",
-  "fd3e225906e0a939": "@all",
-  "88ff1abe22d6169d": "Message this room",
-  "8844bb90dc708bb9": "Message the room…",
-  "30f1de7eb767c796": "Mentions: {names}",
-  "f4efd9c7167011a2": "Mention a member to trigger a reply.",
-  "9dfc69a8694b0af1": "Sends to the first {count} members.",
-  "9916af4e7b4165c8": "Add a room name.",
-  "45f13c5c30028061": "Use at most {max} characters for the room name.",
-  "3f84d55b556ee092": "Room name",
-  "a79973e684ff123a": "e.g. Launch room",
-  "89027d6f01bbebd8": "Inherit (default steer)",
-  "801aa66e01e61157": "Fall back to the group's or member bot's follow-up policy.",
-  "3fd172d97a323880": "Save room",
-  "ea5a686087853b65": "Create room",
   "2209dca1a592beac": "This environment is disconnected. Reconnect to view this group.",
   "223fe9c104e60927": "Loading group…",
   "479577bd465e58ff": "Every bot in this environment is already a member.",
@@ -28396,96 +29361,41 @@
   "19f0caf9d1db9818": "No messages yet. Mention a member to start the conversation.",
   "d99a622dd7aa5327": "No bot triggered",
   "ff25adaf68b9da54": "You don't have permission to send messages in this group.",
-  "b1f93bbff30994c3": "Connect an environment to view bot groups.",
-  "fd250edc3c8b3ca0": "Unknown project",
-  "8a4d99f2c908c237": "Its member bots are removed, active runs are interrupted, its rooms, messages, shared items, and handoffs are deleted, and its group automations are deleted.",
-  "4c58b06d5aaefdb4": "Create a group to coordinate bots in one shared room.",
-  "961793b5d466f699": "New group",
-  "3fe5c320ef9a450d": "Home: {project}",
-  "d4da13a451b2583a": "Mention only",
-  "7e09c137f0d12aca": "Quiet by default",
-  "0693ce1e9452bc81": "Members: {members}",
-  "bde6f6d483079d15": "No member bots",
-  "b2be70822d55f16a": "Open",
-  "ce9cee67f152d2f5": "Add a group name and home project.",
-  "f409fde1807e13dc": "Add a group name.",
-  "2b17fea2ea0a4aa7": "Use at most {max} characters for the group name.",
-  "8772d0a24d0d4f39": "Pick a home project.",
-  "0f4b9dbe5f51d589": "A group can have at most {max} members.",
-  "57ac597b7eb8d119": "Each bot can only be added once.",
-  "4178e9fcdf9ab08b": "A selected member is no longer available. Remove it and save again.",
-  "173e30f07f62faed": "Pick Queue or Steer. A stored group policy cannot be cleared.",
-  "deb065298ae845ab": "Remove {names} from \"{group}\"?",
-  "7045e6af932981ca": "You don't have permission to manage bot groups.",
-  "6183b41f30dfb239": "Group details",
-  "c000890c919866d1": "Group name",
-  "c12411e69fe95bad": "e.g. Launch crew",
-  "9e4d869f0b7be10d": "Group avatar",
-  "0524bb5c52d3ef19": "No bots available. Create a bot first.",
-  "6f43d8a5f1319e5c": "Only respond to mentions",
-  "aa43a00ae8873c19": "A room message without a member mention triggers no bot.",
-  "5163eee139961e44": "Keep group member worker threads quiet in the thread list and notifications unless they need attention.",
-  "359d118cc5aeaed5": "Use the member bot's own follow-up policy.",
-  "9388cc382e866233": "Save group",
-  "18501db1d6aae788": "Create group",
+  "89bd02bde1097a23": "No member bots",
+  "0ff025109fc382a3": "Connect an environment to view bot groups.",
   "84f515ac08c97b95": "Loading bot groups…",
   "12c10f8f6ea3e73b": "No bot groups",
   "531e0819ae493643": "This environment is disconnected. Reconnect to view this bot group.",
   "51ce62d206007a08": "Home project",
   "954fac9752902fa5": "No projects available. Create or connect a project first.",
-  "de40687e2a4d1fae": "Auto",
-  "266a1526816220a8": "Queue",
-  "6b539d95d5ec3130": "Steer",
-  "6e56b38a1323d60e": "Restart",
-  "fb9cfda0e4d257c6": "Started",
-  "711cc0537ceeabde": "Queued",
-  "42941ca321fbc317": "Steered",
-  "cf1be0c8fa1b38a9": "Restarted",
-  "1708894033c941cb": "Soul (soul.md)",
-  "d3a0e91d2499ad29": "Memory (memory.md)",
-  "6e39916f18e9ff2d": "Chat",
-  "6595d3cb4bb71fb8": "Home",
-  "42852155efa17788": "Automations",
-  "b1e9f6d451414bb3": "Chats",
-  "5384a084929cc210": "Files",
-  "52d517334a7ef5e2": "Started a fresh Home session. Previous chat is saved in Chats.",
-  "34f742896cfef4a4": "Open chat",
-  "faf2c9e661fee9db": "Bot home · {name}",
-  "4d5aced5a796fea0": "Busy: Steer",
-  "533723890a6a6805": "Busy: Queue",
-  "864105f0e976568b": "Open native chat",
-  "9d9c7b9376e3162a": "Give it a first job",
-  "d9c9551aa1603684": "Start first conversation",
-  "a1603d134a9c585c": "Starts {name}'s home thread with its soul, memory, and default model. Busy follow-ups default to {policy}.",
-  "81a74689d0319316": "Steer",
-  "845e7f34c156ffd4": "Queue",
-  "6b26e0d70f47917c": "Message",
-  "35b6a0f00b2b3270": "Say hello and tell {name} what to focus on…",
-  "808de67a3363d8f5": "Send a message to this bot's home thread…",
-  "49a86bcca566ad79": "Start chat",
-  "30511610097aa530": "Message sent",
-  "0058026d25a68366": "Filter chats",
-  "e7944890436bc554": "Filter chats…",
-  "c291887f646f801a": "Home chat",
-  "bb156e33b28802ab": "No home thread yet. Send a message to start one.",
-  "adf1d776a4c0368b": "Workers & mentions",
-  "7e4760a80b69cee8": "No worker threads yet.",
-  "e2a811bf38041d67": "Scheduled runs",
-  "6bc663ea7b401801": "No scheduled runs yet.",
-  "6688dc30c9746d9d": "Rev {revision}",
-  "96e5bff7dcfb367d": "Edit & import",
-  "d56b8b8474dd59ec": "Edit bot settings",
-  "0c30032f5582cb29": "Rename, change project access, workspace, or delete this bot.",
-  "3ea68a0b68a18fc7": "Import another bot configuration into this environment.",
-  "2e8bba2deca575e9": "{count} chars",
-  "c7fd5f641015a6b9": "Loading file…",
-  "a2f0aed8b5e1967f": "History",
-  "9dad6db998848e83": "Scheduled",
-  "5e6da0f89dd465ec": "{file} changed since you loaded it. Reload the latest version before saving.",
-  "5339877f6f2b2d84": "This file is over its {limit}-character limit.",
-  "336cb37d98933f9d": "Reload latest version",
-  "3ecb765ba094e7fc": "Current",
-  "90e19ab2fba5da15": "Restore",
+  "5c50a24f03e95342": "Auto",
+  "4e18f837865108db": "Queue",
+  "4835b8fa49ca3c80": "Steer",
+  "8269e612cbe599c1": "Restart",
+  "16e8a4b51b3f9a81": "Started",
+  "b163c82d6596e8d3": "Queued",
+  "9709696aa9e9763c": "Steered",
+  "16db05cafa09b697": "Restarted",
+  "29b0376bed3a103d": "Soul (soul.md)",
+  "5acf8a507280d555": "Memory (memory.md)",
+  "f0b2e5d8e6934c70": "Chat",
+  "b289d46f6268d917": "Home",
+  "f7ec5834dd9a30d2": "Automations",
+  "dc6b68702017439f": "Chats",
+  "bbe4c9206fd0fc7a": "Files",
+  "e8b66ff2206124b3": "Steer",
+  "a30cf22729b62ba6": "Queue",
+  "bfbd4560b61c0dbe": "Started a fresh Home session. Previous chat is saved in Chats.",
+  "ffcfc3d5389fdadb": "Open chat",
+  "e54a53c7ff1bfa28": [
+    "Bot home · ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "00935981dea9ab87": "Busy: Steer",
+  "afbd6f2ffc67bebb": "Busy: Queue",
+  "14a53c30c45f9506": "Open native chat",
   "9a0e8fa393ad125e": "This environment is disconnected. Reconnect to view this bot.",
   "762b405a93acce5f": "No purpose set yet.",
   "5766d31f088bd88d": "Try a starter prompt",
@@ -28499,45 +29409,37 @@
   "a5ac0ff69d00f2ae": "You don't have permission to edit this file.",
   "0e94bc149e1616c2": "Revision history",
   "d9c57867476d5742": "No saved revisions yet.",
-  "2854781de80e88ed": "Add bot",
-  "dc25c79374b9d8db": "Show Bots in sidebar",
-  "c16e2f554711a2cd": "Show your Bots section above ordinary threads in the sidebar.",
-  "e55137ea06016617": "Run several local bots in shared rooms with shared items and automations.",
-  "e05de43ea57c1dc1": "Connect an environment to view bots.",
-  "61ca4335c54cf373": "Enable bots",
-  "ca80e9be943e29a2": "Let bots in this environment receive messages and run automations.",
-  "8d7f9e3a186b11d9": "Turn on Enable bots to show and run them. Existing files, memory, chats, and items are kept.",
-  "70bf90a4a3cc15e0": "No bots yet.",
-  "017da7759b60ee5a": "No bots in this project.",
-  "91319bf9e93a8fe6": "No purpose set",
-  "1b3ad075647907c4": "Home: {project} · All projects",
-  "624e1ddc7744aef0": "Home: {project} · +{count} projects",
+  "2b866eaca681d0bd": "Add bot",
+  "e945b9f6cd833aea": "Show Bots in sidebar",
+  "1c1f3bfc1a7f0231": "Show your Bots section above ordinary threads in the sidebar.",
+  "a76725979ca54f95": "Run several local bots in shared rooms with shared items and automations.",
+  "b394be00dbdb6adc": "Connect an environment to view bots.",
+  "0bd2f9841f90855c": "Enable bots",
+  "ff1dbb5ccf4ec45a": "Let bots in this environment receive messages and run automations.",
+  "b887433879b27519": "Turn on Enable bots to show and run them. Existing files, memory, chats, and items are kept.",
+  "04ec3abe9a3aecbc": "No bots yet.",
+  "049088e0c91880df": "No bots in this project.",
+  "4f3c8b35d302e945": "No purpose set",
+  "add61f04d87e11ba": [
+    "Home: ",
+    [
+      "_gt_1"
+    ],
+    " · All projects"
+  ],
+  "9750e7385360ce92": [
+    "Home: ",
+    [
+      "_gt_1"
+    ],
+    " · +",
+    [
+      "_gt_2"
+    ],
+    " projects"
+  ],
   "32670655cd72c13c": "Avatar theme",
   "a510a503cff7596a": "Default avatar style for bots without a custom override.",
-  "3540317917c8f48b": "Follow system",
-  "a7b4d8955fa8d65b": "Search time zones",
-  "047701aa37ac949b": "Choose which links appear in navigation. Settings always stays visible. Saved on this device.",
-  "54249ccba9ceef5f": "Navigation entries",
-  "73ed8d720fb3eb50": "Never run",
-  "7652438fbefdbc56": "Running",
-  "ace736999a8065cc": "Succeeded",
-  "bb720fd1f97c6330": "Failed",
-  "650ec04ddcb46870": "Skipped",
-  "cadde1c1929b7f2e": "Cron {expression}",
-  "49d0713d482827a7": "Cron {expression} {zone}",
-  "b85d6c3ca5901ec6": "RRULE {expression}",
-  "c52c1a8c945c85d3": "RRULE {expression} {zone}",
-  "f529dd2c6fc4ae4e": "Invalid cron schedule",
-  "3ccd5b9fcab1c225": "Enter a 5-field cron expression, such as 0 9 * * 1-5, and a valid IANA time zone if set.",
-  "a8c56b8d83e2c336": "Invalid RRULE schedule",
-  "18df13c8692578e0": "Enter an RRULE such as FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9, and a valid IANA time zone if set.",
-  "12b298d3ac5bc436": "Precheck is not available here",
-  "5857c071f497faff": "Invalid precheck",
-  "7d503da6bac0c87f": "Check the precheck settings.",
-  "e785197fe4e2f8dd": "Precheck",
-  "4d2ac8205fef96e1": "Command",
-  "44df43935c68e12d": "Timeout",
-  "7a63f80a8647c3e6": "Max output",
   "9fc1fdb4e476d784": "Run a precheck command",
   "a07f490e272971e6": "Runs in the project root before each run. A non-zero exit skips the run without starting the agent.",
   "3d0555595c9dec74": "Runs with the server account's permissions. Its stdout is passed to the prompt as untrusted data and truncated to the output limit.",
@@ -28547,53 +29449,7 @@
   "1ada9245f2548240": "Five fields: minute hour day-of-month month day-of-week. Supports lists, ranges, steps, and JAN–DEC or SUN–SAT names.",
   "d2e74833ce67127c": "FREQ=DAILY|WEEKLY|MONTHLY|YEARLY with INTERVAL, BYMONTH, BYMONTHDAY, BYDAY, BYHOUR, BYMINUTE, or WKST.",
   "fa93fcc527a61d35": "Enter an IANA time zone, such as America/New_York, or leave it blank.",
-  "a68317818650f687": "Display time zone",
-  "863389550e4aef6e": "Show chat, activity, run, and comment times in a time zone you pick instead of this device’s. Task schedules, usage windows, and snooze keep their own zones. The choice is kept while this is off.",
-  "e69836d58239af6e": "Idle",
-  "b09857b5c1e1253a": "Queued",
-  "c5fe284aff6b7dc3": "Running",
-  "621cbe42fcb5f749": "Needs you",
-  "dba3f9b665dc1ac7": "Waiting",
-  "a3c496a2700d1094": "Started",
-  "ffde5ab319d9873b": "Queued",
-  "30af1ea28e48565b": "Steered",
-  "c231b4d6103c5557": "Restarted",
-  "b120541805a965c6": "Wait for the current turn to finish before handling a new message.",
-  "b4dc0bbab44909a7": "Send a new message into the turn the bot is already running.",
-  "7fe9011c0214f0b5": "Precheck: {command} · timeout {timeoutMs} ms · max output {maxOutputBytes} bytes",
-  "503bb04a4e3e5db5": "Precheck passed",
-  "fb6e288c158cf278": "Precheck skipped",
-  "947fc4eca7e3556b": "Precheck skipped (exit {code})",
-  "187e0d4c2e3d6686": "Precheck failed",
-  "fbf6055d47cf3ca5": "bot",
-  "9529120c53ce864a": "agents",
-  "d2bc8065dc9b2225": "home",
-  "d47680841d9a7eb6": "soul",
-  "92df2bec4cb8bcc8": "memory",
-  "e78424233a421189": "purpose",
-  "ac115a62474474bd": "display time zone",
-  "1e7dc0b9c9518c02": "time zone",
-  "bf032a4d51eb5ba4": "timezone",
-  "4088926d9aa3ae1a": "clock",
-  "7c208ea48985331a": "utc",
-  "58777f5dd9047925": "gmt",
-  "438921ddaaebf956": "Started",
-  "ec30d8cbeccfd7e9": "Queued",
-  "d8bc3190ad7573a8": "Steered",
-  "b898474ceacad02e": "Restarted",
-  "0ca6bdf13e7b3bd4": "Mention sent",
-  "caca704ae68c7e4a": "Open bot thread",
-  "308957608646ce99": "The bot works in its own thread with its own home and memory. This does not start a turn in the current conversation.",
-  "30dd7ea55355094b": "Search bots",
-  "67d90821f06b2a21": "What should this bot look into?",
-  "ac129fc958605c1d": "Mention bot",
   "df79a72fc0f713b7": "Search bots",
   "114faa6d5812691a": "No bots in this project yet. Create one in Settings → Bots.",
-  "88d6ef5c57943bb2": "No matching bots.",
-  "7214c4424f7d498c": "Back to bot",
-  "b4283a84eca20587": "Could not create this explanation",
-  "92c2ed216af314a3": "Selection is too long to explain",
-  "fcf267ddcec9d4e3": "Select more surrounding text to explain its source accurately.",
-  "17bd3a9fb153b18c": "Smalltalk",
-  "1a1beecff68a6e61": "Verify Google account"
+  "88d6ef5c57943bb2": "No matching bots."
 }

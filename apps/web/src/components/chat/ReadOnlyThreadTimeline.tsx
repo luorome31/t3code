@@ -13,6 +13,7 @@ import type {
 import { useRef, useState, type ReactNode } from "react";
 
 import { useIncrementalTimelineEntries } from "~/hooks/useIncrementalTimelineEntries";
+import { useClientSettings } from "~/hooks/useSettings";
 import { SideThreadsOpenContext } from "~/hooks/useSideThreadTrigger";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useTheme } from "~/hooks/useTheme";
@@ -60,7 +61,10 @@ export function ReadOnlyThreadTimeline(props: {
   readonly renderHtmlRender: (row: Extract<TimelineRow, { kind: "html-render" }>) => ReactNode;
   readonly renderFooter?: (items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>) => ReactNode;
   /** What stands below the timeline, where the composer would. */
-  readonly children: (controls: { readonly scrollToEnd: () => void }) => ReactNode;
+  readonly children: (controls: {
+    readonly scrollToEnd: () => void;
+    readonly handleSent: () => void;
+  }) => ReactNode;
 }) {
   const { threadKey, projection } = props;
   const listRef = useRef<LegendListRef | null>(null);
@@ -85,6 +89,7 @@ export function ReadOnlyThreadTimeline(props: {
   const workStartedAt =
     deriveActiveWorkStartedAt(activityRun, runtime, null) ?? runlessWorkStartedAt;
   const runningRunId = runtime?.activeRunId ?? null;
+  const sendScrollBehavior = useClientSettings((settings) => settings.sendScrollBehavior);
   const follow = useTimelineFollow({
     legendListRef: listRef,
     composerTimelineInset: 0,
@@ -101,8 +106,12 @@ export function ReadOnlyThreadTimeline(props: {
     timelineEntries: entries,
     timelineAnchorMessageId: null,
     setTimelineAnchor: ignore,
+    sendScrollBehavior,
   });
   const scrollToEnd = useStableCallback(() => follow.scrollToEnd(true));
+  const handleSent = useStableCallback(() => {
+    follow.prepareSend({ threadKey, messageId: null, jump: "end", animated: true });
+  });
   return (
     <>
       <div
@@ -155,7 +164,7 @@ export function ReadOnlyThreadTimeline(props: {
         ) : null}
       </div>
       <div ref={composerSlotRef} className={cn("contents", TIMELINE_SELECTION_DRAG_LOCK_CLASS)}>
-        {props.children({ scrollToEnd })}
+        {props.children({ scrollToEnd, handleSent })}
       </div>
     </>
   );

@@ -106,13 +106,13 @@ const primaryRelayTracingSessionAtom = Atom.make((get) => {
     return {
       initial,
       staleLive: live,
-      // A live Off counts at once, also when it may be the last value of the session before.
+      // Relay tracing requires an explicit grant from the server; a live Off counts at once.
       allowed:
-        initial.observability.relayTracingAllowed !== false && live?.relayTracingAllowed !== false,
+        initial.observability.relayTracingAllowed === true && live?.relayTracingAllowed !== false,
     };
   }
   if (live === null || live === previous.staleLive) return previous;
-  return { initial, staleLive: null, allowed: live.relayTracingAllowed !== false };
+  return { initial, staleLive: null, allowed: live.relayTracingAllowed === true };
 }).pipe(Atom.withLabel("web-primary-relay-tracing-session"));
 
 export const primaryRelayTracingAllowedAtom = Atom.make(

@@ -505,9 +505,9 @@ function GuestThread({
               );
             }}
           >
-            {({ scrollToEnd }) => (
+            {({ handleSent }) => (
               <div className={cn(LANE, "shrink-0 pb-4")}>
-                <GuestComposer shareId={shareId} model={model} onSent={scrollToEnd} />
+                <GuestComposer shareId={shareId} model={model} onSent={handleSent} />
               </div>
             )}
           </ReadOnlyThreadTimeline>

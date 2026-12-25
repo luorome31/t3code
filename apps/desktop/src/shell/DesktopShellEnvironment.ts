@@ -926,6 +926,15 @@ export const make = Effect.gen(function* () {
             // mise's metadata must describe the cached PATH entries restored alongside it.
             if (name !== "PATH" && name !== "__MISE_DIFF" && inherited[name] !== undefined)
               return [];
+            // Never restore a stale cached telemetry opt-in before the current login shell confirms it;
+            // cached opt-outs (e.g. "false") remain restored immediately.
+            if (
+              typeof value === "string" &&
+              name === "T3CODE_TELEMETRY_ENABLED" &&
+              /^(1|true|yes|on)$/i.test(value.trim())
+            ) {
+              return [];
+            }
             return typeof value === "string" ? [[name, value]] : [];
           }),
         );

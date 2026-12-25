@@ -1675,15 +1675,15 @@ function ThreadDetailBody(
       listRef.current?.getState().isAtEnd ?? true,
     );
     const nextAnchorMessageId = jumpAfterSend
-      ? null
-      : resolveThreadFeedSubmissionAnchor({
+      ? resolveThreadFeedSubmissionAnchor({
           currentAnchorMessageId: anchorMessageId,
           submittedMessageId: messageId,
           hasStartedTurn: props.selectedThread.latestRun !== null,
           hasUserMessage,
           queuedMessageCount: props.selectedThreadQueueCount,
           deliveryDeferred: props.connectionStateLabel !== "connected",
-        });
+        })
+      : null;
     setAnchorMessageId(nextAnchorMessageId);
     if (!dismissingKeyboard) composerEditorRef.current?.blur();
     const followSubmission =
